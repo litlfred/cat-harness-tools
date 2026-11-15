@@ -68,6 +68,7 @@ import { readDeclaration } from "../schemas/kg/cat-harness.ts";
 import { resolveWorkingInstanceRoot } from "./lib/roots.ts";
 import { COVER_FILENAME } from "./library-graph.ts";
 import { runEntryArms } from "./entry-extraction.ts";
+import { TABULAR_CSVW_FILENAME, TABULAR_TABLES_DIR } from "../schemas/library/tabular-csvw.ts";
 import { optionalPipelinePlugin } from "../pipeline/pipeline-plugins.ts";
 
 /**
@@ -1326,6 +1327,31 @@ export function refreshMeta(pdf: string, libRoot = libraryRoot()): string {
 }
 
 /**
+ * The files of a filed entry that no ingest rung writes and the staged tree
+ * lacks: its licence, and a table transcription the table arm kept rather
+ * than draft over. Copied into `staging`, so the promotion's nodes carry
+ * them: built from staging alone, a re-ingested entry's manifest lost its
+ * licence, and its table blocks named drafts it did not keep (re-ingest
+ * pilot, 2026-11-15). Summaries and errata are not carried: they name
+ * blocks, and the gate would judge them against a re-split entry's new ones.
+ * Returns what was copied.
+ */
+export function carryAuthored(filed: string, staging: string): string[] {
+  const out: string[] = [];
+  if (!existsSync(filed)) return out;
+  if (existsSync(join(filed, LICENCE_FILENAME)) && !existsSync(join(staging, LICENCE_FILENAME))) {
+    cpSync(join(filed, LICENCE_FILENAME), join(staging, LICENCE_FILENAME));
+    out.push(LICENCE_FILENAME);
+  }
+  if (existsSync(join(filed, TABULAR_CSVW_FILENAME)) && !existsSync(join(staging, TABULAR_CSVW_FILENAME))) {
+    cpSync(join(filed, TABULAR_CSVW_FILENAME), join(staging, TABULAR_CSVW_FILENAME));
+    if (existsSync(join(filed, TABULAR_TABLES_DIR))) cpSync(join(filed, TABULAR_TABLES_DIR), join(staging, TABULAR_TABLES_DIR), { recursive: true });
+    out.push(TABULAR_CSVW_FILENAME);
+  }
+  return out;
+}
+
+/**
  * `--refresh-title`: re-resolve an existing entry's title from its PDF (bean
  * `w6fu`, owner's ruling 2026-10-02 on #1838).
  *
@@ -1656,6 +1682,10 @@ if (import.meta.main) {
   // could sit in a SIBLING layer the path gained a `../` and the same line
   // started escaping the repository altogether.
   const out = join(resolve(INSTANCE_ROOT, destination), slug);
+  // A re-ingest: what the entry as filed holds that no rung writes (its
+  // licence, a table transcription the table arm kept) comes into the staged
+  // tree, so the nodes built from it below describe them.
+  for (const f of carryAuthored(out, staging)) console.log(`  · kept from the filed entry: ${f}`);
   // The entry's JSON-LD nodes, minted for where it is GOING (bean `apui`).
   //
   // The arms wrote a manifest in staging, and staging belongs to whichever
