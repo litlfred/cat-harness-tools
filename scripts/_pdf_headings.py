@@ -576,6 +576,26 @@ def tree_levels(heads: list[Heading]) -> list[Heading]:
 RE_LEADER = re.compile(r"^(?P<title>.*?\S)\s*(?:[.…·_]\s*){3,}\s*(?P<page>\d{1,4}|[ivxlc]{1,6})\s*$", re.I)
 RE_TRAIL = re.compile(r"^(?P<title>.*?[^\d\s.])\s{1,}(?P<page>\d{1,4}|[ivxl]{1,5})\s*$")
 RE_CONTENTS_TITLE = re.compile(r"^\s*(?:table of )?contents\s*$|^\s*sommaire\s*$|^\s*índice\s*$", re.I)
+# The heading of a LIST that a contents page may carry beside the contents
+# proper: figures, tables, boxes. Its entries are captions, not sections. The
+# National eHealth Strategy Toolkit (10665-75211) prints "Figures", "Boxes" and
+# "Tables" on the pages after its chapters, and 48 of the 70 entries its
+# inferred contents gave were their captions.
+RE_LIST_TITLE = re.compile(
+    r"^\s*(?:(?:list|index) of\s+)?(?:figures?|tables?|boxes|illustrations|charts|maps|exhibits|graphs)\s*$"
+    r"|^\s*liste des (?:figures|tableaux|encadrés|illustrations)\s*$|^\s*(?:tableaux|encadrés)\s*$"
+    r"|^\s*(?:lista|índice) de (?:figuras|cuadros|tablas|recuadros|ilustraciones)\s*$|^\s*(?:figuras|cuadros|tablas|recuadros)\s*$"
+    r"|^\s*(?:список\s+)?(?:рисунков|таблиц|рисунки|таблицы|вставок)\s*$"
+    r"|^\s*(?:قائمة\s+)?(?:الأشكال|الجداول|الإطارات)\s*$|^\s*(?:图|表|插图|图表|方框)(?:目录|清单)?\s*$",
+    re.I,
+)
+# A heading that opens a run of contents entries again after such a list.
+RE_CONTENTS_GROUP = re.compile(
+    r"^\s*(?:(?:table of )?contents|sommaire|índice|содержание|المحتويات|目录|chapters?|chapitres?|cap[ií]tulos|главы"
+    r"|annex(?:es)?|annexes|anexos|приложения|appendi(?:x|ces)|parts?|sections?)\s*$"
+    r"|^\s*(?:part|partie|parte|часть)\s+[\w.]+",
+    re.I,
+)
 RE_MONTH_YEAR = re.compile(
     r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
     r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -666,6 +686,7 @@ def contents_headings(lines: list[Line], with_labels: bool = False) -> list:
     n_pages = max(by_page)
     furniture = furniture_keys(lines, n_pages)
     raw: list[tuple[str, str, float, Line]] = []    # title, label, x0, row
+    in_list = False         # under a "Figures" / "Tables" / "Boxes" heading
     for p in pages:
         pending: Line | None = None
         page_lines = [
@@ -673,9 +694,17 @@ def contents_headings(lines: list[Line], with_labels: bool = False) -> list:
             if not (l.y1 < 0.06 * l.page_height or l.y0 > 0.94 * l.page_height)
         ]
         for r in _rows(page_lines):
+            text = r.text.strip()
+            if RE_LIST_TITLE.match(text):
+                in_list, pending = True, None
+                continue
+            if RE_CONTENTS_GROUP.match(text) and not _parse_entry(text):
+                in_list = False
             if RE_CONTENTS_TITLE.match(r.text) or _furniture_key(r) in furniture:
                 continue
             parsed = _parse_entry(r.text)
+            if parsed and in_list:
+                continue        # a caption of the list, not a section
             if parsed:
                 title, label = parsed
                 x0 = r.x0
