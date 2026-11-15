@@ -69,6 +69,7 @@ import { resolveWorkingInstanceRoot } from "./lib/roots.ts";
 import { COVER_FILENAME } from "./library-graph.ts";
 import { observeExtraction, recordExtraction, runEntryArms } from "./entry-extraction.ts";
 import { TABULAR_CSVW_FILENAME, TABULAR_TABLES_DIR } from "../schemas/library/tabular-csvw.ts";
+import { writeMapAtPromotion } from "./section-map.ts";
 import { optionalPipelinePlugin } from "../pipeline/pipeline-plugins.ts";
 
 /**
@@ -1699,6 +1700,10 @@ if (import.meta.main) {
   // licence, a table transcription the table arm kept) comes into the staged
   // tree, so the nodes built from it below describe them.
   for (const f of carryAuthored(out, staging)) console.log(`  · kept from the filed entry: ${f}`);
+  // A page-split entry re-split by its headings: where its old page sections
+  // and sentences are now, so old citations still resolve (owner, 2026-11-15).
+  const remap = writeMapAtPromotion(out, staging, slug);
+  if (remap) console.log(`  · section-map.json: ${Object.keys(remap.pages).length} old page(s) mapped, ${Object.keys(remap.sentences).length} sentence(s) matched, ${remap.unmatched} not`);
   // The entry's JSON-LD nodes, minted for where it is GOING (bean `apui`).
   //
   // The arms wrote a manifest in staging, and staging belongs to whichever

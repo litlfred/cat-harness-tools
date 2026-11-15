@@ -83,6 +83,7 @@ import { DocumentErrataSchema, ERRATA_FILE } from "../schemas/content/document-e
 import { DocumentFootnotesSchema, FOOTNOTES_FILE } from "../schemas/content/document-footnotes.ts";
 import { KEYWORDS_FILE } from "../schemas/library/library-keywords.ts";
 import { ENTRY_EXTRACTION_FILE } from "../schemas/library/entry-extraction.ts";
+import { SECTION_MAP_FILE } from "../schemas/library/entry-section-map.ts";
 import { extractionAdvisories, type ExtractionAdvisory } from "./entry-extraction.ts";
 import { entryDirs, entryItems, sidecarDefects, summaryLangs, tally } from "./summaries.ts";
 import { againstOrUsage, buildQaResult, qaResultPath, qaResultState, writeQaResult, type QaResultState } from "./qa-results.ts";
@@ -293,6 +294,9 @@ export const ENTRY_SIDECARS: readonly string[] = [
   // Which extractors ran over the entry and what each found, per kind
   // (`scripts/entry-extraction.ts`, the last ingest arm). Advisory only.
   ENTRY_EXTRACTION_FILE,
+  // Where a re-split entry's old page sections and sentences are now
+  // (`scripts/section-map.ts`, written at promotion). Derived.
+  SECTION_MAP_FILE,
 ];
 
 /**
