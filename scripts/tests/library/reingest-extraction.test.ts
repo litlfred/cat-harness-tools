@@ -24,7 +24,7 @@ import { ENTRY_EXTRACTION_SCHEMA_ID, EntryExtractionKind, ExtractionStepSchema }
 import { advisoryLine, checkEntry, sidecarDocument } from "../../check-l1-complete.ts";
 import { csvwFromPdfTables, captionLabel, isGrid, isProseCut, runTableArm, toCsv, wordSplitShare } from "../../pdf-tables-csvw.ts";
 import { TabularCsvwSchema } from "../../../schemas/library/tabular-csvw.ts";
-import { carryAuthored } from "../../ingest-document.ts";
+import { carryAuthored, recordSummariesKind } from "../../ingest-document.ts";
 import { readEntryTables } from "../../lib/library-document.ts";
 import { OPTIONAL_PIPELINE_PLUGIN_KINDS, PIPELINE_PLUGIN_KINDS } from "../../../pipeline/pipeline-plugins.ts";
 
@@ -215,6 +215,20 @@ describe("promotion keeps what the filed entry holds (re-ingest pilot, 2026-11-1
     expect(carryAuthored(filed, staging)).toEqual([]);
     expect(JSON.parse(readFileSync(join(staging, "licence.json"), "utf-8")).status).toBe("unknown");
     expect(carryAuthored(join(root, "lib", "absent"), staging)).toEqual([]);
+  });
+});
+
+describe("promotion records the summaries kind (re-ingest pilot, 2026-11-15)", () => {
+  test("a promoted entry's summaries are recorded from its own sidecar; with none, nothing is claimed", () => {
+    const dir = join(tmp("sum-"), "e1");
+    put(dir, "structure.json", { _schema: "pdf-structure/v1", sections: [{ id: "s1" }, { id: "s2" }] });
+    recordExtraction(dir, "references", { state: "found", count: 3, tool: "references-extract", at: "2026-11-15" });
+    expect(recordSummariesKind(dir)).toBeUndefined();
+    expect(readExtraction(dir)?.kinds.summaries).toBeUndefined();
+    put(dir, "summaries.json", { summaries: [{ block: "b1", narrative: [{ text: "One.", lang: "en", state: "draft" }] }, { block: "b2", narrative: [{ text: "Two.", lang: "en", state: "draft" }] }] });
+    expect(recordSummariesKind(dir)).toMatchObject({ state: "found", count: 2 });
+    const k = readExtraction(dir)!.kinds;
+    expect([k.summaries?.state, k.summaries?.count, k.references?.count]).toEqual(["found", 2, 3]);
   });
 });
 

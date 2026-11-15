@@ -116,3 +116,8 @@ Feature: Re-ingestion extraction coverage
   Scenario: A re-ingest keeps the filed entry's licence and table transcription in its nodes
     When an entry is promoted over one that holds a licence and a table transcription the staged tree lacks
     Then both are copied into staging before its nodes are built, a staged file is never replaced, and summaries and errata stay out
+
+  @test:scripts/tests/library/reingest-extraction.test.ts::promotion_records_the_summaries_kind_(re-ingest_pilot,_2026-11-15)::a_promoted_entry's_summaries_are_recorded_from_its_own_sidecar;_with_none,_nothing_is_claimed
+  Scenario: Promotion records the summaries kind
+    When an entry is promoted and holds a summaries sidecar
+    Then the record's summaries kind is set from it, the other kinds are kept, and with no sidecar nothing is claimed
