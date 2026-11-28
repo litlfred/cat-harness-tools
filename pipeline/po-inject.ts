@@ -239,13 +239,21 @@ function extractPoValue(lines: string[], field: string): string {
     .replace(/"\s*"/g, "");
 }
 
-/** Unescape a PO string value. */
-function unescapePo(s: string): string {
-  return s
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t")
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, "\\");
+/**
+ * Unescape a PO string value, in ONE pass.
+ *
+ * Applied as a chain (`\n`, then `\t`, then `\\`), the replacements read
+ * an escaped backslash followed by a letter as an escape of its own: the PO
+ * text `\\nu`, which is LaTeX `\nu`, came back as a backslash, a newline
+ * and `u`. Every msgid holding `\nu`, `\theta`, `\tau` or `\times` then
+ * matched no translation, and its block read as untranslated. Each escape is
+ * now consumed with the character it escapes, left to right. A backslash
+ * before any other character is kept as written, as the chain kept it, so a
+ * hand-written catalogue's unescaped `\alpha` still reads as `\alpha`.
+ */
+export function unescapePo(s: string): string {
+  return s.replace(/\\(.)/gs, (m, c: string) =>
+    c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : c === '"' || c === "\\" ? c : m);
 }
 
 // ── Injection-only constants ────────────────────────────────────

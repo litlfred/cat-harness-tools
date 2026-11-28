@@ -965,11 +965,9 @@ export interface ManifestInput {
  * Unescape a JavaScript/TypeScript string literal body.
  */
 function unescapeTsString(raw: string): string {
-  return raw
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t")
-    .replace(/\\r/g, "\r")
-    .replace(/\\(['"`\\])/g, "$1");
+  // One pass, for the reason `unescapePo` gives: chained, PO `\\nu` (LaTeX `\nu`) became a newline.
+  return raw.replace(/\\(.)/gs, (m, c: string) =>
+    c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : "'\"`\\".includes(c) ? c : m);
 }
 
 /**

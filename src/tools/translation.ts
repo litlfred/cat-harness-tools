@@ -22,7 +22,7 @@ import { z } from "zod";
 import { createHash } from "crypto";
 
 import { extractMarkdown, extractFromManifest, formatPot, type PotEntry } from "../../pipeline/pot-extract.js";
-import { parsePo, injectMarkdown } from "../../pipeline/po-inject.js";
+import { parsePo, injectMarkdown, unescapePo } from "../../pipeline/po-inject.js";
 import { joinSegments, realPathWithin, writableWithin } from "../core/safe-path.js";
 import { LocaleSchema, RepoPathSchema } from "../../schemas/tools/tool-types.js";
 
@@ -421,7 +421,7 @@ export function registerTranslationTools(server: McpServer, repoRoot: string): v
       const potBlocks = potContent.trim().split(/\n{2,}/);
       for (const block of potBlocks) {
         const match = block.match(/^msgid "(.+)"$/m);
-        if (match) potMsgids.add(match[1].replace(/\\"/g, '"').replace(/\\n/g, "\n"));
+        if (match) potMsgids.add(unescapePo(match[1]));
       }
 
       // Parse PO translations
