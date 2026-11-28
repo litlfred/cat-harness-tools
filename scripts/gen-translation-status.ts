@@ -45,6 +45,7 @@ import { tileCounts } from "../schemas/ui/tile-count.js";
 import { siteRootFrom } from "../schemas/kg/visualiser-route.js";
 import { pageParts, tileDirectories, visualiserSitePath, withRenderedByFrontMatter } from "./viewer-declarations.js";
 import { themedPage } from "./lib/themed-page.ts";
+import { poEntries, type PoEntry } from "./lib/po-entries.ts";
 import { explicitInstanceRoot, HARNESS_ROOT } from "./lib/roots.ts";
 import { localSiteDir } from "./lib/local-site-dir.ts";
 import { siteArg, sitePageAt, siteTarget } from "./lib/site-target.ts";
@@ -189,51 +190,12 @@ export interface LocaleStatus extends CatalogueCounts {
  *   line alone.
  */
 export function countCatalogue(text: string): CatalogueCounts {
+  // The entries a catalogue's page lists ARE the entries counted here: one
+  // parser, so the page's rows and its numbers cannot disagree.
   const counts: CatalogueCounts = { entries: 0, translated: 0, fuzzy: 0, untranslated: 0 };
-
-  // Entries are separated by blank lines. Splitting on them rather than
-  // tracking state through the file keeps each entry independent, so one
-  // malformed block cannot shift the interpretation of the rest.
-  for (const block of text.split(/\n\s*\n/)) {
-    const lines = block.split("\n");
-    const isFuzzy = lines.some((l) => /^#,/.test(l) && /\bfuzzy\b/.test(l));
-
-    // The value of a keyword is its own quoted part plus every bare quoted
-    // continuation line that follows it.
-    const valueOf = (keyword: RegExp): string | undefined => {
-      const i = lines.findIndex((l) => keyword.test(l));
-      if (i === -1) return undefined;
-      const first = /"((?:[^"\\]|\\.)*)"/.exec(lines[i] ?? "");
-      let v = first?.[1] ?? "";
-      for (let j = i + 1; j < lines.length; j++) {
-        const cont = /^\s*"((?:[^"\\]|\\.)*)"\s*$/.exec(lines[j] ?? "");
-        if (!cont) break;
-        v += cont[1];
-      }
-      return v;
-    };
-
-    const msgid = valueOf(/^\s*msgid\s/);
-    if (msgid === undefined) continue;
-    // The header. `msgid ""` with no plural is metadata, never a string.
-    if (msgid === "") continue;
-
+  for (const e of poEntries(text)) {
     counts.entries += 1;
-
-    // Plural forms live in `msgstr[n]`; a singular entry uses `msgstr`. Taking
-    // whichever is present means a plural entry is judged on its forms rather
-    // than on a `msgstr` it does not have.
-    const plural = lines.some((l) => /^\s*msgstr\[\d+\]/.test(l));
-    const filled = plural
-      ? lines.some((l) => {
-          const m = /^\s*msgstr\[\d+\]\s*"((?:[^"\\]|\\.)*)"/.exec(l);
-          return m !== null && m[1] !== "";
-        })
-      : (valueOf(/^\s*msgstr\s/) ?? "") !== "";
-
-    if (isFuzzy) counts.fuzzy += 1;
-    else if (filled) counts.translated += 1;
-    else counts.untranslated += 1;
+    counts[e.state] += 1;
   }
   return counts;
 }
@@ -665,6 +627,119 @@ export function byStem(nodes: readonly TranslationNode[]): Map<string, Translati
   return out;
 }
 
+/** A string set's path without its locale: what the same strings are called in every locale. */
+function restOf(stem: string, locale: string): string {
+  return stem.slice(locale.length + 1) || stem;
+}
+
+/** A locale, named for a reader: `Spanish (es)`, or the bare code when it has no name. */
+function localeLabel(locale: string): string {
+  const name = languageName(locale);
+  return name && name !== locale ? `${name} (${locale})` : locale;
+}
+
+/** The scoped styles of a layer's and a string set's page. */
+const SOURCE_CSS = `<style>
+.ts-node { --ts-dim: #c3c2b7; --ts-line: rgba(127,127,127,.4); --ts-ok: #3fb950; --ts-fuzzy: #f0b429; --ts-miss: #f85149; --ts-tint: rgba(127,127,127,.08); }
+@media (prefers-color-scheme: light) { .ts-node { --ts-dim: #52514e; --ts-line: rgba(127,127,127,.25); --ts-ok: #1a7f37; --ts-fuzzy: #8a6100; --ts-miss: #cf222e; --ts-tint: rgba(0,0,0,.035); } }
+:root[data-fa-scheme="dark"] .ts-node { --ts-dim: #c3c2b7; --ts-line: rgba(127,127,127,.4); --ts-ok: #3fb950; --ts-fuzzy: #f0b429; --ts-miss: #f85149; --ts-tint: rgba(127,127,127,.08); }
+:root[data-fa-scheme="light"] .ts-node { --ts-dim: #52514e; --ts-line: rgba(127,127,127,.25); --ts-ok: #1a7f37; --ts-fuzzy: #8a6100; --ts-miss: #cf222e; --ts-tint: rgba(0,0,0,.035); }
+.ts-node h1 { margin: 0 0 .25rem; }
+.ts-node h2 { font-size: 1.1rem; margin: 1.75rem 0 .5rem; }
+.ts-node .ts-sub { color: var(--ts-dim); margin: 0 0 1rem; font-size: .9rem; }
+.ts-node .ts-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: .5rem 0 1rem; }
+.ts-node table { border-collapse: collapse; width: 100%; }
+.ts-node th, .ts-node td { border: 0; border-bottom: 1px solid var(--ts-line); background: transparent; padding: .45rem .55rem; text-align: left; vertical-align: top; }
+.ts-node thead th { font-size: .8rem; color: var(--ts-dim); font-weight: 600; }
+.ts-node .ts-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ts-node .ts-dim { color: var(--ts-dim); font-size: .8rem; }
+.ts-node .ts-bar { display: flex; height: .5rem; border-radius: 3px; overflow: hidden; background: var(--ts-tint); min-width: 3rem; }
+.ts-node .ts-bar span { display: block; height: 100%; }
+.ts-node .ts-bar .ts-b-translated { background: var(--ts-ok); }
+.ts-node .ts-bar .ts-b-fuzzy { background: var(--ts-fuzzy); }
+.ts-node .ts-bar .ts-b-untranslated { background: var(--ts-miss); opacity: .55; }
+.ts-node .ts-langs { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 1rem; padding: 0; }
+.ts-node .ts-langs li { margin: 0; padding: 0; }
+.ts-node .ts-langs li::before { content: none; }
+.ts-node .ts-langs a, .ts-node .ts-langs span.ts-lang { display: block; min-width: 8.5rem; padding: .4rem .6rem; border: 1px solid var(--ts-line); border-radius: 6px; text-decoration: none; }
+.ts-node .ts-langs [aria-current] { border-width: 2px; border-color: currentColor; font-weight: 600; }
+.ts-node .ts-langs .ts-absent { opacity: .6; font-style: italic; }
+.ts-node .ts-langs .ts-bar { margin-top: .3rem; }
+.ts-node .ts-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .5rem; margin: .5rem 0; }
+.ts-node .ts-stat { padding: .5rem .7rem; border: 1px solid var(--ts-line); border-radius: 6px; background: var(--ts-tint); }
+.ts-node .ts-stat b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.ts-node .ts-s-translated b { color: var(--ts-ok); }
+.ts-node .ts-s-fuzzy b { color: var(--ts-fuzzy); }
+.ts-node .ts-s-untranslated b { color: var(--ts-miss); }
+.ts-node .ts-state { display: inline-block; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; padding: .05rem .35rem; border-radius: 3px; border: 1px solid currentColor; white-space: nowrap; }
+.ts-node .ts-st-translated .ts-state { color: var(--ts-ok); }
+.ts-node .ts-st-fuzzy .ts-state { color: var(--ts-fuzzy); }
+.ts-node .ts-st-untranslated .ts-state { color: var(--ts-miss); }
+.ts-node tr.ts-st-fuzzy > td:first-child { box-shadow: inset 3px 0 0 var(--ts-fuzzy); }
+.ts-node tr.ts-st-untranslated > td:first-child { box-shadow: inset 3px 0 0 var(--ts-miss); }
+.ts-node .ts-str { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ts-node .ts-empty { color: var(--ts-dim); font-style: italic; }
+.ts-node .ts-meta { display: block; color: var(--ts-dim); font-size: .78rem; margin-top: .25rem; overflow-wrap: anywhere; }
+.ts-node .ts-filter { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; border: 0; padding: 0; }
+.ts-node .ts-filter legend { font-size: .85rem; color: var(--ts-dim); margin-right: .5rem; padding: 0; float: left; }
+.ts-node .ts-filter input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ts-node .ts-filter label { padding: .25rem .6rem; border: 1px solid var(--ts-line); border-radius: 999px; cursor: pointer; font-size: .85rem; }
+.ts-node .ts-filter input:checked + label { border-color: currentColor; font-weight: 600; background: var(--ts-tint); }
+.ts-node .ts-filter input:focus-visible + label { outline: 2px solid currentColor; outline-offset: 2px; }
+.ts-node .ts-strings:has(#ts-f-translated:checked) tbody tr:not(.ts-st-translated),
+.ts-node .ts-strings:has(#ts-f-fuzzy:checked) tbody tr:not(.ts-st-fuzzy),
+.ts-node .ts-strings:has(#ts-f-untranslated:checked) tbody tr:not(.ts-st-untranslated) { display: none; }
+.ts-node .ts-strings td:nth-child(2), .ts-node .ts-strings td:nth-child(3) { width: 44%; }
+.ts-node .ts-matrix td, .ts-node .ts-matrix th { text-align: center; }
+.ts-node .ts-matrix th[scope="row"] { text-align: left; }
+.ts-node .ts-matrix td a { display: block; text-decoration: none; }
+.ts-node .ts-matrix .ts-bar { margin: .2rem auto 0; max-width: 5rem; }
+.ts-node a { text-decoration: underline; text-underline-offset: 2px; }
+</style>`;
+
+/** A stacked bar of translated / fuzzy / untranslated, labelled for a screen reader. */
+function stateBar(c: CatalogueCounts): string {
+  if (c.entries === 0) return "";
+  const seg = (k: "translated" | "fuzzy" | "untranslated") =>
+    c[k] === 0 ? "" : `<span class="ts-b-${k}" style="width:${((c[k] / c.entries) * 100).toFixed(2)}%"></span>`;
+  return `<span class="ts-bar" role="img" aria-label="${c.translated} translated, ${c.fuzzy} fuzzy, ${c.untranslated} untranslated of ${c.entries}">${seg("translated")}${seg("fuzzy")}${seg("untranslated")}</span>`;
+}
+
+/** A coverage for display: the share translated, or "no strings" — never "0%" for nothing to divide. */
+function coverage(c: CatalogueCounts): string {
+  const v = share(c.translated, c.entries);
+  return v === null ? "no strings" : `${v}%`;
+}
+
+/** One PO string for display, or an "empty" mark. */
+function strCell(s: string): string {
+  return s === "" ? '<span class="ts-empty">(empty)</span>' : `<span class="ts-str">${esc(s)}</span>`;
+}
+
+/** The strings table of one catalogue, with a no-script filter by state. */
+function stringsTable(entries: readonly PoEntry[], c: CatalogueCounts): string {
+  if (entries.length === 0) return `<p class="ts-sub">This catalogue holds no strings.</p>`;
+  const opt = (id: string, label: string, n: number, checked = false) =>
+    `<input type="radio" name="ts-f" id="ts-f-${id}"${checked ? " checked" : ""}><label for="ts-f-${id}">${label} (${n})</label>`;
+  const rows = entries.map((e) => {
+    const plural = e.msgidPlural !== undefined;
+    const source = `${e.msgctxt !== undefined ? `<span class="ts-meta">context: ${esc(e.msgctxt)}</span>` : ""}${strCell(e.msgid)}` +
+      (plural ? `<span class="ts-meta">plural:</span>${strCell(e.msgidPlural!)}` : "") +
+      (e.comments.length > 0 ? `<span class="ts-meta">${esc(e.comments.join(" "))}</span>` : "") +
+      (e.references.length > 0 ? `<span class="ts-meta">${e.references.map((r) => `<code>${esc(r)}</code>`).join(" ")}</span>` : "");
+    const target = (plural ? e.msgstr.map((m, i) => `<span class="ts-meta">[${i}]</span>${strCell(m)}`).join("") : strCell(e.msgstr[0] ?? "")) +
+      (e.previous !== undefined && e.previous !== e.msgid ? `<span class="ts-meta">translated from an earlier source: ${esc(e.previous)}</span>` : "");
+    return `<tr id="s${e.n}" class="ts-st-${e.state}"><td class="ts-num"><a href="#s${e.n}">${e.n}</a></td><td>${source}</td><td>${target}</td><td><span class="ts-state">${e.state}</span></td></tr>`;
+  });
+  return `<div class="ts-strings">
+<fieldset class="ts-filter"><legend>Show</legend>${opt("all", "all", c.entries, true)}${opt("untranslated", "untranslated", c.untranslated)}${opt("fuzzy", "fuzzy", c.fuzzy)}${opt("translated", "translated", c.translated)}</fieldset>
+<div class="ts-wrap"><table><thead><tr><th scope="col" class="ts-num">#</th><th scope="col">source</th><th scope="col">translation</th><th scope="col">state</th></tr></thead>
+<tbody>
+${rows.join("\n")}
+</tbody></table></div>
+</div>`;
+}
+
 export function sourcePages(
   layer: string,
   nodes: readonly TranslationNode[],
@@ -672,16 +747,53 @@ export function sourcePages(
   read: (n: TranslationNode) => string | undefined,
 ): SourcePages {
   const pages = new Map<string, string>();
+  // Each catalogue read and parsed once: its entries feed its own page, and
+  // its counts the language switcher of every sibling and the layer's matrix.
+  const parsed = new Map<TranslationNode, PoEntry[] | undefined>();
+  const entriesOf = (n: TranslationNode): PoEntry[] | undefined => {
+    if (!parsed.has(n)) {
+      const text = read(n);
+      parsed.set(n, text === undefined ? undefined : poEntries(text));
+    }
+    return parsed.get(n);
+  };
+  const countsOf = (n: TranslationNode): CatalogueCounts | undefined => {
+    const es = entriesOf(n);
+    if (es === undefined) return undefined;
+    const c: CatalogueCounts = { entries: 0, translated: 0, fuzzy: 0, untranslated: 0 };
+    for (const e of es) {
+      c.entries += 1;
+      c[e.state] += 1;
+    }
+    return c;
+  };
   const cell = (n: TranslationNode, iri: string | undefined): string => {
     let counts = "";
     if (!n.template) {
-      const text = read(n);
-      counts = text === undefined ? "could not be read" : (() => { const c = countCatalogue(text); return `${c.translated} translated · ${c.fuzzy} fuzzy · ${c.untranslated} untranslated of ${c.entries}`; })();
+      const c = countsOf(n);
+      counts = c === undefined ? "could not be read" : `${c.translated} translated · ${c.fuzzy} fuzzy · ${c.untranslated} untranslated of ${c.entries}`;
     }
     return `<td>${n.template ? "template (<code>.pot</code>)" : "catalogue (<code>.po</code>)"}</td><td><code>${esc(n.sourcePath)}</code></td><td>${esc(counts)}</td>` +
       `<td>${iri ? `<a href="${esc(iri)}">IRI</a> · <a href="${esc(iri)}.jsonld" type="application/ld+json">.jsonld</a>` : ""}</td>`;
   };
   const groups = byStem(nodes);
+  // The same strings in every locale: rest → locale → its catalogue.
+  const locales = [...new Set(nodes.map((n) => n.locale))].sort((a, b) => a.localeCompare(b, "en"));
+  // The catalogue where there is one; else the template, which has a page
+  // too ("template only"). `byRest` holds catalogues alone: it is what the
+  // layer's coverage counts.
+  const anyByRest = new Map<string, Map<string, TranslationNode>>();
+  for (const n of nodes) {
+    const rest = restOf(n.stem, n.locale);
+    const m = anyByRest.get(rest) ?? new Map<string, TranslationNode>();
+    if (!m.has(n.locale) || m.get(n.locale)!.template) m.set(n.locale, n);
+    anyByRest.set(rest, m);
+  }
+  const byRest = new Map<string, Map<string, TranslationNode>>();
+  for (const [rest, m] of anyByRest) {
+    const cats = new Map([...m].filter(([, n]) => !n.template));
+    if (cats.size > 0) byRest.set(rest, cats);
+  }
   const rows: string[] = [];
   for (const [stem, files] of groups) {
     const first = files.find((f) => !f.template) ?? files[0]!;
@@ -689,27 +801,92 @@ export function sourcePages(
     rows.push(`<tr><td><a href="${esc(stem)}/"><code>${esc(stem)}</code></a></td><td>${esc(first.locale)}</td><td>${files.map((f) => (f.template ? ".pot" : ".po")).join(" + ")}</td>` +
       `<td>${iri ? `<a href="${esc(iri)}">IRI</a> · <a href="${esc(iri)}.jsonld" type="application/ld+json">.jsonld</a>` : ""}</td></tr>`);
     const back = "../".repeat(stem.split("/").length);
+    const rest = restOf(stem, first.locale);
+    const catalogue = files.find((f) => !f.template);
+    const siblings = anyByRest.get(rest) ?? new Map<string, TranslationNode>();
+    const langs = locales.map((l) => {
+      const sib = siblings.get(l);
+      if (sib === undefined) return `<li><span class="ts-lang ts-absent">${esc(localeLabel(l))}<span class="ts-meta">no catalogue</span></span></li>`;
+      const c = sib.template ? undefined : countsOf(sib);
+      const inner = `${esc(localeLabel(l))}<span class="ts-meta">${sib.template ? "template only" : c === undefined ? "could not be read" : `${coverage(c)} · ${c.translated}/${c.entries}${c.fuzzy > 0 ? ` · ${c.fuzzy} fuzzy` : ""}`}</span>${c === undefined ? "" : stateBar(c)}`;
+      return l === first.locale
+        ? `<li><span class="ts-lang" aria-current="page">${inner}</span></li>`
+        : `<li><a href="${back}${esc(l)}/${esc(rest)}/" hreflang="${esc(l)}">${inner}</a></li>`;
+    });
+    const c = catalogue === undefined ? undefined : countsOf(catalogue);
+    const stat = (k: string, label: string, n: number, of?: number) =>
+      `<div class="ts-stat ts-s-${k}"><b>${n}</b>${label}${of === undefined ? "" : ` <span class="ts-dim">${share(n, of) === null ? "" : `${share(n, of)}%`}</span>`}</div>`;
+    const stats = c === undefined
+      ? `<p class="ts-sub">${catalogue === undefined ? "Only a template: no catalogue has been started for this locale." : "The catalogue could not be read."}</p>`
+      : `<div class="ts-stats">${stat("total", "strings", c.entries)}${stat("translated", "translated", c.translated, c.entries)}${stat("fuzzy", "fuzzy", c.fuzzy, c.entries)}${stat("untranslated", "untranslated", c.untranslated, c.entries)}</div>${stateBar(c)}`;
+    const shown = catalogue ?? files[0]!;
+    const entries = entriesOf(shown);
     pages.set(stem, themedPage({
       title: `${first.title} — ${layer}`,
       generator: "cat-harness-tools/scripts/gen-translation-status.ts",
       command: "bun run cat translation:status",
       frontMatter: { alternate_jsonld: iri === undefined ? undefined : `${iri}.jsonld` },
-      body: `<div class="ts-node">
-<h1>${esc(stem)}</h1>
-<p>${esc(first.description)} · <a href="${back}">every ${esc(layer)} catalogue</a></p>
-<div style="overflow-x:auto"><table><thead><tr><th>file</th><th>path</th><th>strings</th><th>JSON-LD</th></tr></thead>
+      body: `${SOURCE_CSS}
+<div class="ts-node" lang="en">
+<h1 id="ts-title">${esc(rest)} <span class="ts-dim">· ${esc(localeLabel(first.locale))}</span></h1>
+<p class="ts-sub">${esc(first.description)} · <a href="${back}">every ${esc(layer)} catalogue</a> · <a href="${back}../review.html#layer-${esc(layer)}">review these translations</a></p>
+<h2 id="ts-languages">Languages</h2>
+<nav aria-label="This string set in other languages"><ul class="ts-langs">${langs.join("")}</ul></nav>
+<h2 id="ts-stats">Stats</h2>
+${stats}
+<h2 id="ts-strings">Strings</h2>
+${entries === undefined ? `<p class="ts-sub">The ${shown.template ? "template" : "catalogue"} could not be read.</p>` : stringsTable(entries, c ?? { entries: entries.length, translated: 0, fuzzy: 0, untranslated: entries.length })}
+<h2 id="ts-files">Files</h2>
+<div class="ts-wrap"><table><thead><tr><th>file</th><th>path</th><th>strings</th><th>JSON-LD</th></tr></thead>
 <tbody>${files.map((f) => `<tr>${cell(f, iriOf(f))}</tr>`).join("")}</tbody></table></div>
 </div>`,
     }));
   }
+  // The layer's page: each locale's coverage, then each string set × locale.
+  const totals = locales.map((l) => {
+    const t: CatalogueCounts = { entries: 0, translated: 0, fuzzy: 0, untranslated: 0 };
+    let n = 0;
+    for (const m of byRest.values()) {
+      const node = m.get(l);
+      const c = node === undefined ? undefined : countsOf(node);
+      if (c === undefined) continue;
+      n += 1;
+      t.entries += c.entries;
+      t.translated += c.translated;
+      t.fuzzy += c.fuzzy;
+      t.untranslated += c.untranslated;
+    }
+    return { l, t, n };
+  });
+  const langRows = totals.map(({ l, t, n }) =>
+    `<tr id="lang-${esc(l)}"><th scope="row">${esc(localeLabel(l))}</th><td class="ts-num">${n} / ${byRest.size}</td><td class="ts-num">${t.entries}</td><td class="ts-num">${t.translated}</td><td class="ts-num">${t.fuzzy}</td><td class="ts-num">${t.untranslated}</td><td class="ts-num">${coverage(t)}</td><td>${stateBar(t)}</td></tr>`);
+  const rests = [...byRest.keys()].sort((a, b) => a.localeCompare(b, "en"));
+  const matrixRows = rests.map((rest) => {
+    const m = byRest.get(rest)!;
+    return `<tr><th scope="row"><code>${esc(rest)}</code></th>${locales.map((l) => {
+      const node = m.get(l);
+      if (node === undefined) return `<td class="ts-dim">—</td>`;
+      const c = countsOf(node);
+      return `<td><a href="${esc(node.stem)}/" title="${esc(localeLabel(l))}">${c === undefined ? "?" : coverage(c)}${c === undefined ? "" : stateBar(c)}</a></td>`;
+    }).join("")}</tr>`;
+  });
   pages.set("", themedPage({
     title: `Translation sources: ${layer}`,
     generator: "cat-harness-tools/scripts/gen-translation-status.ts",
     command: "bun run cat translation:status",
-    body: `<div class="ts-node">
-<h1>Translation sources: ${esc(layer)}</h1>
-<p>${nodes.length} catalogue(s) and template(s) in ${groups.size} string set(s). <a href="../">Every layer's translation status</a>.</p>
-<div style="overflow-x:auto"><table><thead><tr><th>string set</th><th>locale</th><th>files</th><th>JSON-LD</th></tr></thead>
+    body: `${SOURCE_CSS}
+<div class="ts-node">
+<h1 id="ts-title">Translation sources: ${esc(layer)}</h1>
+<p class="ts-sub">${nodes.length} catalogue(s) and template(s) in ${groups.size} string set(s), across ${locales.length} language(s). <a href="../">Every layer's translation status</a>.</p>
+${locales.length === 0 ? "" : `<h2 id="ts-languages">Languages</h2>
+<div class="ts-wrap"><table><thead><tr><th scope="col">language</th><th scope="col" class="ts-num">catalogues</th><th scope="col" class="ts-num">strings</th><th scope="col" class="ts-num">translated</th><th scope="col" class="ts-num">fuzzy</th><th scope="col" class="ts-num">untranslated</th><th scope="col" class="ts-num">coverage</th><th scope="col"><span class="ts-dim">translated · fuzzy · untranslated</span></th></tr></thead>
+<tbody>${langRows.join("")}</tbody></table></div>`}
+${rests.length === 0 ? "" : `<h2 id="ts-matrix">Each string set, by language</h2>
+<p class="ts-sub">The ${rests.length} string set(s) with a catalogue in at least one language${anyByRest.size > rests.length ? `; ${anyByRest.size - rests.length} more have only a template, and are listed under every catalogue and template below` : ""}.</p>
+<div class="ts-wrap"><table class="ts-matrix"><thead><tr><th scope="col" style="text-align:left">string set</th>${locales.map((l) => `<th scope="col"><abbr title="${esc(localeLabel(l))}">${esc(l)}</abbr></th>`).join("")}</tr></thead>
+<tbody>${matrixRows.join("")}</tbody></table></div>`}
+<h2 id="ts-files">Every catalogue and template</h2>
+<div class="ts-wrap"><table><thead><tr><th>string set</th><th>locale</th><th>files</th><th>JSON-LD</th></tr></thead>
 <tbody>${rows.join("")}</tbody></table></div>
 </div>`,
   }));

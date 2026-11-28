@@ -83,3 +83,49 @@ describe("each string set is a row and a page", () => {
     expect(html).toContain('<a href="acme/">acme</a>');
   });
 });
+
+describe("a string set's page shows its strings, its stats and its languages", () => {
+  const FUZZY = `msgid ""\nmsgstr ""\n\n#. a note\n#: src/a.md:3\nmsgid "Hello"\nmsgstr "Hola"\n\n#, fuzzy\n#| msgid "Good bye"\nmsgid "Bye"\nmsgstr "Adiós"\n\nmsgid "Cat & dog"\nmsgstr ""\n\nmsgid "one"\nmsgid_plural "many"\nmsgstr[0] "uno"\nmsgstr[1] "muchos"\n`;
+  const root = mkdtempSync(join(tmpdir(), "tr-strings-"));
+  made.push(root);
+  writeFileSync(
+    join(root, "acme.json"),
+    JSON.stringify({ name: "acme", version: "0.1.0", directories: [{ id: "acme-translations", path: "translations/", graphTypologies: [TRANSLATION_SOURCES_KIND] }] }),
+  );
+  for (const l of ["es", "fr"]) mkdirSync(join(root, "translations", l), { recursive: true });
+  writeFileSync(join(root, "translations", "es", "note.po"), FUZZY);
+  writeFileSync(join(root, "translations", "fr", "note.po"), PO);
+  writeFileSync(join(root, "translations", "fr", "other.po"), PO);
+  const nodes = translationNodes(root);
+  const texts = new Map(nodes.map((n) => [n.id, n.locale === "es" ? FUZZY : PO]));
+  const { pages } = sourcePages("acme", nodes, () => undefined, (n) => texts.get(n.id));
+  const es = pages.get("es/note")!;
+
+  test("every string, source and translation, each marked with its state", () => {
+    expect(es).toContain('<tr id="s1" class="ts-st-translated">');
+    expect(es).toContain("Hola");
+    expect(es).toContain('<tr id="s2" class="ts-st-fuzzy">');
+    expect(es).toContain("translated from an earlier source: Good bye");
+    expect(es).toContain('<tr id="s3" class="ts-st-untranslated">');
+    expect(es).toContain("Cat &amp; dog");
+    expect(es).toContain("muchos");
+    expect(es).toContain("<code>src/a.md:3</code>");
+  });
+
+  test("the stats", () => {
+    expect(es).toContain('<div class="ts-stat ts-s-translated"><b>2</b>translated');
+    expect(es).toContain('<div class="ts-stat ts-s-fuzzy"><b>1</b>fuzzy');
+  });
+
+  test("every language, with its coverage, linking its own page of the same strings", () => {
+    expect(es).toContain('aria-current="page">Spanish (es)');
+    expect(es).toContain('<a href="../../fr/note/" hreflang="fr">French (fr)<span class="ts-meta">50% · 1/2');
+    expect(pages.get("fr/other")!).toContain("Spanish (es)<span class=\"ts-meta\">no catalogue");
+  });
+
+  test("the layer's page shows each language's coverage and each string set by language", () => {
+    const html = pages.get("")!;
+    expect(html).toContain('<tr id="lang-fr"><th scope="row">French (fr)</th><td class="ts-num">2 / 2</td>');
+    expect(html).toContain('<a href="es/note/" title="Spanish (es)">50%');
+  });
+});
