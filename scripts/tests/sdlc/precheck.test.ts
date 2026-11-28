@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { outcomeOf, parsePushStdin, planFor, run, type Check } from "../../precheck.ts";
+import { actionlintNewEnough, crateManifest, lintPlanFor, outcomeOf, parsePushStdin, planFor, run, type Check } from "../../precheck.ts";
 
 const SCRIPTS = resolve(import.meta.dir, "..", "..");
 
@@ -114,6 +114,61 @@ describe("precheck: the plan follows what the push changed", () => {
     expect(outcomeOf(c, { status: null, error: err }, "", 90, 90)).toMatchObject({ status: "undetermined", detail: "ran past 90s" });
     expect(outcomeOf(c, { status: 1 }, "boom\n", 1, 90)).toMatchObject({ status: "red", detail: "boom" });
   });
+
+  test("an advisory check that exits 1 is advisory, never red", () => {
+    const c: Check = { name: "ruff", argv: ["ruff"], why: "", advisory: true };
+    expect(outcomeOf(c, { status: 1 }, "F401\n", 1, 90)).toMatchObject({ status: "advisory", detail: "F401" });
+    expect(outcomeOf(c, { status: 0 }, "", 1, 90).status).toBe("pass");
+  });
+});
+
+describe("precheck: the advisory lint checks follow the languages the push changed", () => {
+  const all = { ruff: "/b/ruff", ruffConfig: "/l/ruff.toml", shellcheck: "/b/shellcheck", actionlint: "/b/actionlint", cargo: "/b/cargo" };
+
+  test("each language runs its linter on its own changed files only, and every check is advisory", () => {
+    const { checks, notes } = lintPlanFor(["a.py", "b/c.sh", ".github/workflows/w.yml", "crates/x/src/lib.rs", "README.md", ".github/cat.ts"], all, (p) => (p.startsWith("crates/x/") ? "crates/x/Cargo.toml" : undefined));
+    expect(notes).toEqual([]);
+    expect(checks.map((c) => c.argv)).toEqual([
+      ["/b/ruff", "check", "--config", "/l/ruff.toml", "--no-cache", "--force-exclude", "a.py"],
+      ["/b/shellcheck", "-S", "error", "b/c.sh"],
+      ["/b/actionlint", "-no-color", ".github/workflows/w.yml"],
+      ["/b/cargo", "fmt", "--check", "--manifest-path", "crates/x/Cargo.toml"],
+    ]);
+    expect(checks.every((c) => c.advisory === true)).toBe(true);
+    expect(checks.find((c) => c.name === "actionlint")?.env).toEqual({ SHELLCHECK_OPTS: "-S error" });
+  });
+
+  test("nothing it lints: no lint check and no note", () => {
+    expect(lintPlanFor(["README.md", "scripts/a.ts"], all)).toEqual({ checks: [], notes: [] });
+  });
+
+  test("a tool that is not installed is skipped with a note, never fetched", () => {
+    const { checks, notes } = lintPlanFor(["a.py", "b.sh", ".github/workflows/w.yml", "src/lib.rs"], { actionlintTooOld: "actionlint 1.7.7 is older than 1.7.12" });
+    expect(checks).toEqual([]);
+    expect(notes).toEqual([
+      "Python changed, but ruff is not installed: the ruff check is skipped",
+      "shell scripts changed, but shellcheck is not installed: the shellcheck check is skipped",
+      "workflows changed, but actionlint 1.7.7 is older than 1.7.12: the actionlint check is skipped",
+      "Rust changed, but cargo with rustfmt is not installed: the rustfmt check is skipped",
+    ]);
+  });
+
+  test("actionlint must be 1.7.12 or later", () => {
+    expect(actionlintNewEnough("1.7.12")).toBe(true);
+    expect(actionlintNewEnough("v1.8.0")).toBe(true);
+    expect(actionlintNewEnough("1.7.9")).toBe(false);
+    expect(actionlintNewEnough("1.6.99")).toBe(false);
+    expect(actionlintNewEnough("")).toBe(false);
+  });
+
+  test("a .rs file's crate is the nearest Cargo.toml above it", () => {
+    const root = mkdtempSync(join(tmpdir(), "precheck-crate-"));
+    mkdirSync(join(root, "crates", "x", "src", "bin"), { recursive: true });
+    writeFileSync(join(root, "Cargo.toml"), "[workspace]\n");
+    writeFileSync(join(root, "crates", "x", "Cargo.toml"), "[package]\n");
+    expect(crateManifest(root, "crates/x/src/bin/m.rs")).toBe("crates/x/Cargo.toml");
+    expect(crateManifest(root, "other/y.rs")).toBe("Cargo.toml");
+  });
 });
 
 describe("precheck: run() in a repository", () => {
@@ -170,6 +225,14 @@ describe("precheck: run() in a repository", () => {
     change(r, { "index.lock.json": '{"a":1}' });
     writeFileSync(join(r.root, "index.lock.json"), '{"a":2}');
     expect(go(r)).toEqual({ code: 0, calls: [] });
+  });
+
+  test("a red lint finding is printed and lets the push through", () => {
+    const r = repo();
+    writeFileSync(join(r.bin, "shellcheck"), `#!/usr/bin/env bash\necho "shellcheck $*" >> "${r.log}"\necho "SC1000 (error)"\nexit 1\n`);
+    chmodSync(join(r.bin, "shellcheck"), 0o755);
+    change(r, { "scripts/a.sh": "#!/bin/sh\necho $x\n" });
+    expect(go(r)).toEqual({ code: 0, calls: ["shellcheck -S error scripts/a.sh"] });
   });
 
   test("CAT_PRECHECK=0 turns it off", () => {
