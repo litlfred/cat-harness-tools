@@ -296,7 +296,7 @@ export function parseLsTree(text: string): FileEntry[] {
     const m = /^\d+ blob [0-9a-f]+\s+(\d+)\t(.+)$/.exec(line);
     if (!m) continue;
     let p = m[2]!;
-    if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1).replace(/\\(["\\])/g, "$1").replace(/\\t/g, "\t").replace(/\\n/g, "\n");
+    if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1).replace(/\\(["\\nt])/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c)); // one pass: see po-inject unescapePo
     out.push({ path: p, bytes: Number(m[1]) });
   }
   return out;
