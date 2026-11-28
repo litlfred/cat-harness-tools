@@ -44,7 +44,7 @@
  * because nobody can cheaply re-run it.
  *
  * Usage:
- *   bun run cat-harness-tools/pipeline/translation-roundtrip.ts --payload <file.json>
+ *   bun run cat-harness-tools/pipeline/translation-roundtrip.ts --payload <file.json> [--instance <dir>]
  *
  * The payload is {@link RoundTripPayload}. It is written by whatever ran the
  * agents — this module does not call a model itself, deliberately: the
@@ -58,15 +58,18 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { gitHeadTree, hashFile } from "./qa-utils.ts";
+import { existingTranslationQaPath } from "./qa-paths.ts";
+import { splitCriteria, translationAttestationKey, writeCriteriaAttestations } from "../schemas/sdlc/qa-attestations.ts";
 import { ADJUDICATOR_ACTOR, CHECKER_ACTOR, reviewAddress } from "./untainted-verification.ts";
 import type {
   TranslationBlockQaReport,
   TranslationFieldHash,
   TranslationQaEntry,
 } from "./translation-block-qa.ts";
-import { HARNESS_ROOT } from "../scripts/lib/roots.ts";
+import { explicitInstanceRoot, HARNESS_ROOT } from "../scripts/lib/roots.ts";
 
-const INSTANCE_ROOT = join(HARNESS_ROOT);
+// `--instance <dir>` records into that layer, as `translation-block-qa.ts --instance` sweeps it.
+let INSTANCE_ROOT = join(HARNESS_ROOT);
 const CRITERION = "translation-semantic-roundtrip";
 
 /** Who ran, and under what. `model` is optional and absent means "not recorded". */
@@ -230,7 +233,12 @@ export function roundTripEntries(
  */
 export function recordRoundTrip(payload: RoundTripPayload): string {
   const mdAbs = join(INSTANCE_ROOT, payload.block);
-  const sidecar = mdAbs.replace(/\.md$/, `.${payload.locale}.translation-qa.json`);
+  // Where translation-block-qa.ts put it: the results tree (`qa-paths.ts`), or
+  // beside the block in a tree that predates it. Composing only the second
+  // path refused every block whose sidecar the sweep had just written.
+  const sidecar =
+    existingTranslationQaPath(INSTANCE_ROOT, mdAbs.replace(/\.md$/, ""), payload.locale) ??
+    mdAbs.replace(/\.md$/, `.${payload.locale}.translation-qa.json`);
   if (!existsSync(sidecar)) {
     throw new Error(
       `no ${relative(INSTANCE_ROOT, sidecar)} — run translation-block-qa.ts first; ` +
@@ -254,6 +262,14 @@ export function recordRoundTrip(payload: RoundTripPayload): string {
   doc.criteria[CRITERION] = [...fresh, ...kept];
   delete doc.updated_at;
   writeFileSync(sidecar, JSON.stringify(doc, null, 2) + "\n");
+  // The judgements also go to the attestation store, which is what the next
+  // `translation-block-qa.ts` run reads them from: written only to the sidecar,
+  // a re-run restored whatever verdict the store held before this one.
+  writeCriteriaAttestations(
+    INSTANCE_ROOT,
+    translationAttestationKey(INSTANCE_ROOT, mdAbs.replace(/\.md$/, ""), payload.locale),
+    splitCriteria(doc.criteria).attestations,
+  );
   return relative(INSTANCE_ROOT, sidecar);
 }
 
@@ -264,6 +280,7 @@ if (import.meta.main) {
     console.error("usage: translation-roundtrip.ts --payload <file.json>");
     process.exit(2);
   }
+  INSTANCE_ROOT = explicitInstanceRoot() ?? INSTANCE_ROOT;
   const payload = JSON.parse(readFileSync(file, "utf-8")) as RoundTripPayload;
   const written = recordRoundTrip(payload);
   console.log(`  ✓ ${written} — ${CRITERION}: ${payload.verdict}`);
