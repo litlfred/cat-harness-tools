@@ -41,6 +41,7 @@ export const REALISATION_CSS = String.raw`
 .realised .layer { display: inline-block; min-width: 1.9em; font-size: .72rem; font-weight: 600; border: 1px solid currentColor; border-radius: 3px; padding: 0 .25em; margin-right: .35em; text-align: center; opacity: .8; }
 .realised pre.l2 { white-space: pre-wrap; font-size: .85rem; margin: .3rem 0; }
 .realised ul.used { margin: .2rem 0 .4rem 1.2rem; padding: 0; }
+.realised .pill { border: 1px solid currentColor; border-radius: 8px; padding: 0 .4em; font-size: .75rem; }
 .pill.l3 { font-size: .72rem; }
 `;
 

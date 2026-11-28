@@ -343,6 +343,75 @@ io.observe(f);
 })();`;
 }
 
+/** One place a PDF can be read from: a held copy, or an open-access mirror. */
+export interface PdfMirror {
+  src: string;
+  /** What a reader sees for it: "copy held on this site", "arXiv", "export.arxiv.org". */
+  label: string;
+}
+
+/**
+ * The embed over SEVERAL copies of one PDF, tried in order like mirrors with
+ * failover — owner, 2026-11-28: *"reader should treat like mirrors w/
+ * failovers (give info to use on loading and available sources if failed)"*.
+ *
+ * Nothing is fetched until the panel is opened (the same rule as
+ * {@link embed}). Then each copy is probed in order, saying which one is
+ * loading ("Loading from arXiv, 1 of 3…"); a copy that does not answer with a
+ * PDF, or that the browser may not read from this page (no CORS), is passed
+ * over with the reason, and the first that works is opened in the viewer. If
+ * none works, the panel lists every copy with what went wrong and a plain
+ * link to each, so the reader can still open one themselves. The links are
+ * always under the frame, as {@link embed} keeps them.
+ *
+ * A copy on another site opens only if its prefix is on the viewer's
+ * install-time allowlist (`--allow`); otherwise the viewer refuses it, which
+ * the probe cannot see, so put open-access hosts a folio cites (for example
+ * `https://arxiv.org/pdf/`) on that list.
+ */
+export function embedMirrors(o: Omit<EmbedOptions, "src"> & { mirrors: readonly PdfMirror[] }): string {
+  const ms = o.mirrors.filter((m) => m.src);
+  if (ms.length === 0) return "";
+  if (ms.length === 1) return embed({ ...o, src: ms[0]!.src });
+  const hash = o.page && o.page > 1 ? `#page=${Math.floor(o.page)}` : "";
+  const height = o.height ?? "80vh";
+  const links = ms.map((m) => `<a href="${esc(m.src)}" target="_blank" rel="noopener">${esc(m.label)}</a>`).join(" &middot; ");
+  return `<figure class="pdf-viewer pdf-mirrors" ${MARKER} style="margin:1rem 0">
+<p class="pdf-status" role="status" aria-live="polite" style="font-size:.9em;margin:.2rem 0">${ms.length} copies, tried in order when this panel opens.</p>
+<iframe title="${esc(o.title)} (PDF viewer)" data-mirrors="${esc(JSON.stringify(ms))}" data-hash="${esc(hash)}"
+  style="width:100%;height:${esc(height)};border:1px solid #ccc" loading="lazy"
+  allow="fullscreen" src="about:blank"></iframe>
+<figcaption style="font-size:.9em">Search, page jump, print and download are in the viewer's toolbar. The copies: ${links}</figcaption>
+<script>${mirrorClient(o.route instanceof RegExp ? { pattern: o.route.source } : { viewer: o.route.viewer })}</script>
+</figure>`;
+}
+
+/** The browser half of {@link embedMirrors}: on open, probe each copy in order and open the first PDF. */
+function mirrorClient(at: { pattern: string } | { viewer: string }): string {
+  const viewer = "viewer" in at
+    ? `var v=${JSON.stringify(at.viewer)};`
+    : `var m=location.pathname.match(new RegExp(${JSON.stringify(at.pattern)}));
+if(!m||m[1]==null){st.textContent="The viewer could not find this site's root from the page address. Use the links below.";return;}
+var v=m[1]+${JSON.stringify(VIEWER_PATH)};`;
+  return `(function(){
+var fig=document.currentScript.parentNode,f=fig.querySelector("iframe[data-mirrors]"),st=fig.querySelector(".pdf-status");
+if(!f||!st)return;
+${viewer}
+var ms=[];try{ms=JSON.parse(f.getAttribute("data-mirrors"))||[];}catch(e){}
+var lm=Date.parse(document.lastModified);
+function open(src){f.src=v+"?src="+encodeURIComponent(src)+"&v="+${JSON.stringify(VIEWER_REV)}+"."+(lm>0?lm.toString(36):"0")+f.getAttribute("data-hash");}
+function say(t){st.textContent=t;}
+function probe(src){return fetch(src,{headers:{Range:"bytes=0-4"},cache:"no-cache"}).then(function(r){if(!r.ok&&r.status!==206)throw new Error("HTTP "+r.status);return r.arrayBuffer();}).then(function(b){var h=String.fromCharCode.apply(null,new Uint8Array(b).slice(0,5));if(h!=="%PDF-")throw new Error("not a PDF");});}
+function tryAt(i,failed){
+if(i>=ms.length){st.innerHTML="";st.appendChild(document.createTextNode("None of the "+ms.length+" copies could be opened here:"));var ul=document.createElement("ul");failed.forEach(function(x){var li=document.createElement("li"),a=document.createElement("a");a.href=x.m.src;a.target="_blank";a.rel="noopener";a.textContent=x.m.label;li.appendChild(a);li.appendChild(document.createTextNode(": "+x.why));ul.appendChild(li);});st.appendChild(ul);f.hidden=true;return;}
+var m=ms[i];say("Loading from "+m.label+" ("+(i+1)+" of "+ms.length+")"+(failed.length?"; "+failed.map(function(x){return x.m.label+" failed ("+x.why+")";}).join("; "):"")+"\u2026");
+probe(m.src).then(function(){say("Showing the copy from "+m.label+" ("+(i+1)+" of "+ms.length+")."+(failed.length?" Passed over: "+failed.map(function(x){return x.m.label+" ("+x.why+")";}).join("; ")+".":""));open(m.src);},function(e){failed.push({m:m,why:String(e&&e.message||e).indexOf("Failed to fetch")>=0?"could not be read from this page (offline, or no cross-origin access)":String(e&&e.message||e)});tryAt(i+1,failed);});}
+var d=f.closest?f.closest("details"):null;
+if(d&&!d.open){d.addEventListener("toggle",function h(){if(d.open){d.removeEventListener("toggle",h);tryAt(0,[]);}});return;}
+tryAt(0,[]);
+})();`;
+}
+
 function arg(argv: string[], flag: string): string | undefined {
   const i = argv.indexOf(flag);
   return i >= 0 ? argv[i + 1] : undefined;
