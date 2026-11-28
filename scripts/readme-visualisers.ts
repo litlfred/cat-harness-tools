@@ -45,6 +45,7 @@ import { VISUALISER_EXEMPT_INSTANCES } from "./check-subgraph-coverage.ts";
 import { derivePagesUrl } from "./pages-bootstrap.ts";
 import {
   covers,
+  layerNameAt,
   pageParts,
   subgraphCandidates,
   visualisersReaching,
@@ -103,7 +104,7 @@ export function readmeVisualisers(
   const hrefs = new Set<string>();
   for (const v of declared) {
     if (!covers(v, d, owner, absDir, repoRoot)) continue;
-    const subgraph = subgraphCandidates(v, d, owner)[0];
+    const subgraph = subgraphCandidates(v, d, owner, layerNameAt(repoRoot))[0];
     let route: string;
     try {
       route = visualiserRoute(pageParts({ harness: v.harness, visualiser: v.id, ...(subgraph !== undefined ? { subgraph } : {}) }));

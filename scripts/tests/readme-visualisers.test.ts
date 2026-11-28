@@ -75,6 +75,17 @@ describe("which pages render a directory, at what address", () => {
     const shelf = visualisersReaching(repo, join(repo, "top")).find((v) => v.id === "shelf")!;
     expect(subgraphCandidates(shelf, lib, "top")).toEqual(["top-top-library", "top-library"]);
   });
+
+  test("the layer whose site this is gets its bare id first, as the writer names it", () => {
+    const repo = fixture();
+    const shelf = visualisersReaching(repo, join(repo, "top")).find((v) => v.id === "shelf")!;
+    // Owner, 2026-11-28: qou's own bibliography read "not published on this
+    // site" because the tile opened `qou-references/`, while the bibliography
+    // writer gives the site's own layer the bare id.
+    expect(subgraphCandidates(shelf, lib, "top", "top")).toEqual(["top-library", "top-top-library"]);
+    // Another layer's directory on that site keeps the qualified spelling first.
+    expect(subgraphCandidates(shelf, lib, "top", "elsewhere")).toEqual(["top-top-library", "top-library"]);
+  });
 });
 
 describe("whether a directory owes one", () => {

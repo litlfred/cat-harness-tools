@@ -160,6 +160,11 @@ function readRaw(root: string): RawDecl | undefined {
   }
 }
 
+/** The name of the layer declared at `root`, read raw; `undefined` when none is. */
+export function layerNameAt(root: string): string | undefined {
+  return readRaw(root)?.name;
+}
+
 /**
  * The script FILES behind a `builtAtPublish` entry's writer NAMES, repository-
  * relative — or `undefined` when any name does not resolve to a file on disk.
@@ -703,17 +708,29 @@ export function covers(v: DeclaredVisualiser, d: ViewedDirectory, owner: string,
  * pages sit at `glossary/instance/<instance>/` (owner, 2026-10-15, "3a") so a
  * layer name cannot meet an asset-type page.
  */
-export function subgraphCandidates(v: DeclaredVisualiser, d: ViewedDirectory, owner: string): string[] {
+export function subgraphCandidates(
+  v: DeclaredVisualiser,
+  d: ViewedDirectory,
+  owner: string,
+  /**
+   * The name of the layer declared at the checkout root, whose site this is.
+   * Its directories are the site's own, so the bare id comes first for them,
+   * as core's `bibliography-page.ts` writes them (`slugOf`: a layer's own
+   * sub-graph is never qualified). Without it qou's own bibliography opened
+   * `bibliography/qou-references/` on qou's site, a page that site never
+   * holds, and the rail captioned the row "not published on this site"
+   * (owner, 2026-11-28).
+   */
+  rootLayer?: string,
+): string[] {
   const under = (d.graphTypologies ?? []).map((k) => v.subgraphUnder?.[k]).find((u) => u !== undefined);
   const at = (seg: string): string => (under ? `${under}/${seg}` : seg);
   const harnessIds = new Set((readRaw(v.harnessRoot)?.directories ?? []).map((x) => x.id));
-  return v.subgraphs === "instance"
-    ? [at(owner)]
-    : v.subgraphs === "directory"
-      ? owner === v.harness
-        ? [at(d.id)]
-        : [at(`${owner}-${d.id}`), ...(harnessIds.has(d.id) ? [] : [at(d.id)])]
-      : [];
+  if (v.subgraphs === "instance") return [at(owner)];
+  if (v.subgraphs !== "directory") return [];
+  if (owner === v.harness) return [at(d.id)];
+  if (rootLayer !== undefined && owner === rootLayer) return [at(d.id), at(`${owner}-${d.id}`)];
+  return [at(`${owner}-${d.id}`), ...(harnessIds.has(d.id) ? [] : [at(d.id)])];
 }
 
 /**
@@ -792,15 +809,19 @@ export function viewersOf(
     if (!covers(v, d, owner, absDir, repoRoot)) continue;
     site ??= siteOwnerDir(repoRoot);
     const full = pageParts({ harness: v.harness, visualiser: v.id });
-    const subs = subgraphCandidates(v, d, owner);
+    const subs = subgraphCandidates(v, d, owner, readRaw(repoRoot)?.name);
     // A sub-graph page counts when it is on disk (over the layer overlay: a
     // mounted layer's pages are at its output root, bean `cat-tools-sm8r`) OR when the declaring harness
     // builds it at publish (`writer` or `builtAtPublish`): a page that is
     // deliberately not committed is not missing, and its writer is named on the
     // tile instead.
-    const subRef = subs
-      .map((sub) => visualiserPageRef(repoRoot, { ...full, subgraph: sub }, site!))
-      .find((r) => existsSync(overlayPath(join(repoRoot, r))) || v.writer !== undefined || builtAtPublishWriter(repoRoot, v.harnessRoot, r) !== undefined || hostSiteWriter(repoRoot, v) !== undefined);
+    // A candidate ON DISK wins over one merely built at publish: the
+    // built-at-publish test passes for every candidate alike, so taking the
+    // first that passes either test picked the first SPELLING, not the page.
+    const subRefs = subs.map((sub) => visualiserPageRef(repoRoot, { ...full, subgraph: sub }, site!));
+    const subRef =
+      subRefs.find((r) => existsSync(overlayPath(join(repoRoot, r)))) ??
+      subRefs.find((r) => v.writer !== undefined || builtAtPublishWriter(repoRoot, v.harnessRoot, r) !== undefined || hostSiteWriter(repoRoot, v) !== undefined);
     // Covered BY KIND, a visualiser that draws per-sub-graph views covers a
     // directory only where it drew that directory's view: the full KG page of
     // a viewer that never reached this layer is not its viewer.
