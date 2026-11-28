@@ -288,6 +288,32 @@ describe("the printed-command reader — bean `b963`'s third class", () => {
     ]);
   });
 
+  test("a shell comment after a printed command is prose, not its arguments", () => {
+    const root = fixture(
+      {
+        "cat-harness/cat-harness.json": '{"name":"cat-harness"}',
+        "cat-harness/test/attestations/translation-qa/x.json": "{}",
+        "cat-harness/scripts/a.ts": " * bun run translation-qa:prune --write         # apply it to test/attestations/translation-qa/\n",
+      },
+      ["cat-harness/scripts"],
+    );
+    expect(checkCommandPaths(root).dead).toEqual([]);
+  });
+
+  test("...while a path BEFORE the comment is still judged", () => {
+    const root = fixture(
+      {
+        "cat-harness/cat-harness.json": '{"name":"cat-harness"}',
+        "cat-harness/scripts/lean-audit.ts": "",
+        "cat-harness/scripts/a.ts": " * bun run scripts/lean-audit.ts   # see test/attestations/\n",
+      },
+      ["cat-harness/scripts"],
+    );
+    expect(checkCommandPaths(root).dead.map((h) => h.token)).toEqual([
+      "scripts/lean-audit.ts  →  cat-harness/scripts/lean-audit.ts",
+    ]);
+  });
+
   test("instance roots are DISCOVERED, so a split cannot silently blind the check", () => {
     const root = fixture({ "cat-harness/cat-harness.json": '{"name":"cat-harness"}', "other/other.json": '{"name":"other"}' }, ["cat-harness", "other"]);
     expect(instanceRoots(root)).toEqual(["cat-harness", "other"]);

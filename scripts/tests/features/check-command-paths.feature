@@ -165,6 +165,18 @@ Feature: Command paths resolve from the checkout root
     When the command paths are checked
     Then the only dead token is "scripts/lean-audit.ts  →  cat-harness/scripts/lean-audit.ts"
 
+  @test:scripts/tests/check-command-paths.test.ts::the_printed-command_reader_—_bean_`b963`'s_third_class::a_shell_comment_after_a_printed_command_is_prose,_not_its_arguments
+  Scenario: A shell comment after a printed command is not read as its arguments
+    Given an instance script printing "bun run translation-qa:prune --write  # apply it to test/attestations/translation-qa/", whose comment path exists only under the instance
+    When the command paths are checked
+    Then there are no dead paths
+
+  @test:scripts/tests/check-command-paths.test.ts::the_printed-command_reader_—_bean_`b963`'s_third_class::...while_a_path_BEFORE_the_comment_is_still_judged
+  Scenario: A path before the shell comment is still judged
+    Given an instance script printing "bun run scripts/lean-audit.ts   # see test/attestations/", which exists only under the instance
+    When the command paths are checked
+    Then the only dead token is "scripts/lean-audit.ts  →  cat-harness/scripts/lean-audit.ts"
+
   @test:scripts/tests/check-command-paths.test.ts::the_printed-command_reader_—_bean_`b963`'s_third_class::instance_roots_are_DISCOVERED,_so_a_split_cannot_silently_blind_the_check
   Scenario: Instance roots are discovered from their declaration files
     Given a tree with "cat-harness/cat-harness.json" and "other/other.json"
