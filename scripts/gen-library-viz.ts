@@ -45,6 +45,7 @@ import { readLibraryGraph, referencedCatalogueEntries, type LibraryGraph, type L
 } from "./library-graph.ts";
 import { tally } from "./summaries.ts";
 import { WITHHELD_VIEW_JS } from "./lib/library-withheld-view.ts";
+import { REALISATION_CSS, REALISATION_VIEW_JS } from "./lib/library-realisation-view.ts";
 import { DOCUMENT_VIEW_JS, entryFigureCopies, readEntryDocument, type EntryKeywordLists } from "./lib/library-document.ts";
 import { LANGUAGE_TOGGLE_JS, entryLanguages, listingTitles, summaryHtml, versionsHtml } from "./lib/library-languages.ts";
 import { upstreamPdfOf } from "./lib/library-upstream-pdf.ts";
@@ -414,6 +415,8 @@ html[data-fa-scheme="light"] .lib-page {
     display:block; font-size:.66rem; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
   .lib-page #listing td.lib-first::before, .lib-page #listing td.t-title::before { content:none; }
 }
+/* Realisations (library-realisation-view.ts): statements beside their L2 and L3 forms. */
+${REALISATION_CSS.split("\n").map((l) => (l.startsWith(".") ? `.lib-page ${l}` : l)).join("\n")}
 `;
 
 /**
@@ -916,6 +919,28 @@ function summaryLabel(s){
   }
 }
 ${WITHHELD_VIEW_JS}
+${REALISATION_VIEW_JS}
+/* THE ENTRY'S REALISATIONS, fetched once its blocks are drawn so the badges
+   land on their rows. Absent means none yet and draws nothing; a failure to
+   read is said (library-realisation-view.ts). */
+function loadRealisations(id){
+  var el = $("realisations");
+  if (!el) return;
+  var dir = DATA_HREF.slice(0, DATA_HREF.lastIndexOf("/") + 1);
+  fetchRealisations(dir, id).then(function(doc){
+    if (!doc) { el.hidden = true; return; }
+    var rowId = function(block){ return blockAnchor(block); };
+    el.innerHTML = realisationsHtml(doc, SITE_ROOT, function(block){
+      return document.getElementById(rowId(block)) ? "#" + rowId(block) : null;
+    });
+    el.hidden = !el.innerHTML;
+    markRealisedRows(doc, rowId);
+  }).catch(function(e){
+    el.hidden = false;
+    el.innerHTML = '<h2>Formal and computable forms</h2><p class="empty">Could not read them for ' + esc(id) +
+      ' \u2014 ' + esc(String(e && e.message || e)) + '. This is a failure to read, not an absence.</p>';
+  });
+}
 /* The shared edit/feedback recipe (bean v433) builds the Document panel's
    [source], [feedback] and [edit] links (bean zcak). It is NOT inlined here
    any more: every library page is a themed Jekyll page, whose head already
@@ -967,8 +992,8 @@ function fetchBlocks(id){
 function loadBlocks(id, entry){
   DOC_BLOCKS = null;
   takeEarly("blocks", id, fetchBlocks)
-    .then(function(d){ renderBlocks(id, d, null, entry); })
-    .catch(function(e){ renderBlocks(id, null, String(e && e.message || e), entry); });
+    .then(function(d){ renderBlocks(id, d, null, entry); loadRealisations(id); })
+    .catch(function(e){ renderBlocks(id, null, String(e && e.message || e), entry); loadRealisations(id); });
 }
 
 function setView(v){
@@ -1440,6 +1465,7 @@ const VIEWER_BODY = `<div class="toolbar">
  * away under it. Same ids as {@link VIEWER_BODY}, so the script is unchanged.
  */
 const ENTRY_BODY = `<div class="lib-main">
+  <section id="realisations" class="wrap" hidden aria-live="polite"></section>
   <section id="document" class="wrap" hidden aria-live="polite"></section>
   <section id="blocks" class="wrap" hidden aria-live="polite"></section>
 </div>
