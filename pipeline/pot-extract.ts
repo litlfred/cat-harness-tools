@@ -965,11 +965,8 @@ export interface ManifestInput {
  * Unescape a JavaScript/TypeScript string literal body.
  */
 function unescapeTsString(raw: string): string {
-  return raw
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t")
-    .replace(/\\r/g, "\r")
-    .replace(/\\(['"`\\])/g, "$1");
+  // One pass: in sequence, the `\\t` of `\\\\tau` was read as a tab (see unescapePo).
+  return raw.replace(/\\(['"`\\nrt])/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : c));
 }
 
 /**

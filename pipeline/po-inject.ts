@@ -239,13 +239,14 @@ function extractPoValue(lines: string[], field: string): string {
     .replace(/"\s*"/g, "");
 }
 
-/** Unescape a PO string value. */
-function unescapePo(s: string): string {
-  return s
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t")
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, "\\");
+/**
+ * Unescape a PO string value, in ONE pass. Four `.replace` calls in sequence
+ * read the `\\t` of an escaped `\\\\tau` (TeX `\\tau`) as a tab, so every msgid
+ * holding `\\tau`, `\\theta`, `\\nabla`, `\\text`, ... unescaped to a string the
+ * extractor never wrote and its translation was never looked up.
+ */
+export function unescapePo(s: string): string {
+  return s.replace(/\\(["\\nt])/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c));
 }
 
 // ── Injection-only constants ────────────────────────────────────
