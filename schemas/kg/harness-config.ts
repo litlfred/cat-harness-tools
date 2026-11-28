@@ -125,6 +125,13 @@ export interface TranslationConfig {
   translationDir?: string;
   /** When true, only signed-off translations are rendered. Default: false. */
   officialOnly?: boolean;
+  /**
+   * When true, a document site publishes its page and language-switcher entry
+   * in every supported locale before any block is translated, each block in
+   * the source language and marked (folio-assistant-core document-locales.ts).
+   * Default: false, a locale page only once something in it is translated.
+   */
+  publishUntranslated?: boolean;
 }
 
 /**
@@ -230,6 +237,7 @@ export const TranslationConfigSchema = z.object({
     .default(["ar", "zh", "en", "fr", "ru", "es"]),
   translationDir: z.string().default("translations"),
   officialOnly: z.boolean().default(false),
+  publishUntranslated: z.boolean().optional(),
 });
 
 /**

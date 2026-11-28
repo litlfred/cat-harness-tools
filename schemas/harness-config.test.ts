@@ -118,6 +118,12 @@ describe("HarnessConfigSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("keeps translation.publishUntranslated", () => {
+    const result = HarnessConfigSchema.safeParse({ translation: { supportedLocales: ["fr"], publishUntranslated: true } });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.translation?.publishUntranslated).toBe(true);
+  });
+
   it("parses full config", () => {
     const result = HarnessConfigSchema.safeParse({
       contentType: "document",
