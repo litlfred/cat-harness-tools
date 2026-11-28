@@ -29,3 +29,27 @@ export const SEARCH_EXCLUDE_META = '<meta name="fa-search-exclude" content="true
  * build that stops before `search-split`) still has the theme's index only.
  */
 export const SEARCH_POST_BUILD_META = '<meta name="fa-search-post-build" content="true">';
+
+/** The `name` of the marker on a page that is one DOCUMENT (a paper, a handbook): {@link searchDocumentMeta}. */
+export const SEARCH_DOCUMENT_META_NAME = "fa-search-document";
+
+/**
+ * The marker that makes a page a DOCUMENT for the site's search: its sections
+ * go in a scope of their own (`doc-<path>`), which a reader of that document
+ * searches, and which nobody else downloads. `url` is where a hit should
+ * open, relative to the page itself: `./` for the page's own directory, so a
+ * one-page copy of a lazily loaded document (`index.hydrated.html`) can be
+ * indexed for its whole text while every hit opens the shell beside it, which
+ * loads the chapter the anchor names. Owner, 2026-11-28: *"Papers and folio
+ * should have the search that should be part of a harness feature"*.
+ * Written with {@link SEARCH_POST_BUILD_META}, which is what gets the page read.
+ */
+export function searchDocumentMeta(url = "./"): string {
+  return `<meta name="${SEARCH_DOCUMENT_META_NAME}" content="${url.replace(/"/g, "&quot;")}">`;
+}
+
+/** The `url` of a page's {@link searchDocumentMeta}, or `undefined` when the page is not a document. */
+export function searchDocumentUrlOf(html: string): string | undefined {
+  const m = new RegExp(`<meta name="${SEARCH_DOCUMENT_META_NAME}" content="([^"]*)">`).exec(html);
+  return m ? m[1]!.replace(/&quot;/g, '"') : undefined;
+}

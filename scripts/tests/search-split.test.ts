@@ -43,12 +43,14 @@ import {
   postBuildPages,
   relUrlOfPage,
   withPageEntries,
+  documentScopeId,
   publishedKgSearch,
   KG_SEARCH_PAGE,
   KG_SLICE_MANIFEST,
   type SearchManifest,
 } from "../search-split.ts";
 import { SEARCH_EXCLUDE_META, SEARCH_POST_BUILD_META } from "../lib/site-bar.ts";
+import { searchDocumentMeta, searchDocumentUrlOf } from "../lib/search-markers.ts";
 import { siteFileFor } from "../../schemas/kg/cat-harness.ts";
 import { HARNESS_ROOT } from "../lib/roots.ts";
 
@@ -529,5 +531,67 @@ describe("the knowledge-graph search link — owner, 2026-11-18 (KG slice only, 
     const m = (kg?: string) => JSON.parse(render(text, INSTANCES, LOCALES, SECTION_BUDGET_BYTES, [], PREBUILT_TOKEN_BUDGET, WHOLE_SITE_BUDGET_BYTES, kg).get(`${SCOPES_DIR}/manifest.json`)!) as SearchManifest;
     expect(m("slices/search.html?slice=kg").kgSearch).toBe("slices/search.html?slice=kg");
     expect(m().kgSearch).toBeUndefined();
+  });
+});
+
+describe("a document's text is a scope of its own — owner, 2026-11-28", () => {
+  // A paper as the document builder writes it: each section's label as an
+  // anchor just before its heading, which carries no id of its own.
+  const PAPER = (lang: string, word: string) => `<!doctype html><html lang="${lang}"><head><title>Paper</title>${SEARCH_POST_BUILD_META}${searchDocumentMeta()}</head><body>
+<main><h1>Paper</h1><p>Abstract.</p>
+<p><a id="chap:intro"></a></p>
+<h2>Introduction</h2><p>The ${word} of the observable.</p>
+<p><a id="sec:1-1"></a></p>
+<h3>Setting</h3><p>Braids.</p></main></body></html>`;
+
+  test("the marker round-trips, and a page without it is no document", () => {
+    expect(searchDocumentUrlOf(searchDocumentMeta())).toBe("./");
+    expect(searchDocumentUrlOf(searchDocumentMeta('a"b/'))).toBe('a"b/');
+    expect(searchDocumentUrlOf(SEARCH_POST_BUILD_META)).toBeUndefined();
+  });
+
+  test("pageEntries links a heading through the named anchor just before it", () => {
+    expect(pageEntries(PAPER("en", "mass"), "/en/qou/").map((e) => e.relUrl)).toEqual(["/en/qou/", "/en/qou/#chap:intro", "/en/qou/#sec:1-1"]);
+  });
+
+  test("an anchor with text after it does not name a later heading", () => {
+    const html = `<html><body><main><h1>T</h1><p><a id="x"></a>Words.</p><h2>Later</h2><p>y</p></main></body></html>`;
+    expect(pageEntries(html, "/p/").map((e) => e.relUrl)).toEqual(["/p/"]);
+  });
+
+  test("documentScopeId: the hit URL's directory", () => {
+    expect(documentScopeId("/fr/quantum-observable-universe/")).toBe("doc-fr-quantum-observable-universe");
+    expect(documentScopeId("/fr/quantum-observable-universe/index.html#sec:1")).toBe("doc-fr-quantum-observable-universe");
+    expect(documentScopeId("/")).toBe("doc-root");
+  });
+
+  test("a one-page copy is indexed at the shell beside it, each language its own scope", () => {
+    const repo = mkdtempSync(join(tmpdir(), "search-split-doc-repo-"));
+    const dir = mkdtempSync(join(tmpdir(), "search-split-doc-site-"));
+    try {
+      mkdirSync(join(dir, "assets/js"), { recursive: true });
+      mkdirSync(join(dir, "en/qou"), { recursive: true });
+      mkdirSync(join(dir, "fr/qou"), { recursive: true });
+      const theme = { 0: { doc: "Home", title: "Home", content: "x", url: "/s/", relUrl: "/" } };
+      writeFileSync(join(dir, SOURCE_PATH), JSON.stringify(theme));
+      // The shell is not marked; its whole text is in the hydrated copy.
+      writeFileSync(join(dir, "en/qou/index.html"), `<html><body><main><h1>Paper</h1></main></body></html>`);
+      writeFileSync(join(dir, "en/qou/index.hydrated.html"), PAPER("en", "mass"));
+      writeFileSync(join(dir, "fr/qou/index.html"), PAPER("fr", "masse"));
+      const pages = postBuildPages(dir);
+      expect(pages.map((p) => [p.relUrl, p.document])).toEqual([["/en/qou/", true], ["/fr/qou/", true]]);
+
+      const out = splitSite(dir, repo, { harnessRoot: HARNESS_ROOT, wholeSiteBudget: 0 })!;
+      const byId = new Map(out.manifest.scopes.map((s) => [s.id, s]));
+      expect(byId.get("doc-en-qou")).toMatchObject({ kind: "document", entries: 3 });
+      expect(byId.get("doc-fr-qou")).toMatchObject({ kind: "document", entries: 3 });
+      const fr = JSON.parse(readFileSync(join(dir, byId.get("doc-fr-qou")!.path), "utf-8")) as Record<string, { relUrl: string; content: string }>;
+      expect(Object.values(fr).map((e) => e.relUrl)).toEqual(["/fr/qou/", "/fr/qou/#chap:intro", "/fr/qou/#sec:1-1"]);
+      expect(Object.values(fr)[1]!.content).toContain("masse");
+      expect(out.manifest.scopes.reduce((n, s) => n + s.entries, 0)).toBe(out.manifest.source.entries);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

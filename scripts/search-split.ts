@@ -15,6 +15,10 @@
  *     <instance>/…`, the kind route `mount-instance-docs.ts` also publishes);
  *   - a LOCALE scope when the first segment is one of the platform's declared
  *     target locales (`translation-index.ts`);
+ *   - a DOCUMENT scope (`doc-<path>`) for the sections of a page marked as
+ *     one document (`searchDocumentMeta`, `lib/search-markers.ts`): a paper
+ *     or a handbook, in each of its languages. A reader of the document
+ *     searches its whole text, and nobody else downloads it. This comes first;
  *   - the PLATFORM scope otherwise — except that a platform SECTION (a page's
  *     first path segment, below the root) whose entries exceed
  *     {@link SECTION_BUDGET_BYTES} becomes a `section-<name>` scope of its own.
@@ -86,7 +90,7 @@ import lunr from "lunr";
 import { layerRootsIn, readDeclaration } from "../schemas/kg/cat-harness.js";
 import { targetLocales } from "../pipeline/translation-index.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
-import { SEARCH_POST_BUILD_META } from "./lib/search-markers.ts";
+import { SEARCH_POST_BUILD_META, searchDocumentUrlOf } from "./lib/search-markers.ts";
 
 /** Where the theme writes the whole index, relative to the site root. */
 export const SOURCE_PATH = "assets/js/search-data.json";
@@ -100,7 +104,7 @@ export interface SearchEntry {
   [k: string]: unknown;
 }
 
-export type ScopeKind = "instance" | "locale" | "section" | "platform";
+export type ScopeKind = "instance" | "locale" | "section" | "document" | "platform";
 
 export interface Scope {
   id: string;
@@ -277,6 +281,7 @@ export function split(
   instances: ReadonlySet<string>,
   locales: ReadonlySet<string>,
   sectionBudget: number = SECTION_BUDGET_BYTES,
+  documents: ReadonlySet<string> = new Set(),
 ): Map<string, { scope: Scope; entries: Record<string, SearchEntry> }> {
   const out = new Map<string, { scope: Scope; entries: Record<string, SearchEntry> }>();
   const put = (scope: Scope, key: string, entry: SearchEntry) => {
@@ -287,6 +292,12 @@ export function split(
   // The platform's entries wait until every section's size is known.
   const platform: [string, SearchEntry][] = [];
   for (const [key, entry] of Object.entries(index)) {
+    const page = (typeof entry.relUrl === "string" ? entry.relUrl : "").split("#")[0]!;
+    // A document's text is its own scope, ahead of the layer or locale it sits in.
+    if (documents.has(page)) {
+      put({ id: documentScopeId(page), kind: "document" }, key, entry);
+      continue;
+    }
     const scope = scopeOf(typeof entry.relUrl === "string" ? entry.relUrl : "", instances, locales);
     if (scope.kind === "platform") platform.push([key, entry]);
     else put(scope, key, entry);
@@ -429,6 +440,7 @@ export function render(
   prebuiltBudget: number = PREBUILT_TOKEN_BUDGET,
   wholeSiteBudget: number = 0,
   kgSearch?: string,
+  documents: ReadonlySet<string> = new Set(),
 ): Map<string, string> {
   const index = JSON.parse(sourceText) as Record<string, SearchEntry>;
   const files = new Map<string, string>();
@@ -437,7 +449,7 @@ export function render(
   const whole = Buffer.byteLength(sourceText) <= wholeSiteBudget;
   const parts = whole
     ? [{ scope: { id: PLATFORM, kind: "platform" as const }, entries: index }]
-    : [...split(index, instances, locales, sectionBudget).values()].sort((a, b) => a.scope.id.localeCompare(b.scope.id));
+    : [...split(index, instances, locales, sectionBudget, documents).values()].sort((a, b) => a.scope.id.localeCompare(b.scope.id));
   const keys = stableKeys(index);
   for (const part of parts) {
     const scope = part.scope;
@@ -521,8 +533,8 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
  * The page's sections, in the theme's entry shape: one entry for the page,
- * then one per `h1`–`h3` that has an `id`, its `relUrl` the page's with
- * `#<id>`. `doc` is the page's title, as the theme gives it. Text inside the
+ * then one per `h1`–`h3` that has an `id`, or a named anchor (`<a id>`) just
+ * before it with no text between, its `relUrl` the page's with `#<id>`. `doc` is the page's title, as the theme gives it. Text inside the
  * page's chrome (the rail, the top bar, scripts) is left out, and so is
  * everything outside `<main>` when the page has one. Read with HTMLRewriter,
  * not a regex.
@@ -533,6 +545,9 @@ export function pageEntries(html: string, relUrl: string, baseUrl = ""): SearchE
   let inTitle = false;
   let skip = 0;
   let heading: PageSection | undefined;
+  // A named anchor just before a heading (`<p><a id="sec:1-1"></a></p><h3>`),
+  // with no text between: the heading's link target when it has no id itself.
+  let anchor: string | undefined;
   const hasMain = /<main[\s>]/i.test(html);
   let inMain = 0;
   const rw = new HTMLRewriter()
@@ -565,7 +580,8 @@ export function pageEntries(html: string, relUrl: string, baseUrl = ""): SearchE
           heading = top;
         } else {
           // A later heading starts a section only when it can be linked to.
-          const id = el.getAttribute("id");
+          const id = el.getAttribute("id") ?? anchor;
+          anchor = undefined;
           if (!id) return;
           heading = { id, title: "", text: [] };
           sections.push(heading);
@@ -573,9 +589,16 @@ export function pageEntries(html: string, relUrl: string, baseUrl = ""): SearchE
         el.onEndTag(() => { heading = undefined; });
       },
     })
+    .on("a[id]", {
+      element(el) {
+        if (skip > 0 || (hasMain && inMain === 0)) return;
+        anchor = el.getAttribute("id") ?? undefined;
+      },
+    })
     .on("body", {
       text(t) {
         if (inTitle || skip > 0 || (hasMain && inMain === 0)) return;
+        if (t.text.trim()) anchor = undefined;
         if (heading) heading.title += t.text;
         else sections[sections.length - 1]!.text.push(t.text);
       },
@@ -599,13 +622,33 @@ export function relUrlOfPage(site: string, file: string): string {
   return "/" + rel.replace(/(^|\/)index\.html$/, "$1");
 }
 
+/** A page {@link postBuildPages} found: where its hits open, its HTML, and whether it is a document. */
+export interface PostBuildPage {
+  relUrl: string;
+  html: string;
+  /** Marked a document (`searchDocumentMeta`): its entries get a scope of their own. */
+  document?: boolean;
+}
+
+/**
+ * The scope of a document whose hits open at `relUrl`: `doc-` and the path's
+ * directory segments, so `/fr/quantum-observable-universe/` is
+ * `doc-fr-quantum-observable-universe`. The client's `scopeForPage` derives the
+ * same id from `location.pathname`, dropping a last segment ending in `.html`.
+ */
+export function documentScopeId(relUrl: string): string {
+  const seg = relUrl.split("#")[0]!.split("/").filter(Boolean);
+  if (seg.length > 0 && seg[seg.length - 1]!.endsWith(".html")) seg.pop();
+  return `doc-${seg.join("-") || "root"}`;
+}
+
 /**
  * Every page of the built site that asks to be indexed after the build
  * ({@link SEARCH_POST_BUILD_META}), in path order, with its `relUrl`.
  * `assets/` holds no pages and is not walked.
  */
-export function postBuildPages(site: string): { relUrl: string; html: string }[] {
-  const out: { relUrl: string; html: string }[] = [];
+export function postBuildPages(site: string): PostBuildPage[] {
+  const out: PostBuildPage[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
       const p = join(dir, name);
@@ -615,7 +658,11 @@ export function postBuildPages(site: string): { relUrl: string; html: string }[]
         walk(p);
       } else if (name.endsWith(".html")) {
         const html = readFileSync(p, "utf-8");
-        if (html.includes(SEARCH_POST_BUILD_META)) out.push({ relUrl: relUrlOfPage(site, p), html });
+        if (!html.includes(SEARCH_POST_BUILD_META)) continue;
+        const relUrl = relUrlOfPage(site, p);
+        const doc = searchDocumentUrlOf(html);
+        if (doc === undefined) out.push({ relUrl, html });
+        else out.push({ relUrl: new URL(doc, `https://site.invalid${relUrl}`).pathname, html, document: true });
       }
     }
   };
@@ -677,7 +724,9 @@ export function splitSite(
   if (!existsSync(source)) return undefined;
   const harness = opts.harnessRoot ?? harnessRootIn(repo);
   // The layers' own pages, which the theme never indexed, go in first.
-  const sourceText = withPageEntries(readFileSync(source, "utf-8"), postBuildPages(site));
+  const pages = postBuildPages(site);
+  const sourceText = withPageEntries(readFileSync(source, "utf-8"), pages);
+  const documents = new Set(pages.filter((p) => p.document).map((p) => p.relUrl));
   const files = new Map<string, string>([[SOURCE_PATH, sourceText]]);
   const scoped = render(
     sourceText,
@@ -688,6 +737,7 @@ export function splitSite(
     PREBUILT_TOKEN_BUDGET,
     opts.wholeSiteBudget ?? WHOLE_SITE_BUDGET_BYTES,
     publishedKgSearch(site),
+    documents,
   );
   for (const [rel, body] of scoped) files.set(rel, body);
   const stale: string[] = [];
