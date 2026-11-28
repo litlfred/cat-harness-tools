@@ -59,6 +59,7 @@ import { join, relative } from "node:path";
 
 import { gitHeadTree, hashFile } from "./qa-utils.ts";
 import { existingTranslationQaPath } from "./qa-paths.ts";
+import { splitCriteria, translationAttestationKey, writeCriteriaAttestations } from "../schemas/sdlc/qa-attestations.ts";
 import { ADJUDICATOR_ACTOR, CHECKER_ACTOR, reviewAddress } from "./untainted-verification.ts";
 import type {
   TranslationBlockQaReport,
@@ -261,6 +262,14 @@ export function recordRoundTrip(payload: RoundTripPayload): string {
   doc.criteria[CRITERION] = [...fresh, ...kept];
   delete doc.updated_at;
   writeFileSync(sidecar, JSON.stringify(doc, null, 2) + "\n");
+  // The judgements also go to the attestation store, which is what the next
+  // `translation-block-qa.ts` run reads them from: written only to the sidecar,
+  // a re-run restored whatever verdict the store held before this one.
+  writeCriteriaAttestations(
+    INSTANCE_ROOT,
+    translationAttestationKey(INSTANCE_ROOT, mdAbs.replace(/\.md$/, ""), payload.locale),
+    splitCriteria(doc.criteria).attestations,
+  );
   return relative(INSTANCE_ROOT, sidecar);
 }
 
