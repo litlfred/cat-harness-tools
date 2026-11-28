@@ -38,7 +38,7 @@ import { escapeAngles, linkProse } from "./lib/link-prose.ts";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
-import { declarationPathIn } from "../schemas/kg/cat-harness.js";
+import { declarationPathIn, readDeclaration } from "../schemas/kg/cat-harness.js";
 import { baseDocsDir } from "./compose-docs.js";
 import { forgeHrefFor, skillContractSectionMd } from "./tool-page.ts";
 import { skillLinksOf, skillSourceFilesOf, skillTarget, sourceSkillPage, type SkillPages } from "./lib/skill-pages.ts";
@@ -869,6 +869,12 @@ export interface PageScope {
   readonly subjects?: readonly { name: string; count: number; href: string }[];
   /** A process's IRI ({@link processIri} unless given). */
   readonly iriOf?: (r: ProcessRow) => string | undefined;
+  /**
+   * On a sub-graph page: the processes of the layers this one is built on
+   * ({@link dependencyClosure}), one group per layer, nearest first. Listed
+   * and linked, never counted in this page's own numbers.
+   */
+  readonly inherited?: readonly { name: string; rows: readonly ProcessRow[] }[];
 }
 
 /**
@@ -996,6 +1002,33 @@ export function page(
   if (instances.unread.length > 0) {
     L.push(`Instances of ${instances.unread.map((x) => `\`${x}\``).join(", ")} could not be read in this build, so "none recorded" above does not cover them.`);
     L.push("");
+  }
+
+  // THE LAYERS IT IS BUILT ON (owner, 2026-11-28, on qou's page: "does not
+  // show all the harnessed/depdnednt processes"). A folio runs its harnesses'
+  // processes as much as its own, so its page lists them, by layer, after its own.
+  const inherited = (scope.inherited ?? []).filter((x) => x.rows.some((r) => r.loadError === undefined));
+  if (inherited.length > 0) {
+    L.push("## Processes from the harnesses it is built on");
+    L.push("");
+    L.push(
+      `**${esc(scope.instance ?? "")}** is built on ${inherited.map((x) => `[${esc(x.name)}](${base}${x.name}/)`).join(", ")}, ` +
+        "and runs their processes too. They are listed here, by layer; the counts above are this layer's own diagrams only.",
+    );
+    L.push("");
+    for (const x of inherited) {
+      const ok2 = x.rows.filter((r) => r.loadError === undefined);
+      L.push(`### ${esc(x.name)} (${ok2.length})`);
+      L.push("");
+      L.push(
+        ...tableOrNone(
+          ["process", "steps"],
+          ok2.map((r) => `| [${esc(r.name)}](${base}${r.stem}.html) | ${r.activities} |`),
+          "_No process parsed._",
+        ),
+      );
+      L.push("");
+    }
   }
 
   L.push("## What runs this skill?");
@@ -1451,6 +1484,38 @@ export function subgraphPages(rows: readonly ProcessRow[]): { name: string; rows
   return [...by].sort((a, b) => a[0].localeCompare(b[0], "en")).map(([name, rs]) => ({ name, rows: rs }));
 }
 
+/**
+ * The layers `name` is built on, by declared `needs`, transitively: nearest
+ * first, each once, `name` itself never. A name with no declaration under
+ * `repo`, or one whose declaration cannot be read, ends that branch.
+ */
+export function dependencyClosure(name: string, repo: string = REPO): string[] {
+  const roots = new Map(namedRoots(repo).map((r) => [r.name, r.root] as const));
+  const needsOf = (n: string): string[] => {
+    const root = roots.get(n);
+    if (root === undefined) return [];
+    try {
+      return readDeclaration(root)?.needs ?? [];
+    } catch {
+      return [];
+    }
+  };
+  const out: string[] = [];
+  const seen = new Set([name]);
+  let frontier = needsOf(name);
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    for (const n of frontier) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      out.push(n);
+      next.push(...needsOf(n));
+    }
+    frontier = next;
+  }
+  return out;
+}
+
 /** From a page of this viewer back to the site root — the route's depth, never a literal `../`. */
 function up(repo = REPO): string {
   try {
@@ -1555,7 +1620,9 @@ if (import.meta.main) {
   // on its own page), as `tools`, `library` and `beans` already have.
   for (const x of subs) {
     const sub = pageRelPath(REPO, x.name);
-    if (sub !== undefined) pages.set(join(into ?? baseDocsDir(REPO), sub), publishedIndex(x.rows, REPO, skillPages, instances, { instance: x.name }));
+    const byName = new Map(subs.map((y) => [y.name, y.rows] as const));
+    const inherited = dependencyClosure(x.name).flatMap((n) => (byName.has(n) ? [{ name: n, rows: byName.get(n)! }] : []));
+    if (sub !== undefined) pages.set(join(into ?? baseDocsDir(REPO), sub), publishedIndex(x.rows, REPO, skillPages, instances, { instance: x.name, inherited }));
   }
   const ctx = panelContext(REPO, skillPages);
   const localSet = new Set(localSkills);
