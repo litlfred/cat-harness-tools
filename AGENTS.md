@@ -63,7 +63,11 @@ whose inputs the push changed, and nothing when it changed none of them
 (owner, card 2026-11-18): `lock:coherence:check` (agreement and freshness)
 and `mount:remote:check` when `index.lock.json` or `index.config.json`
 changed, `check:workflow-pins` when `.github/workflows/` changed, and the
-typecheck when a `.ts` file changed. Never the full tier. It runs as git's
+typecheck when a `.ts` file changed. On the changed `.py`, `.sh`, workflow
+and `.rs` files it also runs ruff (this layer's `ruff.toml`), `shellcheck -S
+error`, actionlint (1.7.12 or later) and `cargo fmt --check`; those are
+ADVISORY, printed and never a refusal, and a tool that is not installed is
+skipped with a note. Never the full tier. It runs as git's
 `pre-push` hook (`scripts/git-hooks/pre-push`), which the session-start primer
 installs; a red check refuses the push, and `git push --no-verify` skips it.
 Without bun, a `cat` runner or `node_modules` it says so in one line and lets

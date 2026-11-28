@@ -98,3 +98,38 @@ Feature: A push runs only the fast checks its own changes can break
   Scenario: Session start updates our older hook, and leaves anyone else's alone
     Given the precheck
     Then session start updates our older hook, and leaves anyone else's alone
+
+  @test:scripts/tests/sdlc/precheck.test.ts::precheck:_the_plan_follows_what_the_push_changed::an_advisory_check_that_exits_1_is_advisory,_never_red
+  Scenario: An advisory check that exits 1 is advisory, never red
+    Given the precheck
+    Then an advisory check that exits 1 is advisory, never red
+
+  @test:scripts/tests/sdlc/precheck.test.ts::precheck:_the_advisory_lint_checks_follow_the_languages_the_push_changed::each_language_runs_its_linter_on_its_own_changed_files_only,_and_every_check_is_advisory
+  Scenario: Each language runs its linter on its own changed files only, and every check is advisory
+    Given the precheck
+    Then each language runs its linter on its own changed files only, and every check is advisory
+
+  @test:scripts/tests/sdlc/precheck.test.ts::precheck:_the_advisory_lint_checks_follow_the_languages_the_push_changed::nothing_it_lints:_no_lint_check_and_no_note
+  Scenario: Nothing it lints: no lint check and no note
+    Given the precheck
+    Then nothing it lints: no lint check and no note
+
+  @test:scripts/tests/sdlc/precheck.test.ts::precheck:_the_advisory_lint_checks_follow_the_languages_the_push_changed::a_tool_that_is_not_installed_is_skipped_with_a_note,_never_fetched
+  Scenario: A tool that is not installed is skipped with a note, never fetched
+    Given the precheck
+    Then a tool that is not installed is skipped with a note, never fetched
+
+  @test:scripts/tests/sdlc/precheck.test.ts::precheck:_the_advisory_lint_checks_follow_the_languages_the_push_changed::actionlint_must_be_1.7.12_or_later
+  Scenario: Actionlint must be 1.7.12 or later
+    Given the precheck
+    Then actionlint must be 1.7.12 or later
+
+  @test:scripts/tests/sdlc/precheck.test.ts::precheck:_the_advisory_lint_checks_follow_the_languages_the_push_changed::a_.rs_file's_crate_is_the_nearest_Cargo.toml_above_it
+  Scenario: A .rs file's crate is the nearest Cargo.toml above it
+    Given the precheck
+    Then a .rs file's crate is the nearest Cargo.toml above it
+
+  @test:scripts/tests/sdlc/precheck.test.ts::precheck:_run()_in_a_repository::a_red_lint_finding_is_printed_and_lets_the_push_through
+  Scenario: A red lint finding is printed and lets the push through
+    Given the precheck
+    Then a red lint finding is printed and lets the push through

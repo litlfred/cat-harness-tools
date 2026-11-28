@@ -15,6 +15,22 @@
  * | `index.lock.json` or `index.config.json` | `lock:coherence:check` (agreement and freshness) and `mount:remote:check` |
  * | anything under `.github/workflows/` | `check:workflow-pins` |
  * | a `.ts` / `.tsx` / `.mts` / `.cts` file | `tsc --noEmit -p tsconfig.json`, with the checkout's own `tsc` |
+ * | a `.py` file | `ruff check --config <this layer>/ruff.toml` on the changed `.py` files (the must-pass set) — ADVISORY |
+ * | a `.sh` file | `shellcheck -S error` on the changed `.sh` files — ADVISORY |
+ * | a workflow (`.github/workflows/*.yml`) | `actionlint` (1.7.12 or later) on the changed workflows, its embedded shellcheck at `-S error` — ADVISORY |
+ * | a `.rs` file | `cargo fmt --check` for each crate a changed `.rs` file is in — ADVISORY |
+ *
+ * ## The lint checks are advisory
+ *
+ * The last four rows are the per-language linters of the lint baseline
+ * (2026-11-28; cat-harness `language-expectations`). They run on the files the
+ * push changed and on nothing else, and they are ADVISORY: a finding is
+ * printed with the tool's own output and never refuses the push, because the
+ * rollout is report-first and nothing that is green today may turn red. A
+ * check is promoted to a refusal by setting `advisory: false` in `lintPlanFor`
+ * once its rule is at zero and gated in CI. Each tool is looked up on `PATH`;
+ * one that is not installed (or an `actionlint` older than 1.7.12) is skipped
+ * with a one-line note, never fetched.
  *
  * `mount:remote:check` asks whether the mounts follow the lock, which only a
  * change to the lock or the config can move, so it runs with the lock checks.
@@ -49,8 +65,8 @@
  * agent containers run and which never ran `install.sh`.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** One check the push owes. */
 export interface Check {
@@ -60,6 +76,10 @@ export interface Check {
   argv: string[];
   /** Why this push owes it. */
   why: string;
+  /** A finding is printed and never refuses the push (the report-first lint checks). */
+  advisory?: boolean;
+  /** Extra environment for the command. */
+  env?: Record<string, string>;
 }
 
 const ZERO = /^0+$/;
@@ -85,6 +105,111 @@ export function planFor(paths: readonly string[], opts: { tsc?: string } = {}): 
 
 /** Whether `paths` holds a TypeScript change (the plan leaves the typecheck out without a `tsc`). */
 export const touchesTs = (paths: readonly string[]): boolean => paths.some((p) => TS.test(p));
+
+const PY = /\.py$/;
+const SH = /\.sh$/;
+const RS = /\.rs$/;
+const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+/** The oldest actionlint whose findings the baseline was measured with. */
+export const ACTIONLINT_MIN = [1, 7, 12] as const;
+
+/** The linters found for the lint checks; a missing one is skipped with a note. */
+export interface LintTools {
+  ruff?: string;
+  /** This layer's shared `ruff.toml` (the must-pass rule set). */
+  ruffConfig?: string;
+  shellcheck?: string;
+  actionlint?: string;
+  /** Why `actionlint` is unusable when it is on PATH but too old. */
+  actionlintTooOld?: string;
+  /** `cargo` with a working `cargo fmt`. */
+  cargo?: string;
+}
+
+/**
+ * The advisory lint checks a push changing `paths` owes, and a note for each
+ * language it touched whose tool is missing. `paths` are the changed files
+ * that still exist; `crateOf` maps a `.rs` file to its crate's `Cargo.toml`.
+ */
+export function lintPlanFor(paths: readonly string[], tools: LintTools, crateOf: (p: string) => string | undefined = () => undefined): { checks: Check[]; notes: string[] } {
+  const checks: Check[] = [];
+  const notes: string[] = [];
+  const files = (n: number, what: string) => `changes ${n} ${what} file(s)`;
+  const py = paths.filter((p) => PY.test(p));
+  if (py.length) {
+    if (tools.ruff && tools.ruffConfig) checks.push({ name: "ruff", argv: [tools.ruff, "check", "--config", tools.ruffConfig, "--no-cache", "--force-exclude", ...py], why: files(py.length, "Python"), advisory: true });
+    else notes.push(`Python changed, but ${tools.ruff ? "this layer has no ruff.toml" : "ruff is not installed"}: the ruff check is skipped`);
+  }
+  const sh = paths.filter((p) => SH.test(p));
+  if (sh.length) {
+    if (tools.shellcheck) checks.push({ name: "shellcheck", argv: [tools.shellcheck, "-S", "error", ...sh], why: files(sh.length, "shell"), advisory: true });
+    else notes.push("shell scripts changed, but shellcheck is not installed: the shellcheck check is skipped");
+  }
+  const wf = paths.filter((p) => WORKFLOW_FILE.test(p));
+  if (wf.length) {
+    if (tools.actionlint) checks.push({ name: "actionlint", argv: [tools.actionlint, "-no-color", ...wf], why: files(wf.length, "workflow"), advisory: true, env: { SHELLCHECK_OPTS: "-S error" } });
+    else notes.push(`workflows changed, but ${tools.actionlintTooOld ?? "actionlint is not installed"}: the actionlint check is skipped`);
+  }
+  const rs = paths.filter((p) => RS.test(p));
+  if (rs.length) {
+    const crates = [...new Set(rs.map(crateOf).filter((c): c is string => c !== undefined))].sort();
+    if (!tools.cargo) notes.push("Rust changed, but cargo with rustfmt is not installed: the rustfmt check is skipped");
+    else for (const manifest of crates) checks.push({ name: `rustfmt ${manifest}`, argv: [tools.cargo, "fmt", "--check", "--manifest-path", manifest], why: `changes .rs file(s) of ${manifest}`, advisory: true });
+  }
+  return { checks, notes };
+}
+
+/** `actionlint -version`'s first line, read as a version at least `ACTIONLINT_MIN`. */
+export function actionlintNewEnough(versionLine: string): boolean {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(versionLine);
+  if (!m) return false;
+  const v = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i++) if (v[i] !== ACTIONLINT_MIN[i]) return v[i]! > ACTIONLINT_MIN[i]!;
+  return true;
+}
+
+/** `bin` on `env.PATH`, as an absolute path; undefined when it is not there. */
+export function onPath(bin: string, env: NodeJS.ProcessEnv): string | undefined {
+  for (const dir of (env.PATH ?? "").split(":")) {
+    if (!dir) continue;
+    const p = join(dir, bin);
+    try {
+      if (statSync(p).isFile()) return p;
+    } catch {
+      /* not here */
+    }
+  }
+  return undefined;
+}
+
+/** The linters this machine has, probed once; nothing is installed. */
+export function findLintTools(env: NodeJS.ProcessEnv, ruffConfig: string): LintTools {
+  const tools: LintTools = {};
+  tools.ruff = onPath("ruff", env);
+  if (existsSync(ruffConfig)) tools.ruffConfig = ruffConfig;
+  tools.shellcheck = onPath("shellcheck", env);
+  const al = onPath("actionlint", env);
+  if (al) {
+    const v = spawnSync(al, ["-version"], { encoding: "utf-8", env });
+    const line = (v.stdout ?? "").split("\n")[0] ?? "";
+    if (actionlintNewEnough(line)) tools.actionlint = al;
+    else tools.actionlintTooOld = `actionlint ${line.trim() || "(unknown version)"} is older than ${ACTIONLINT_MIN.join(".")}`;
+  }
+  const cargo = onPath("cargo", env);
+  if (cargo && spawnSync(cargo, ["fmt", "--version"], { encoding: "utf-8", env }).status === 0) tools.cargo = cargo;
+  return tools;
+}
+
+/** The nearest `Cargo.toml` above `file` (repo-relative), without leaving `root`. */
+export function crateManifest(root: string, file: string): string | undefined {
+  let dir = dirname(file);
+  for (;;) {
+    const m = dir === "." ? "Cargo.toml" : `${dir}/Cargo.toml`;
+    if (existsSync(join(root, m))) return m;
+    if (dir === "." || dir === "" || dir === "/") return undefined;
+    dir = dirname(dir);
+  }
+}
 
 /** One line of git's pre-push stdin: `<local ref> <local sha> <remote ref> <remote sha>`. */
 export interface PushedRef {
@@ -118,7 +243,7 @@ export function baseFor(root: string, commit: string, remoteSha?: string): strin
   );
 }
 
-export type Outcome = { check: Check; status: "pass" | "red" | "undetermined"; detail: string; seconds: number };
+export type Outcome = { check: Check; status: "pass" | "red" | "advisory" | "undetermined"; detail: string; seconds: number };
 
 /** Map a check's exit to its outcome: 0 passes, 2 or a timeout is undetermined, any other is red. */
 export function outcomeOf(check: Check, r: { status: number | null; error?: Error; signal?: string | null }, out: string, seconds: number, timeoutS: number): Outcome {
@@ -126,7 +251,7 @@ export function outcomeOf(check: Check, r: { status: number | null; error?: Erro
   if (r.error) return { check, status: "undetermined", detail: `could not start: ${r.error.message}`, seconds };
   if (r.status === 0) return { check, status: "pass", detail: "", seconds };
   if (r.status === 2 || r.status === null) return { check, status: "undetermined", detail: `exit ${r.status ?? r.signal} (could not determine)`, seconds };
-  return { check, status: "red", detail: out.trim().split("\n").slice(-25).join("\n"), seconds };
+  return { check, status: check.advisory ? "advisory" : "red", detail: out.trim().split("\n").slice(-25).join("\n"), seconds };
 }
 
 const say = (line: string) => process.stderr.write(`precheck: ${line}\n`);
@@ -170,6 +295,13 @@ export function run(root: string, argv: readonly string[], stdin: string, env: N
   const tsc = existsSync(join(root, "tsconfig.json")) && existsSync(tscPath) ? tscPath : undefined;
   const plan = planFor([...paths], { tsc });
   if (touchesTs([...paths]) && tsc === undefined) say("TypeScript changed, but there is no tsconfig.json or node_modules/.bin/tsc here: the typecheck is left to CI");
+  // The advisory lint checks, on the changed files that still exist (a deleted file has nothing to lint).
+  const present = [...paths].filter((p) => existsSync(join(root, p))).sort();
+  if (present.some((p) => /\.(?:py|sh|rs)$/.test(p) || WORKFLOWS.test(p))) {
+    const lint = lintPlanFor(present, findLintTools(env, join(import.meta.dir, "..", "ruff.toml")), (p) => crateManifest(root, p));
+    for (const n of lint.notes) say(n);
+    plan.push(...lint.checks);
+  }
   if (plan.length === 0) return 0; // nothing this push changed is checked here: silent, at once
   if (dry) {
     for (const c of plan) process.stdout.write(`${c.name}\t${c.why}\t${c.argv.join(" ")}\n`);
@@ -179,11 +311,12 @@ export function run(root: string, argv: readonly string[], stdin: string, env: N
   const outcomes: Outcome[] = [];
   for (const c of plan) {
     const t0 = Date.now();
-    const r = spawnSync(c.argv[0]!, c.argv.slice(1), { cwd: root, encoding: "utf-8", timeout: timeoutS * 1000, env: { ...env, CAT_PRECHECK: "0" } });
+    const r = spawnSync(c.argv[0]!, c.argv.slice(1), { cwd: root, encoding: "utf-8", timeout: timeoutS * 1000, env: { ...env, ...c.env, CAT_PRECHECK: "0" } });
     const o = outcomeOf(c, r, `${r.stdout ?? ""}${r.stderr ?? ""}`, Math.round((Date.now() - t0) / 1000), timeoutS);
     outcomes.push(o);
-    say(`${o.status === "pass" ? "✓" : o.status === "red" ? "✗" : "?"} ${c.name} (${o.seconds}s; ${c.why})${o.status === "undetermined" ? ` — ${o.detail}; not a refusal` : ""}`);
+    say(`${o.status === "pass" ? "✓" : o.status === "red" ? "✗" : o.status === "advisory" ? "!" : "?"} ${c.name} (${o.seconds}s; ${c.why})${o.status === "undetermined" ? ` — ${o.detail}; not a refusal` : o.status === "advisory" ? " — findings below; advisory, not a refusal" : ""}`);
   }
+  for (const o of outcomes.filter((x) => x.status === "advisory")) process.stderr.write(`\n── ${o.check.name} (advisory) ──\n${o.detail}\n`);
   const red = outcomes.filter((o) => o.status === "red");
   if (red.length === 0) return 0;
   for (const o of red) process.stderr.write(`\n── ${o.check.name} ──\n${o.detail}\n`);

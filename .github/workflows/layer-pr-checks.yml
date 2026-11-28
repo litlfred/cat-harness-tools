@@ -904,8 +904,7 @@ jobs:
       # without the log host. Full-tier PR runs only: a draft's run never
       # counts. Recording before the verdict is safe: `decide` also requires
       # this run's "No new failures" job to have succeeded.
-      - &judged-key
-        name: What this run judges (for a later ready-for-review)
+      - name: What this run judges (for a later ready-for-review)
         id: judged-key
         if: github.event_name == 'pull_request' && env.FULL == 'true' && env.REUSED != 'true'
         continue-on-error: true  # no record means no later reuse, never a red run
@@ -1571,7 +1570,7 @@ jobs:
           # run here. A list that cannot be derived names nothing: every
           # check is verified here, as before.
           own_flag=""; [ -n "$INSTANCE" ] && own_flag="--instance $INSTANCE"
-          # shellcheck disable=SC2086 -- own_flag is empty or one flag and its value
+          # shellcheck disable=SC2086 # own_flag is empty or one flag and its value
           CAT_SKILL_REGISTER_VERIFIED_BY_GATES="$(python3 ../ci/.github/scripts/layer-pr-checks/run-gates.py . --list $own_flag 2>/dev/null \
             | python3 -c 'import json,sys; print(",".join(sorted({k.split(":", 1)[1] for k in json.load(sys.stdin)["gates"]})))' 2>/dev/null || true)"
           export CAT_SKILL_REGISTER_VERIFIED_BY_GATES
@@ -1687,7 +1686,7 @@ jobs:
             prev="--prev $pub/records.json"
           fi
           cd fa
-          # shellcheck disable=SC2086 -- prev is empty or one flag and its value
+          # shellcheck disable=SC2086 # prev is empty or one flag and its value
           bun cat-harness-tools/scripts/writer-cone-verify.ts $prev --gate "$RUNNER_TEMP/derive-publish.json" --summary "$GITHUB_STEP_SUMMARY" || true
       # The typecheck, once, here: it was its own job, a third machine and
       # a third wait for one `tsc` (cat-harness-tools#397). Its outcome goes
@@ -2511,7 +2510,7 @@ jobs:
             echo "no test-path in index mode: no tests run"
             echo '<?xml version="1.0"?><testsuites tests="0" failures="0"></testsuites>' > "$RUNNER_TEMP/junit.xml"
           else
-            # shellcheck disable=SC2086 -- TEST_PATH may name several paths
+            # shellcheck disable=SC2086 # TEST_PATH may name several paths
             bun test $TEST_PATH --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" || true
             # A layer with no test files (bootstrap: prose and schemas) makes
             # bun exit before writing a report. That is zero tests, not a
