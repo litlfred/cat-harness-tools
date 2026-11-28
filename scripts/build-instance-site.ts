@@ -68,8 +68,10 @@
  *     directories, the `folio-build.json` stamp. With `--publish` a shortfall refuses; without,
  *     it is said. Owner, 2026-10-14: an IG's main site published by this path loses nothing
  *     `folio-site.yml` gave it.
- *  9. with `--publish`: the root replaces the branch but keeps `branches/`, `PC/`, `_render-log/` and
- *     every `site.build.keep` entry (an IG's `branches/`); a preview replaces only `branches/<branch>/`
+ *  9. with `--publish`: the root replaces the branch but keeps `branches/`, `PC/` and every
+ *     `site.build.keep` entry (an IG's `branches/`), and `papers/`, `lean/` and `cat-*` when the
+ *     build does not write them; any other tree no step wrote (`STAGING/`, `_render-log/`) is
+ *     pruned (`lib/root-prune.ts`). A preview replaces only `branches/<branch>/`
  *
  * Every step runs with the build's own values in its environment ({@link siteStepEnv}:
  * `SITE_INSTANCE`, `SITE_TITLE`, `SITE_BASEURL`, `SITE_URL`, `SITE_LINK_ROOT`,
@@ -128,6 +130,7 @@ import { langTabs, UN_LOCALES } from "./lib/lang-tabs.ts";
 import { writeLocaleFallback404 } from "./lib/locale-fallback-404.ts";
 import { describeSplit, SCOPES_DIR, SOURCE_PATH as SEARCH_SOURCE, splitSite } from "./search-split.ts";
 import { PREVIEW_PREFIX, PREVIEW_PREFIXES, previewPath } from "./lib/preview-prefix.ts";
+import { rootPublishKeep } from "./lib/root-prune.ts";
 import { applyPreset, PRESET_NAME, skipReason } from "./lib/site-presets.ts";
 
 const TOOLS = "cat-harness-tools/scripts";
@@ -1253,6 +1256,34 @@ export function scopeDropped(current: string, candidate: string, scope: readonly
   return out;
 }
 
+/** Beside a {@link publishedRoot} tree: the branch's top-level entries, one per line. */
+export const PUBLISHED_TOP_LEVEL = "top-level.txt";
+
+/**
+ * The top-level entries of the published root: from the listing
+ * {@link publishedRoot} wrote beside `tree`, else the tree's own entries (a
+ * `--parity-against` directory), else a fresh listing of `remote`'s `branch`.
+ * Undefined when none can be read.
+ */
+export function publishedTopLevel(o: { tree?: string; remote?: string; branch: string }): string[] | undefined {
+  const lines = (t: string) => t.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (o.tree !== undefined) {
+    const listed = join(dirname(o.tree), PUBLISHED_TOP_LEVEL);
+    if (existsSync(listed)) return lines(readFileSync(listed, "utf-8"));
+    if (existsSync(o.tree)) return readdirSync(o.tree);
+  }
+  if (o.remote === undefined) return undefined;
+  const git = mkdtempSync(join(tmpdir(), "published-top-"));
+  try {
+    if (spawnSync("git", ["init", "-q", "--bare", git]).status !== 0) return undefined;
+    if (spawnSync("git", ["-C", git, "fetch", "-q", "--depth", "1", "--filter=blob:none", o.remote, o.branch], { stdio: ["ignore", "ignore", "ignore"] }).status !== 0) return undefined;
+    const ls = spawnSync("git", ["-C", git, "ls-tree", "--name-only", "FETCH_HEAD"], { encoding: "utf-8" });
+    return ls.status === 0 ? lines(ls.stdout) : undefined;
+  } finally {
+    rmSync(git, { recursive: true, force: true });
+  }
+}
+
 export function publishedRoot(remote: string, branch: string, exclude: readonly string[]): string | undefined {
   const dir = mkdtempSync(join(tmpdir(), "published-root-"));
   const git = join(dir, "git");
@@ -1263,6 +1294,9 @@ export function publishedRoot(remote: string, branch: string, exclude: readonly 
   // argv, not a shell string: `exclude` comes from layer declarations, and a
   // mounted remote layer is a trust boundary (bean `cat-tools-j4sh`).
   console.log(`▶ read the published root of ${branch}`);
+  // Every top-level entry, the excluded ones too: the root publish prunes by it (`lib/root-prune.ts`).
+  const ls = spawnSync("git", ["-C", git, "ls-tree", "--name-only", "FETCH_HEAD"], { encoding: "utf-8" });
+  if (ls.status === 0) writeFileSync(join(dir, PUBLISHED_TOP_LEVEL), ls.stdout);
   const tar = join(dir, "root.tar");
   const archive = spawnSync("git", ["-C", git, "archive", "-o", tar, "FETCH_HEAD", "--", ".", ...exclude.map((e) => `:(exclude)${e}`)], { stdio: "inherit" });
   if (archive.status !== 0) throw new Error(`read the published root of ${branch} failed (git archive exit ${archive.status})`);
@@ -1654,7 +1688,7 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     }
     const opts: Parameters<typeof publishSite>[0] & { into?: string; keep?: string[] } = staging
       ? { site, remote: o.remote, into: staging, message, name: "Claude", email: "noreply@anthropic.com" }
-      : { site, remote: o.remote, keep, message, name: "Claude", email: "noreply@anthropic.com" };
+      : { site, remote: o.remote, keep: rootKeep(site, o.remote, publishedTree, o.keep ?? []), message, name: "Claude", email: "noreply@anthropic.com" };
     // A first publish: origin has no gh-pages yet, and publish-site clones it,
     // so start it as an orphan holding .nojekyll (an IG's first agent publish, 2026-11-06).
     ensurePublishBranch(o.remote, "gh-pages", { log: (l) => console.log(l) });
@@ -1665,6 +1699,22 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     console.log(`built, not published: ${site} (base ${baseurl}/)`);
   }
   return { site, base: `${baseurl}/` };
+}
+
+/**
+ * The root publish's keep list (`lib/root-prune.ts`): `branches/`, `PC/` and
+ * `site.build.keep` always; `papers/`, `lean/` and `cat-*` when the build does
+ * not write them; every other tree the build did not write is pruned, and said.
+ */
+function rootKeep(site: string, remote: string, tree: string | undefined, recipeKeep: readonly string[]): string[] {
+  const published = publishedTopLevel({ ...(tree !== undefined ? { tree } : {}), remote, branch: "gh-pages" });
+  const r = rootPublishKeep({ always: [PREVIEW_PREFIX, PC_PREFIX, ...recipeKeep], built: readdirSync(site), ...(published ? { published } : {}) });
+  if (published === undefined) console.log("prune: the published root could not be listed: nothing is pruned beyond what the build replaces");
+  else {
+    console.log(`prune: keeps ${r.keep.map((k) => `${k}/`).join(", ")}${r.preserved.length ? ` (${r.preserved.join(", ")}: not written by this build, so left as published)` : ""}`);
+    console.log(r.pruned.length ? `prune: removes ${r.pruned.map((k) => `${k}/`).join(", ")}: no step of this build writes them (list one in site.build.keep to keep it)` : "prune: nothing to remove");
+  }
+  return r.keep;
 }
 
 if (import.meta.main) {

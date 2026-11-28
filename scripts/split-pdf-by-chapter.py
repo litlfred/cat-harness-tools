@@ -11,14 +11,23 @@ Per-appendix PDFs are produced upstream by direct `pdflatex` of
 Usage:
     python3 scripts/split-pdf-by-chapter.py [--pdf main.pdf]
                                             [--paper <dir>]
+                                            [--repo <folio checkout>]
                                             [--out-dir <dir>]
                                             [--front-matter-name front-matter]
-                                            [--manifest <chapters>.json]
+                                            [--manifest <paper>.ts]
+                                            [--include-appendices]
+                                            [--extra <slug>=<outline title>]...
 
-Chapter list is taken from the paper manifest
-(`content/<paper>/<paper>.ts`). The order of bookmarks in the PDF is
-assumed to match the chapter order in the manifest, **after excluding**
-any chapters marked as appendices (their PDFs are produced standalone).
+Chapter list is taken from the paper manifest: `--manifest`, else
+`<repo>/content/<paper>/<paper>.ts`, else `<repo>/folio/<paper>/<paper>.ts`
+(`--repo` defaults to the current directory: the FOLIO's checkout, never this
+script's). Each chapter's title is read from `<dir>/<dir>.ts` beside the
+manifest. Chapters are matched to the PDF's outline by title, **after
+excluding** any chapters marked as appendices (their PDFs are produced
+standalone), unless `--include-appendices` says main.pdf carries them and they
+are split from it too. `--extra` names an outline entry that is not a chapter
+of the manifest, such as a generated Glossary or Index of Definitions, and the
+slug its PDF is written under.
 
 Front matter chapters are still emitted as individual chapter PDFs when
 they exist in main.pdf, and also aggregated into front-matter.pdf.
@@ -65,7 +74,8 @@ FRONT_MATTER_GROUP: frozenset[str] = frozenset({
 
 def parse_chapter_list(manifest_path: Path) -> list[str]:
     """Extract ordered list of chapter directories from the paper manifest."""
-    src = manifest_path.read_text()
+    # Line comments first: a commented-out chapterRef is not a chapter.
+    src = re.sub(r"(?m)^\s*//.*$", "", manifest_path.read_text())
     # Match chapterRef({ dir: "..." }) in source order.
     return [m.group(1) for m in re.finditer(r'chapterRef\(\s*\{\s*dir:\s*["\']([^"\']+)["\']', src)]
 
@@ -75,9 +85,9 @@ def parse_appendix_dirs(manifest_path: Path) -> set[str]:
     return {dir for dir in parse_chapter_list(manifest_path) if dir.startswith("appendix-")}
 
 
-def parse_chapter_title(repo_root: Path, paper: str, chapter_dir: str) -> str:
-    """Read the chapter's title from content/<paper>/<dir>/<dir>.ts."""
-    ts_path = repo_root / "content" / paper / chapter_dir / f"{chapter_dir}.ts"
+def parse_chapter_title(paper_dir: Path, chapter_dir: str) -> str:
+    """Read the chapter's title from <paper dir>/<dir>/<dir>.ts."""
+    ts_path = paper_dir / chapter_dir / f"{chapter_dir}.ts"
     if not ts_path.exists():
         return chapter_dir  # fallback to dir name
     src = ts_path.read_text()
@@ -179,6 +189,12 @@ def main() -> int:
                     help="basename for the bundled front-matter PDF (no .pdf suffix)")
     ap.add_argument("--manifest", default=None,
                     help="override path to paper manifest (.ts)")
+    ap.add_argument("--repo", default=".",
+                    help="the folio checkout holding content/<paper>/ or folio/<paper>/ (default: the current directory)")
+    ap.add_argument("--include-appendices", action="store_true",
+                    help="main.pdf carries the appendices: split them from it too")
+    ap.add_argument("--extra", action="append", default=[], metavar="SLUG=TITLE",
+                    help="an outline entry that is not a manifest chapter (e.g. glossary=Glossary), split as <slug>.pdf")
     args = ap.parse_args()
 
     pdf_path = Path(args.pdf)
@@ -189,16 +205,29 @@ def main() -> int:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    repo_root = Path(__file__).resolve().parent.parent
-    manifest_path = Path(args.manifest) if args.manifest else \
-        repo_root / "content" / args.paper / f"{args.paper}.ts"
+    repo_root = Path(args.repo).resolve()
+    if args.manifest:
+        manifest_path = Path(args.manifest)
+    else:
+        candidates = [repo_root / d / args.paper / f"{args.paper}.ts" for d in ("content", "folio")]
+        manifest_path = next((c for c in candidates if c.exists()), candidates[0])
     if not manifest_path.exists():
         print(f"ERROR: paper manifest not found: {manifest_path}", file=sys.stderr)
         return 2
+    paper_dir = manifest_path.resolve().parent
+
+    extras: list[tuple[str, str]] = []
+    for e in args.extra:
+        slug, sep, title = e.partition("=")
+        if not sep or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug) or not title.strip():
+            print(f"ERROR: --extra wants <slug>=<outline title>, got {e!r}", file=sys.stderr)
+            return 2
+        extras.append((slug, title.strip()))
 
     all_chapters = parse_chapter_list(manifest_path)
-    appendix_dirs = parse_appendix_dirs(manifest_path)
-    # The main.pdf has every chapter EXCEPT appendices (those are standalone).
+    appendix_dirs = set() if args.include_appendices else parse_appendix_dirs(manifest_path)
+    # The main.pdf has every chapter EXCEPT appendices (those are standalone),
+    # unless --include-appendices says it carries them.
     main_chapters_in_order = [c for c in all_chapters if c not in appendix_dirs]
 
     if not main_chapters_in_order:
@@ -228,9 +257,17 @@ def main() -> int:
     # the rendered PDF. Title-based matching is robust against both cases.
     matched: list[tuple[str, str, int]] = []  # (chapter_dir, title, start_page)
     unmatched: list[str] = []
-    for chapter_dir in main_chapters_in_order:
-        chapter_title = parse_chapter_title(repo_root, args.paper, chapter_dir)
+    titled = [(d, parse_chapter_title(paper_dir, d)) for d in main_chapters_in_order]
+    taken = {d for d, _ in titled}
+    titled += [(slug, title) for slug, title in extras if slug not in taken]
+    used: set[int] = set()
+    for chapter_dir, chapter_title in titled:
         bm_idx = find_bookmark_for_chapter(chapter_title, bookmarks)
+        # Two chapters on one outline entry would give one of them no pages.
+        if bm_idx in used:
+            bm_idx = None
+        if bm_idx is not None:
+            used.add(bm_idx)
         if bm_idx is None:
             unmatched.append(f"{chapter_dir} (title: {chapter_title!r})")
             print(f"  ⚠ no bookmark match for chapter: {chapter_dir} "
@@ -244,7 +281,7 @@ def main() -> int:
     matched.sort(key=lambda x: x[2])
 
     if not matched:
-        print(f"ERROR: matched zero of {len(main_chapters_in_order)} manifest "
+        print(f"ERROR: matched zero of {len(titled)} manifest "
               "chapters to bookmarks — cannot split. Available bookmark titles "
               "(first 10):", file=sys.stderr)
         for bt, bp, bd in bookmarks[:10]:
@@ -254,9 +291,9 @@ def main() -> int:
     # A heavy mismatch (less than half matched) likely indicates a stale
     # manifest or a rendering bug; refuse to publish rather than ship a
     # mostly-empty split.
-    match_ratio = len(matched) / len(main_chapters_in_order)
+    match_ratio = len(matched) / len(titled)
     if match_ratio < 0.6:
-        print(f"ERROR: only {len(matched)} of {len(main_chapters_in_order)} "
+        print(f"ERROR: only {len(matched)} of {len(titled)} "
               f"manifest chapters matched bookmarks ({match_ratio:.0%}). "
               "Refusing to publish a misaligned split. Unmatched: "
               f"{', '.join(unmatched[:5])}{' ...' if len(unmatched) > 5 else ''}",
