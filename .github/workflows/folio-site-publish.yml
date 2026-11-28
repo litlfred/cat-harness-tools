@@ -294,7 +294,13 @@ jobs:
         # has no fallback, so without this every publish of such a folio fails
         # at its last step (dth-hrh run 42076453040; bean v29t). Installed only
         # when the repository's scripts call document-export: LibreOffice is
-        # large, and no other publish needs it. The fonts are the metric-
+        # large, and no other publish needs it. "Call" means a package script
+        # names it OR a file a `site:*` package script runs does: qou's
+        # site:export is `bash scripts/site-step.sh export`, which runs
+        # document-export, and a package.json-only grep missed it, so every
+        # publish since wrote no .docx at all ("pandoc is not installed", qou
+        # run 46162975743; the 18 unresolved .docx links of the qou audit,
+        # 2026-11-28). The fonts are the metric-
         # compatible stand-ins for the .docx's Calibri, Cambria, Aptos, Times New
         # Roman and Courier New: without them the runner's PDF breaks onto
         # different pages and lines (169 pages against 143), and a comment's
@@ -305,10 +311,35 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          if [ -f package.json ] && grep -q 'document-export' package.json; then
-            # Only what the image lacks (it already ships LibreOffice and
-            # pandoc). `sudo env`: the runner's sudo ignores -E, so a bare
-            # DEBIAN_FRONTEND never reached apt. The lock timeout waits out
+          exports() {
+            [ -f package.json ] || return 1
+            grep -q 'document-export' package.json && return 0
+            # The files the site:* package scripts run, read from the scripts' own words.
+            python3 -I - <<'PY'
+          import json, pathlib, shlex, sys
+          try:
+              scripts = json.load(open("package.json")).get("scripts", {}) or {}
+          except (OSError, ValueError):
+              sys.exit(1)
+          for name, cmd in scripts.items():
+              if not name.startswith("site:") or not isinstance(cmd, str):
+                  continue
+              try:
+                  words = shlex.split(cmd)
+              except ValueError:
+                  words = cmd.split()
+              for w in words:
+                  f = pathlib.Path(w)
+                  if not f.is_absolute() and ".." not in f.parts and f.is_file() and "document-export" in f.read_text(errors="replace"):
+                      print(f"{name} runs {w}, which calls document-export")
+                      sys.exit(0)
+          sys.exit(1)
+          PY
+          }
+          if exports; then
+            # Only what the image lacks (ubuntu-24.04 ships LibreOffice, not
+            # pandoc: each package is checked). `sudo env`: the runner's sudo
+            # ignores -E, so a bare DEBIAN_FRONTEND never reached apt. The lock timeout waits out
             # the image's own background apt instead of stalling on it.
             missing=""
             for p in pandoc libreoffice-writer libreoffice-draw poppler-utils fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation2 fonts-inter; do

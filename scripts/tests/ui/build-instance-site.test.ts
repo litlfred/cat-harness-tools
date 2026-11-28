@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { SCRIPT_NAME, siteFields, buildConfig, DEFAULT_LAYOUT, overrideConfig, ownerRepo, pageUrls, stagingDir, targetOf, keepPinned, checkLinks, selfAddressOf, selfTargetOf, writeLinkReport, LINK_REPORT, missingRequired, isGraphData, writeBuildQa, BUILD_QA_REPORT, readUpstreamPages, stepCommand, writerCommand, pinGeneratedData, publishedRoot, shellFlags, chromeArtefacts, buildChrome, LIBRARY_GATE, gateSteps, NODE_KIND_PAGES, recipeWritesNodeKindPages, linkedDataSteps, softRun, siteIriCheckStep, declaredIriBase, ownDocumentStep } from "../../build-instance-site.ts";
+import { SCRIPT_NAME, siteFields, buildConfig, DEFAULT_LAYOUT, overrideConfig, ownerRepo, pageUrls, stagingDir, targetOf, keepPinned, checkLinks, selfAddressOf, selfTargetOf, writeLinkReport, LINK_REPORT, missingRequired, isGraphData, writeBuildQa, BUILD_QA_REPORT, readUpstreamPages, stepCommand, writerCommand, pinGeneratedData, publishedRoot, publishedTopLevel, shellFlags, chromeArtefacts, buildChrome, LIBRARY_GATE, gateSteps, NODE_KIND_PAGES, recipeWritesNodeKindPages, linkedDataSteps, softRun, siteIriCheckStep, declaredIriBase, ownDocumentStep } from "../../build-instance-site.ts";
 import type { DeclaredArtefact } from "../../derive-at-publish.ts";
 
 describe("build-instance-site — the agent-run site recipe (bean n3h9)", () => {
@@ -368,6 +368,28 @@ describe("publishedRoot — shell-safe quoting of git archive arguments (bean ca
     expect(existsSync(marker)).toBe(false);
     expect(tree).toBeDefined();
     expect(readFileSync(join(tree!, "index.html"), "utf-8")).toBe("<p>ok</p>");
+  });
+});
+
+describe("publishedTopLevel — what a root publish can prune (qou site audit, 2026-11-28)", () => {
+  test("lists every top-level entry of the branch, the ones the parity read excludes too", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bis-toplevel-"));
+    const remote = join(dir, "remote");
+    mkdirSync(join(remote, "STAGING"), { recursive: true });
+    mkdirSync(join(remote, "_render-log"));
+    const g = (...a: string[]) => spawnSync("git", a, { cwd: remote, encoding: "utf-8" });
+    g("init", "-q", "-b", "gh-pages");
+    g("config", "user.email", "t@t");
+    g("config", "user.name", "t");
+    writeFileSync(join(remote, "index.html"), "<p>ok</p>");
+    writeFileSync(join(remote, "STAGING", "x.html"), "x");
+    writeFileSync(join(remote, "_render-log", "a.jsonl"), "{}");
+    g("add", ".");
+    g("commit", "-qm", "init");
+
+    const tree = publishedRoot(remote, "gh-pages", ["STAGING", "_render-log"]);
+    expect(publishedTopLevel({ tree: tree!, branch: "gh-pages" })?.sort()).toEqual(["STAGING", "_render-log", "index.html"]);
+    expect(publishedTopLevel({ remote, branch: "gh-pages" })?.sort()).toEqual(["STAGING", "_render-log", "index.html"]);
   });
 });
 

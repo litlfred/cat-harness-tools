@@ -1069,7 +1069,7 @@ export async function stageDeclared(
   log(`links       ${d.recipe.links === "refuse" ? "refuse: an unresolved link refuses the publish (the recipe says so)" : d.recipe.links === undefined && d.recipe.extends ? "as the preset says (refuse in the shared presets)" : "report: unresolved links are said, not refused"}`);
   log("refuses     only on graph data (.json/.jsonld) and a build that cannot run; pages, links, scripts and stylesheets are QA findings (assets/site-qa/)");
   if (target === "main") {
-    log(`keeps       branches/, STAGING/, _render-log/${(d.recipe.keep ?? []).map((k) => `, ${k}/`).join("")}`);
+    log(`keeps       branches/, PC/${(d.recipe.keep ?? []).map((k) => `, ${k}/`).join("")}, and papers/, lean/, cat-* when no step writes them; prunes every other tree no step writes (STAGING/, _render-log/)`);
     log(`guard       the build is measured against the published root (site-parity.ts: theme side bar and search, icon row, rail, top-level directories, folio-build.json); a shortfall is reported to QA (assets/site-qa/parity.json), not refused`);
   }
   relayEditedMounts(repo, o, log);
