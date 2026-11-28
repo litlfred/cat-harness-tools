@@ -52,8 +52,8 @@ import { upstreamPdfOf } from "./lib/library-upstream-pdf.ts";
 import { KEYWORD_VARIANTS, keywordsGraphs } from "./library-keywords.ts";
 import { repoOf } from "../src/core/edit-links.ts";
 import { detectRepoUrl } from "../src/core/git-refs.ts";
-import { VIEWER_PATH, embed as pdfEmbed } from "./pdf-viewer.ts";
-import { blobUrl, elsewhereLinks, entryRepoLinks, forgeAt, sourceFileOf, viewableOf, type RepoLink, type ViewSource } from "./lib/library-source.ts";
+import { VIEWER_PATH, embed as pdfEmbed, embedMirrors, type PdfMirror } from "./pdf-viewer.ts";
+import { blobUrl, elsewhereLinks, openPdfMirrors, entryRepoLinks, forgeAt, sourceFileOf, viewableOf, type RepoLink, type ViewSource } from "./lib/library-source.ts";
 import { ADDRESS_JS } from "./lib/library-address.ts";
 import { LIBRARY_JSONLD_SITE_DIR, libraryAssetIri, libraryAssetSitePath, libraryStubSitePath } from "../schemas/library/library-iri.ts";
 import { termCurie, termIri } from "../schemas/kg/namespaces.ts";
@@ -1101,7 +1101,7 @@ export interface ShellEntry {
   /** Every published file the page renders — {@link entrySources}. */
   sources?: SourceLink[];
   /** Set when the entry names a source file this site does not hold — {@link notHeldHtml}. */
-  notHeld?: { file: string; elsewhere: { label: string; href: string }[] };
+  notHeld?: { file: string; elsewhere: { label: string; href: string }[]; mirrors?: PdfMirror[]; viewer?: string };
   /** The entry's catalogue record (its Dublin Core) and upstream Handle — {@link recordHtml}. */
   record?: readonly SourceLink[];
   /** The entry's title, for the page heading. */
@@ -1363,7 +1363,18 @@ ${body}
  * out, in a new tab, to wherever the entry's identifiers point
  * ({@link elsewhereLinks}); with none recorded it says only that.
  */
-export function notHeldHtml(n: { file: string; elsewhere: readonly { label: string; href: string }[] }): string {
+export function notHeldHtml(n: { file: string; elsewhere: readonly { label: string; href: string }[]; mirrors?: readonly PdfMirror[]; viewer?: string }): string {
+  // Open-access copies elsewhere (openPdfMirrors): the closed view panel tries them in order, as mirrors.
+  const mirrors = n.mirrors ?? [];
+  const panel = mirrors.length && n.viewer ? embedMirrors({ mirrors, title: n.file, route: { viewer: n.viewer } }) : "";
+  if (panel) {
+    return `<section class="lib-view" id="lib-view">
+<details>
+<summary>View <strong>${escHtml(n.file)}</strong> <span class="note">open-access PDF, ${mirrors.length} cop${mirrors.length === 1 ? "y" : "ies"} elsewhere, not held on this site</span></summary>
+${panel}
+</details>
+</section>`;
+  }
   const out = n.elsewhere.length
     ? ` Find it at ${n.elsewhere
         .map((l) => `<a href="${escHtml(l.href)}" target="_blank" rel="noopener noreferrer">${escHtml(l.label)}</a>`)
@@ -2299,7 +2310,7 @@ if (import.meta.main) {
                   // The file this entry was derived from, at its source (script./lib/library-upstream-pdf.ts).
                   const u = upstreamPdfOf(e.catalogue?.node ? join(repoRoot, e.catalogue.node) : undefined, e.id);
                   return u ? [{ label: `${u.file} at its source`, href: u.href }] : [];
-                })()] } }
+                })()], mirrors: openPdfMirrors(e), viewer: hrefFrom(shellDir, join(site, VIEWER_PATH)) } }
               : {};
           })(),
           ...(() => {
