@@ -48,8 +48,10 @@ name: Folio site publish
 #   - QA: on a push to main, `layer-qa-publish.yml` (this repository's, at
 #     this commit) publishes the layer's QA results to its qa-reports branch,
 #     unless the repository has no instance declaration (`<repo>.json`) or
-#     another of its workflows already calls layer-qa-publish.yml. Each skip
-#     is said in the run.
+#     another of its workflows already calls layer-qa-publish.yml AND runs:
+#     on a push to the default branch, or with a successful default-branch
+#     run in the last 7 days. A dispatch-only caller that does not run is not
+#     counted, so QA is not left frozen. Each skip is said in the run.
 #
 # On the default branch it publishes the gh-pages root (keeping branches/ and
 # _render-log/); on any other branch, the preview at branches/<branch>/.
@@ -86,6 +88,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      # To ask whether a QA caller that does not run on push has run lately.
+      actions: read
     outputs:
       qa: ${{ steps.d.outputs.qa }}
       after: ${{ steps.d.outputs.after }}
@@ -103,13 +107,17 @@ jobs:
         id: d
         env:
           REPO_NAME: ${{ github.event.repository.name }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          API_URL: ${{ github.api_url }}
           IS_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
           PLAN: ${{ inputs.plan }}
           QA: ${{ inputs.qa }}
         run: |
           set -euo pipefail
           python3 -I - <<'PY'
-          import json, os, pathlib, re
+          import datetime, json, os, pathlib, re, urllib.request
           out = open(os.environ["GITHUB_OUTPUT"], "a")
           name = os.environ["REPO_NAME"]
           after = []
@@ -125,11 +133,83 @@ jobs:
           elif os.environ["IS_MAIN_PUSH"] != "true": why = "QA reports are refreshed on a push to the default branch only"
           elif not pathlib.Path(f"{name}.json").is_file(): why = f"{name}.json is not here: the repository declares no instance, so it has no QA home of its own"
           else:
+              # Another workflow that calls layer-qa-publish.yml counts as
+              # already publishing QA only when it actually runs: on a push to
+              # the default branch, or (when it is dispatch-only) with a
+              # successful default-branch run in the last RECENT_DAYS. A caller
+              # that is declared but never runs (qou's compute-qa.yml, which
+              # is workflow_dispatch-only and had no run at all) left the
+              # layer's qa-reports frozen while every publish skipped its own
+              # QA (litlfred/cat-harness-tools#2525).
+              RECENT_DAYS = 7
+              branch = os.environ.get("DEFAULT_BRANCH") or "main"
+
+              def on_of(t):
+                  try:
+                      import yaml
+                      doc = yaml.safe_load(t) or {}
+                      # YAML 1.1 reads a bare `on:` key as true.
+                      return doc.get("on", doc.get(True)) if isinstance(doc, dict) else None
+                  except Exception:
+                      return None
+
+              def gh_glob(pat, b):
+                  # GitHub's filter: `*` stops at `/`, `**` does not.
+                  rx = re.escape(pat).replace(r"\*\*", "\0").replace(r"\*", "[^/]*").replace("\0", ".*").replace(r"\?", ".")
+                  return re.fullmatch(rx, b) is not None
+
+              def pushes_default(t):
+                  on = on_of(t)
+                  if on is None:
+                      # No YAML parser, or the file does not parse: a line
+                      # `push:` (or `on: push` / `on: [push, ...]`) at all.
+                      return bool(re.search(r"^\s*push\s*:|^on:\s*(\[[^\]]*\bpush\b|push\b)", t, re.M))
+                  if isinstance(on, str): return on == "push"
+                  if isinstance(on, list): return "push" in on
+                  if not isinstance(on, dict) or "push" not in on: return False
+                  push = on["push"] or {}
+                  if not isinstance(push, dict): return True
+                  inc, exc = push.get("branches"), push.get("branches-ignore")
+                  if inc is None and exc is None:
+                      # Tags only: a branch push does not run it.
+                      return "tags" not in push and "tags-ignore" not in push
+                  if inc is not None:
+                      inc = [inc] if isinstance(inc, str) else inc
+                      hit = False
+                      for pat in inc:
+                          pat = str(pat)
+                          if pat.startswith("!"):
+                              if gh_glob(pat[1:], branch): hit = False
+                          elif gh_glob(pat, branch): hit = True
+                      return hit
+                  exc = [exc] if isinstance(exc, str) else exc
+                  return not any(gh_glob(str(p), branch) for p in exc)
+
+              def ran_lately(f):
+                  url = f"{os.environ.get('API_URL', 'https://api.github.com')}/repos/{os.environ['REPO']}/actions/workflows/{f.name}/runs?branch={branch}&status=success&per_page=1"
+                  try:
+                      req = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"})
+                      runs = json.load(urllib.request.urlopen(req, timeout=20)).get("workflow_runs") or []
+                  except Exception as e:
+                      print(f"::notice::could not read {f.name}'s runs ({e}); counted as not running")
+                      return None
+                  if not runs: return None
+                  at = datetime.datetime.fromisoformat(runs[0]["updated_at"].replace("Z", "+00:00"))
+                  age = datetime.datetime.now(datetime.timezone.utc) - at
+                  return at if age <= datetime.timedelta(days=RECENT_DAYS) else None
+
               for f in sorted(pathlib.Path(".github/workflows").glob("*.y*ml")):
                   t = f.read_text(encoding="utf-8", errors="replace")
-                  if re.search(r"^\s*uses:\s*\S*layer-qa-publish\.yml@", t, re.M) and "folio-site-publish.yml@" not in t:
-                      why = f"{f.name} already publishes this layer's QA results"
+                  if not (re.search(r"^\s*uses:\s*\S*layer-qa-publish\.yml@", t, re.M) and "folio-site-publish.yml@" not in t):
+                      continue
+                  if pushes_default(t):
+                      why = f"{f.name} already publishes this layer's QA results (it runs on a push to {branch})"
                       break
+                  at = ran_lately(f)
+                  if at is not None:
+                      why = f"{f.name} already publishes this layer's QA results (it does not run on push, but succeeded on {branch} at {at.isoformat()})"
+                      break
+                  print(f"{f.name} calls layer-qa-publish.yml but neither runs on a push to {branch} nor succeeded there in the last {RECENT_DAYS} days: not counted, so this run publishes QA")
           print(f"qa={'false' if why else 'true'}", file=out)
           print(f"::notice::QA refresh skipped: {why}" if why else "QA refresh: layer-qa-publish.yml runs after this decision")
           if after: print(f"waits for: {', '.join(after)}")
