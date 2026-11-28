@@ -400,7 +400,13 @@ export function checkPrintedCommands(repo: string, report: CommandPathReport, ow
         .slice(m.index, close === -1 ? undefined : close)
         .replace(/[`'"]/g, " ")
         .replace(/\s*\*\/\s*$/, "")
-        .replace(/,\s*$/, "");
+        .replace(/,\s*$/, "")
+        // A shell comment after the command is prose again, as it is in a
+        // fenced block (`checkFile`). who-iris's `translation-qa-prune.ts`
+        // header prints `bun run translation-qa:prune --write  # apply it to
+        // test/attestations/translation-qa/`; the comment's layer-relative
+        // path was read as an argument and failed folio-assistant's main.
+        .replace(/(^|\s)#.*$/, "$1");
       if (skipCommand(cmd) !== undefined) {
         report.declined++;
         continue;
