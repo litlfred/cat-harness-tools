@@ -72,3 +72,21 @@ describe("page scope", () => {
     expect(md).not.toContain("## By subgraph");
   });
 });
+
+describe("a sub-graph page lists the processes of the layers it is built on (owner, 2026-11-28)", () => {
+  it("adds one table per layer after its own, without counting them as its own", () => {
+    const md = page([row("own", "qou")], new Set(), undefined, {
+      instance: "qou",
+      inherited: [{ name: "cat-harness", rows: [row("merge", "cat-harness"), row("review", "cat-harness")] }],
+    });
+    expect(md).toContain("**1** diagram(s)");
+    expect(md).toContain("## Processes from the harnesses it is built on");
+    expect(md).toContain("[cat-harness](../cat-harness/)");
+    expect(md).toContain("### cat-harness (2)");
+    expect(md).toContain("[Process merge](../merge.html)");
+  });
+
+  it("says nothing when the layer is built on none", () => {
+    expect(page([row("own", "qou")], new Set(), undefined, { instance: "qou" })).not.toContain("built on");
+  });
+});

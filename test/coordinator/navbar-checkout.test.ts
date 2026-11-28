@@ -201,7 +201,8 @@ describe("adjacent graph rows cannot be confused (bean yag0)", () => {
     const html = navbarRegionsHtml(railModel({ instance: "who-iris", toRoot: "..", links: rows }));
     const names = rows.map((r) => `${r.label} — ${r.description}`);
     expect(new Set(names).size).toBe(rows.length);
-    for (const r of rows) {
+    // Only rows that open are drawn (owner, 2026-11-28: `liveRows`).
+    for (const r of rows.filter((x) => x.href !== undefined)) {
       expect(r.description).toContain("who-iris");
       // The visible label then the hidden rest, inside the same row, and the
       // same text as its tooltip.

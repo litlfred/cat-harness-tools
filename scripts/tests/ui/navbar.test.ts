@@ -33,7 +33,7 @@ import {
 } from "../../lib/navbar.js";
 import { NAVBAR_LINKED, NAVBAR_ROW_CSS, NAVBAR_ROW_INLINE, NAVBAR_ROW_JS, declinesNavbar, expandRail, injectRail, railDataJson, railPageOf, wantsLinkedRail, railModel, withNavbarRow } from "../../lib/harness-rail.js";
 import { injectRailOnce } from "../../lib/rail-once.js";
-import { HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, documentIndexOf, numberedHeading, visualiserLabelOf, wireNavResize } from "../../lib/navbar.js";
+import { HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, documentIndexOf, liveRows, numberedHeading, visualiserLabelOf, wireNavResize } from "../../lib/navbar.js";
 import { BLANK_AVATAR } from "../../../schemas/ui/blank-avatar.js";
 import { thinPageHtml } from "../../thin-page.js";
 import {
@@ -157,26 +157,16 @@ describe("three regions, and only the middle one scrolls", () => {
     expect(region(html, "fa-nav-graphs")).toContain('<details class="fa-nav-group" open>');
   });
 
-  it("an inert row SAYS why, in text a screen reader gets for free", () => {
-    // THIS IS THE ASSERTION THAT WAS MISSING, and its absence is what let the
-    // two navbars diverge. The Jekyll sidebar said why with
-    // `title="declared, with no published viewer"` on a `<span>` — hover-only,
-    // no keyboard path, not reliably announced — and this rail said nothing
-    // whatever: `opacity:.55` and no words, state carried by contrast alone.
-    // Both are `gjli`; the fix for both is that the reason is CONTENT.
+  it("an inert row is NOT in the navbar: it shows only what opens (owner, 2026-11-28)", () => {
+    // Owner, 2026-11-28: *"LHS navbar should only show those with active
+    // content"*, of rows reading "no viewer yet". The landing page lists every
+    // declared graph and says why one has none; the navbar is for going places.
+    // This replaces the 2026-09 assertions that an inert row is drawn with its
+    // reason (`gjli`): that reason now lives on the landing page only.
     const graphs = region(navbarHtml(model), "fa-nav-graphs");
-    expect(graphs).toContain('<span class="fa-nav-note">no viewer yet</span>');
-    // Inside the same element as the label, so it is read as one row rather
-    // than as a label and a detached aside.
-    expect(graphs).toMatch(/<span class="fa-nav-dead" title="catalogue">.*?catalogue.*?no viewer yet.*?<\/span>/s);
-    // NOT `aria-disabled`, and this is the owner's "so it does not read as a
-    // control": nothing here is disabled, because nothing here is a control.
-    // Marking a `<span>` disabled announces a widget that does not exist.
-    expect(graphs).not.toContain("aria-disabled");
-    // And not `title` either — the thing that was already tried. A row's
-    // title is its full NAME (its label is cut to one line, owner
-    // 2026-11-14), never the reason, which stays content.
-    expect(graphs).not.toMatch(/title="[^"]*viewer/);
+    expect(graphs).not.toContain("fa-nav-note");
+    expect(graphs).not.toContain("fa-nav-dead");
+    expect(graphs).not.toContain("catalogue");
   });
 
   it("a row that OPENS carries no note — only an inert row owes a reason", () => {
@@ -185,16 +175,22 @@ describe("three regions, and only the middle one scrolls", () => {
     expect(docs.slice(0, docs.indexOf("</a>"))).not.toContain("fa-nav-note");
   });
 
-  it("a declared graph with NO viewer is listed, as a non-link", () => {
-    // "there shuold be all the harness controlled dirs/graphs". Omitting the
-    // unpublished ones answers "what is in this KG" with a shorter and wronger
-    // list than the declaration gives. `harness-tiles` words it exactly right:
-    // declared and not rendered is a GAP, not a dead link — and `pb04` is why
-    // it must not be drawn as a link.
-    const graphs = region(navbarHtml(model), "fa-nav-graphs");
-    expect(graphs).toContain("catalogue");
-    expect(graphs).toContain('<span class="fa-nav-dead" title="catalogue">');
-    expect(graphs).not.toContain('href="undefined"');
+  it("liveRows keeps a link, the page being read, and a parent of a kept row; drops the rest", () => {
+    const kept = liveRows([
+      { label: "linked", href: "../a/" },
+      { label: "here", current: true },
+      { label: "inert", note: "no viewer yet" },
+      { label: "silent" },
+      { label: "parent", children: [{ label: "kid", href: "../k/" }, { label: "dead kid", note: "no viewer yet" }] },
+      { label: "empty parent", children: [{ label: "dead kid", note: "no viewer yet" }] },
+    ]);
+    expect(kept.map((i) => i.label)).toEqual(["linked", "here", "parent"]);
+    expect(kept[2]!.children!.map((i) => i.label)).toEqual(["kid"]);
+  });
+
+  it("a Folders group whose every row is inert is not drawn at all", () => {
+    const html = navbarRegionsHtml({ instance: "x", graphs: { label: "Folders", items: [{ label: "qa", note: "no viewer yet" }] } });
+    expect(html).not.toContain("fa-nav-graphs");
   });
 
   it("no home row: the header's mark and name are the link to the landing page (owner, 2026-10-30)", () => {
@@ -1061,7 +1057,8 @@ describe("the two surfaces differ by DECLARATION, not by branch", () => {
         graphs: { label: "Graphs", items: [{ label: "qa", note: "no viewer yet" }] },
       };
       const html = navbarRegionsHtml(m);
-      expect(html).toContain("fa-nav-dead");
+      // Dropped altogether since 2026-11-28 (`liveRows`), so nothing to wrap.
+      expect(html).not.toContain("fa-nav-dead");
       expect(html).not.toContain("relative_url");
     });
 
