@@ -1452,6 +1452,11 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     // gets the site's chrome; the search panel links it (search-split's `kgSearch`).
     publishKgSearch(site, root);
     run("rail on every page", `bun run ${TOOLS}/rail-standalone-pages.ts --site ${s} --built cat-harness --theme-source ${shellQuote(docs)} --foreign-site --home-label ${shellQuote(title)} --instance ${shellQuote(o.instance)}${o.identity ? " --landing" : ""}`, root);
+    // The landing's sections, read from the rail data the pass above wrote, so the
+    // landing and the navbar list the same things (owner, 2026-11-28). A layer
+    // with its own home page keeps it: the script leaves any page that is not the
+    // generated document landing alone.
+    if (!o.home) softRun("landing sections", [`${TOOLS}/gen-landing-sections.ts`, "--site", site, "--root", ".", "--instance", o.instance], root);
     for (const st of o.finalSteps ?? []) {
       const c = step("final", st);
       if (c !== undefined) run(`final: ${st}`, `${c} ${s}`, root, env);
