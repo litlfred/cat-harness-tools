@@ -45,6 +45,7 @@ import { join, resolve } from "node:path";
 import { detectRepoUrl } from "../src/core/git-refs.js";
 import { readBeans } from "./beans.js";
 import { beanIndexOf } from "./lib/bean-index.ts";
+import { siteDirFor, siteFileFor } from "../schemas/kg/cat-harness.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
 
 /** One `--flag value` (or `--flag=value`) from argv. */
@@ -74,7 +75,7 @@ function inlineSafe(body: string, tag: "script" | "style"): string {
  * navbar's, which is why this matches on the token rather than the position.
  */
 function tokenBlock(harness: string): string {
-  const css = readFileSync(join(harness, "site-chrome", "assets", "css", "docs-ui.css"), "utf8");
+  const css = readFileSync(join(harness, siteFileFor(harness, "assets/css/docs-ui.css")), "utf8");
   const m = [...css.matchAll(/:root\s*\{[^}]*\}/g)].find((b) => b[0].includes("--fa-text-xs:"));
   if (!m) throw new Error("beans-board: site-chrome/assets/css/docs-ui.css carries no :root block declaring --fa-text-xs");
   return m[0];
@@ -82,7 +83,7 @@ function tokenBlock(harness: string): string {
 
 /** The page. Everything it runs is inlined; only the data is fetched. */
 export function boardPage(opts: { title: string; repoWeb: string; harness: string }): string {
-  const asset = (p: string) => readFileSync(join(opts.harness, "docs", "assets", p), "utf8");
+  const asset = (p: string) => readFileSync(join(opts.harness, siteDirFor(opts.harness), "assets", p), "utf8");
   return `<!doctype html>
 <html lang="en">
 <head>
