@@ -45,6 +45,8 @@ import { join, resolve } from "node:path";
 import { readDeclaration } from "../schemas/kg/cat-harness.js";
 import { dependencyClosure, instanceRoots } from "./gen-processes-viz.ts";
 import { railDataJson, railPageOf } from "./lib/harness-rail.ts";
+import { supportedLocales } from "../pipeline/translation-index.ts";
+import { harnessRootIn } from "./search-split.ts";
 
 /** A page that asks for the sections without being the generated document landing. */
 export const LANDING_SECTIONS_MARKER = "<!-- fa-landing-sections -->";
@@ -95,6 +97,45 @@ function rowLi(r: RailRow, why?: string): string {
   const label = r.href ? `<a href="${esc(fromRoot(r.href))}">${esc(r.label)}</a>` : esc(r.label);
   const note = !r.href && (why ?? r.note) ? ` <em class="fa-landing-note">(${esc(why ?? r.note!)})</em>` : "";
   return `<li>${label}${note}${desc}</li>`;
+}
+
+/**
+ * The visualiser rows with each page listed ONCE, not once per language
+ * (owner, 2026-11-28: *"dont need visualizers repeated for each language.
+ * just do (EN, RU, ...)"*). Rows whose first link differs only by its leading
+ * locale segment (one of the site's `locales`) become one row: the English one (else the first), followed
+ * by `(EN, FR, …)`, each code a link to that language's page. A translation
+ * of a document already listed under Documents (`en/<slug>/` in
+ * `documentPages`, whose row links every language) is not repeated here.
+ */
+export function byLanguage(rows: readonly string[], locales: ReadonlySet<string>, documentPages?: ReadonlySet<string>): string[] {
+  const hrefOf = (li: string) => /<a href="([^"]*)"/.exec(li)?.[1];
+  const groups = new Map<string, { locale: string; href: string; li: string }[]>();
+  const order: (string | { key: string })[] = [];
+  for (const li of rows) {
+    const href = hrefOf(li);
+    const m = href ? /^([^/]+)\/(.*)$/.exec(fromRoot(href)) : null;
+    if (!href || !m || !locales.has(m[1]!)) {
+      order.push(li);
+      continue;
+    }
+    const rest = m[2]!.replace(/index\.html$/, "").replace(/\/?$/, "/");
+    if (m[1] !== "en" && documentPages?.has(`en/${rest}`)) continue;
+    let g = groups.get(rest);
+    if (!g) {
+      groups.set(rest, (g = []));
+      order.push({ key: rest });
+    }
+    g.push({ locale: m[1]!, href, li });
+  }
+  return order.map((x) => {
+    if (typeof x === "string") return x;
+    const g = groups.get(x.key)!;
+    if (g.length === 1) return g[0]!.li;
+    const head = g.find((v) => v.locale === "en") ?? g[0]!;
+    const codes = g.map((v) => `<a href="${esc(fromRoot(v.href))}" hreflang="${esc(v.locale)}">${esc(v.locale.toUpperCase())}</a>`).join(", ");
+    return head.li.replace(/(<\/a>)/, `$1 <span class="fa-landing-langs">(${codes})</span>`);
+  });
 }
 
 /** A list with the rows that open first and the others behind a toggle. */
@@ -155,6 +196,8 @@ export function landingSections(o: {
   harnessJsonld: (href: string) => boolean;
   /** The documents' own pages (`en/<slug>/`), already listed under Documents, so not repeated as visualisers. */
   documentPages?: ReadonlySet<string>;
+  /** The site's locales, source language included: a page in several of them is listed once. */
+  locales?: readonly string[];
 }): { intro: string; rest: string } {
   // The rail's descriptions end with the layer's title ("…, Quantum Observable
   // Universe"); on the layer's own landing that repeats the heading.
@@ -185,7 +228,7 @@ export function landingSections(o: {
     if (t) proc.push(`<li><a href="${esc(fromRoot(t.href!))}">Tools</a> — the tools this layer and the harnesses it is built on declare</li>`);
   }
   const pages = allPages.filter((r) => !isTools(r));
-  const vLive = [...o.visualisers, ...pages.filter((r) => r.href).map((r) => rowLi({ ...r, children: [] }))];
+  const vLive = byLanguage([...o.visualisers, ...pages.filter((r) => r.href).map((r) => rowLi({ ...r, children: [] }))], new Set(o.locales ?? []), o.documentPages);
   const vDead = pages.filter((r) => !r.href && !(r.children ?? []).some((c) => c.href)).map((r) => rowLi(r, r.note ?? "not built on this site"));
   const harnesses = (o.rail.harnesses ?? []).map((h) => {
     const href = h.href ? fromRoot(h.href) : undefined;
@@ -252,6 +295,7 @@ export function writeLandingSections(site: string, repo: string, instance: strin
     dependencies: deps,
     dependencyFolders: dependencyFolders(repo, deps, shown),
     harnessJsonld: (href) => existsSync(join(site, href.split(/[?#]/)[0]!.replace(/\/?$/, "/"), "index.jsonld")),
+    locales: supportedLocales(harnessRootIn(repo)),
     documentPages: new Set([...html.matchAll(/<li><a href="(?:\.\/)?(en\/[a-z0-9][a-z0-9-]*\/)index\.html">/g)].map((m) => m[1]!)),
   });
   if (also.span) html = html.slice(0, also.span[0]) + rest + html.slice(also.span[1]);

@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { alsoItems, landingSections, liveThenAll, withDocumentKgLinks, writeLandingSections } from "../gen-landing-sections.js";
+import { alsoItems, byLanguage, landingSections, liveThenAll, withDocumentKgLinks, writeLandingSections } from "../gen-landing-sections.js";
 
 const base = {
   instance: "x",
@@ -124,5 +124,39 @@ describe("writeLandingSections", () => {
     writeFileSync(join(d, "index.html"), own);
     expect(writeLandingSections(d, d, "x")).toContain("left as is");
     expect(readFileSync(join(d, "index.html"), "utf-8")).toBe(own);
+  });
+});
+
+describe("a visualiser in several languages is listed once — owner, 2026-11-28", () => {
+  const LOCALES = new Set(["en", "fr", "ru", "zh"]);
+  it("folds the language copies into one row with (EN, FR, …) links", () => {
+    const rows = byLanguage(
+      [
+        `<li><a href="en/accuracy/">Accuracy</a></li>`,
+        `<li><a href="qa/">QA</a></li>`,
+        `<li><a href="zh/tool/">Tool</a> <span class="fa-landing-desc">— a tool</span></li>`,
+        `<li><a href="en/tool/">Tool</a> <span class="fa-landing-desc">— a tool</span></li>`,
+        `<li><a href="ru/tool/index.html">Tool</a></li>`,
+      ],
+      LOCALES,
+    );
+    expect(rows).toEqual([
+      `<li><a href="en/accuracy/">Accuracy</a></li>`,
+      `<li><a href="qa/">QA</a></li>`,
+      `<li><a href="en/tool/">Tool</a> <span class="fa-landing-langs">(<a href="zh/tool/" hreflang="zh">ZH</a>, <a href="en/tool/" hreflang="en">EN</a>, <a href="ru/tool/index.html" hreflang="ru">RU</a>)</span> <span class="fa-landing-desc">— a tool</span></li>`,
+    ]);
+  });
+
+  it("drops the translations of a document already listed under Documents", () => {
+    const rows = byLanguage(
+      [`<li><a href="fr/paper/">Paper</a></li>`, `<li><a href="zh/paper/">Paper</a></li>`, `<li><a href="fr/other/">Other</a></li>`],
+      LOCALES,
+      new Set(["en/paper/"]),
+    );
+    expect(rows).toEqual([`<li><a href="fr/other/">Other</a></li>`]);
+  });
+
+  it("leaves a two-letter folder that is not a locale alone", () => {
+    expect(byLanguage([`<li><a href="qa/">QA</a></li>`, `<li><a href="kg/">KG</a></li>`], LOCALES)).toHaveLength(2);
   });
 });
