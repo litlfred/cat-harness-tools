@@ -1290,6 +1290,32 @@ function groupHtml(g: NavGroup, c: Ctx): string {
   );
 }
 
+/**
+ * THE NAVBAR SHOWS ONLY WHAT OPENS (owner, 2026-11-28: *"LHS navbar should only
+ * show those with active content"*, and of the rows that said "no viewer yet"
+ * or "not published on this site": *"lots w/ no viewers on LHS navbar"*; of a
+ * row with no link and no note, *"work items link on LHS navbar not working"*).
+ *
+ * A row is kept when it links, when it is the page being read ("you are here"
+ * takes the link away, {@link renderRailRegions}), or when one of its children
+ * is kept. Every other row is dropped here, in the one renderer every navbar
+ * surface calls, so the Jekyll sidebar, the rail and the shared-data rail agree.
+ *
+ * Dropped from the NAVBAR only. The landing page still lists every declared
+ * graph, with or without a viewer, and says why one has none
+ * ({@link NavItem.note}); the build's findings name them too. The navbar is
+ * for going somewhere, and a row that goes nowhere is the "inert row reading
+ * as a control" this module's {@link NavItem.note} was written to explain.
+ */
+export function liveRows(items: readonly NavItem[]): NavItem[] {
+  return items.flatMap((i) => {
+    const kids = i.children ? liveRows(i.children) : undefined;
+    const live = i.href !== undefined || i.current === true || (kids !== undefined && kids.length > 0);
+    if (!live) return [];
+    return [i.children ? { ...i, children: kids! } : i];
+  });
+}
+
 /** The navbar. */
 export function navbarHtml(m: NavbarModel): string {
   return `<nav class="fa-nav" aria-label="folio-assistant">${navbarRegionsHtml(m)}</nav>`;
@@ -1394,8 +1420,8 @@ export function headHtml(m: NavbarModel, c: Ctx = { liquid: false }): string {
 
 export function navbarRegionsHtml(m: NavbarModel): string {
   const c: Ctx = { liquid: m.hrefs === "liquid", folds: { n: 0 } };
-  const graphs = m.graphs && m.graphs.items.length > 0 ? m.graphs : undefined;
-  const pages = m.pages && m.pages.items.length > 0 ? m.pages : undefined;
+  const graphs = m.graphs && liveRows(m.graphs.items).length > 0 ? { ...m.graphs, items: liveRows(m.graphs.items) } : undefined;
+  const pages = m.pages && liveRows(m.pages.items).length > 0 ? { ...m.pages, items: liveRows(m.pages.items) } : undefined;
   return (
     // One checkbox behind two labels, so open and close cannot disagree.
     //
