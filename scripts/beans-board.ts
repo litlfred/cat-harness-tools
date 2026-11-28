@@ -33,7 +33,7 @@
  * board: "no store" and "a store with nothing in it" are opposite facts.
  *
  * Usage:
- *   bun run scripts/beans-board.ts --repo <checkout> --out <site>/beans \
+ *   bun run cat-harness-tools/scripts/beans-board.ts --repo <checkout> --out <site>/beans \
  *     [--harness <cat-harness dir>] [--repo-web https://github.com/<o>/<r>] \
  *     [--title "<heading>"]
  *

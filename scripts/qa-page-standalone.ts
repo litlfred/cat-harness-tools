@@ -26,7 +26,7 @@
  * (`rail-standalone-pages.ts --foreign-site`).
  *
  * Usage:
- *   bun run scripts/qa-page-standalone.ts --repo <checkout> --out <site>/qa [--declaration <file>]
+ *   bun run cat-harness-tools/scripts/qa-page-standalone.ts --repo <checkout> --out <site>/qa [--declaration <file>]
  *
  * Exit: 0 written; 2 the declaration names no qa directory kept on a branch,
  * or the checkout's origin or HEAD cannot be read (no page, said why).
