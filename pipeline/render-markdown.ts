@@ -86,6 +86,12 @@ export interface MarkdownRenderOptions {
   /** Heading level the chapter title is emitted at. Sections take this + 1. */
   baseHeadingLevel?: number;
   /**
+   * The heading printed directly above this block, when nothing stands
+   * between them: a titled prose block whose title says the same thing prints
+   * no lead-in (`sameTitle`).
+   */
+  headingAbove?: string;
+  /**
    * BCP 47 locale for block kind headings (e.g. "Définition" instead of
    * "Definition" when rendering in French) and PO resolution in
    * `buildDocumentMarkdown`. Defaults to "en".
@@ -183,6 +189,16 @@ function blockAnchorLink(label: string, what: string): string {
 }
 
 /**
+ * Whether a block title says what the heading above it says: equal once case,
+ * spacing, markup emphasis and a closing full stop are set aside.
+ */
+export function sameTitle(title: string, heading: string | undefined): boolean {
+  if (!heading) return false;
+  const norm = (t: string) => t.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim().replace(/[.:]$/, "").toLocaleLowerCase();
+  return norm(title) !== "" && norm(title) === norm(heading);
+}
+
+/**
  * Render one block: an optional anchor, a bolded kind heading, then the body
  * verbatim.
  *
@@ -236,7 +252,7 @@ export function renderBlockMarkdown(
     const named = title ?? (numbered && numbered.rest ? numbered.rest : undefined);
     lines.push((named ? `**${name}.** *${named}*` : `**${name}.**`) + link);
     lines.push("");
-  } else if (title) {
+  } else if (title && !sameTitle(title, opts.headingAbove)) {
     // A kind with no heading is `prose`, and unheaded prose is the whole
     // reason `KIND_HEADING` omits it — stamping "**Prose.**" over every
     // paragraph would be noise on the corpus's most common kind. But a prose
@@ -246,6 +262,10 @@ export function renderBlockMarkdown(
     // the most load-bearing line of a policy document.
     lines.push(`**${title}.**`);
     lines.push("");
+    // ONE TITLE, ONCE (owner, 2026-11-29, of "Accuracy dashboard" under the
+    // section "Accuracy dashboard": "repeated text"): a prose block that opens
+    // its section under the same words prints no lead-in, since the heading
+    // directly above already says it.
   }
 
   // Same resolver as the LaTeX path (`liquid-values.ts`, bean kott), so the
@@ -430,15 +450,16 @@ export function renderSectionMarkdown(
   if (opts.anchors !== false && section.label) lines.push(`<a id="${section.label}"></a>`);
   // A chapter's LEAD (`Section.lead`) gets an anchor and no heading: the
   // chapter heading directly above already says it.
+  const secTitle =
+    opts.translations && opts.translations.size > 0
+      ? translateManifestText(section.title, opts.translations, "title")
+      : section.title;
   if (!section.lead) {
-    const secTitle =
-      opts.translations && opts.translations.size > 0
-        ? translateManifestText(section.title, opts.translations, "title")
-        : section.title;
     lines.push(`${hashes(level)} ${secTitle}`);
     lines.push("");
   }
 
+  let first = true;
   for (const rootName of Array.isArray(section.blocks) ? section.blocks : []) {
     const entry = blocks.get(rootName);
     // A missing block is reported, never skipped in silence: a section that
@@ -450,9 +471,13 @@ export function renderSectionMarkdown(
       lines.push("");
       continue;
     }
-    const blockOpts = opts.blockTranslations?.has(rootName)
+    const translated = opts.blockTranslations?.has(rootName)
       ? { ...opts, translations: opts.blockTranslations.get(rootName) }
       : opts;
+    // Only the section's first block sits directly under its heading.
+    const { headingAbove: _, ...rest } = translated;
+    const blockOpts = first && !section.lead ? { ...rest, headingAbove: secTitle } : rest;
+    first = false;
     lines.push(renderBlockMarkdown(entry, blockOpts));
     lines.push("");
   }
