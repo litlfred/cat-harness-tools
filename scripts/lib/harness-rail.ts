@@ -316,7 +316,11 @@ export function injectRail(html: string, o: RailOptions): string | undefined {
   const linked = wantsLinkedRail(html);
   const railed = injectNavbar(
     html,
-    railModel({ ...o, ...(documentIndex ? { documentIndex } : {}) }),
+    railModel({
+      ...o,
+      ...(documentIndex ? { documentIndex } : {}),
+      ...(o.pages ? { pages: oneCopyPerLanguage(o.pages, /<html\b[^>]*\blang="([^"]+)"/i.exec(html)?.[1]) } : {}),
+    }),
     linked ? { cssHref: `${chrome}/${NAVBAR_CSS}` } : {},
   );
   return railed === undefined
@@ -503,6 +507,53 @@ export interface RailPage {
   home?: string;
   /** The header's name for that home, from `data-fa-home-name`. Absent, the shared data's or the instance's. */
   homeName?: string;
+  /** The page's language (`<html lang>`), which picks one copy of a page published per language. */
+  lang?: string;
+}
+
+/**
+ * ONE ROW PER PAGE, NOT ONE PER LANGUAGE — owner, 2026-11-29, on the
+ * bibliography page: *"lots of repeats on LHS"*. A folio published in six
+ * languages put six "Deformation Theory …" rows in Pages, one per `/<lang>/`
+ * copy. Rows whose links differ ONLY in one two-letter language segment are
+ * one page: the copy in the reader's language is kept, else English, else the
+ * first. A segment counts only when at least two siblings share the rest of
+ * the path, so a lone `/ui/` or `/qa/` directory is never mistaken for one.
+ */
+const LANG_SEGMENT = /^(.*?\/)([a-z]{2}(?:-[A-Za-z]{2,4})?)(\/.*)$/;
+export function oneCopyPerLanguage(items: readonly NavItem[], lang?: string): NavItem[] {
+  const want = (lang ?? "").toLowerCase();
+  const keyOf = (item: NavItem): { key: string; code: string } | undefined => {
+    const m = item.href ? LANG_SEGMENT.exec(item.href) : null;
+    return m ? { key: `${m[1]}\u0000${m[3]}`, code: m[2]!.toLowerCase() } : undefined;
+  };
+  const groups = new Map<string, { item: NavItem; code: string }[]>();
+  for (const item of items) {
+    const k = keyOf(item);
+    if (!k) continue;
+    const g = groups.get(k.key) ?? [];
+    g.push({ item, code: k.code });
+    groups.set(k.key, g);
+  }
+  const keep = new Set<NavItem>();
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const pick =
+      g.find((x) => x.code === want) ??
+      g.find((x) => want && x.code === want.split("-")[0]) ??
+      g.find((x) => x.code === "en") ??
+      g[0]!;
+    // A copy marked current is the reader's own page, whatever its language.
+    keep.add((g.find((x) => x.item.current) ?? pick).item);
+  }
+  const out: NavItem[] = [];
+  for (const item of items) {
+    const k = keyOf(item);
+    const g = k ? groups.get(k.key) : undefined;
+    if (g && g.length >= 2 && !keep.has(item)) continue;
+    out.push(item.children ? { ...item, children: oneCopyPerLanguage(item.children, lang) } : item);
+  }
+  return out;
 }
 
 /** cyrb53 — a short, stable, dependency-free name for shared content. Not security. */
@@ -603,7 +654,7 @@ export function renderRailRegions(sharedJson: string, page: RailPage): string {
       ...shared,
       links,
       folder: inFolder ? folderName(inFolder) : "",
-      ...(shared.pages ? { pages: markHere(shared.pages) } : {}),
+      ...(shared.pages ? { pages: oneCopyPerLanguage(markHere(shared.pages), page.lang) } : {}),
       toRoot: page.toRoot,
       ...(page.home ? { homeHref: page.home } : {}),
       ...(page.homeName ? { homeName: page.homeName } : {}),

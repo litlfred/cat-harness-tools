@@ -74,6 +74,8 @@ function draw(): void {
       // Set by a site that composes this one into a larger site (smart-html-jtd).
       ...(block.getAttribute("data-fa-home") ? { home: block.getAttribute("data-fa-home")! } : {}),
       ...(block.getAttribute("data-fa-home-name") ? { homeName: block.getAttribute("data-fa-home-name")! } : {}),
+      // One copy of a page published per language: the reader's.
+      ...(document.documentElement.lang ? { lang: document.documentElement.lang } : {}),
     };
   } catch {
     console.warn("navbar: #fa-rail is not valid JSON; the rail keeps its Home link only.");
