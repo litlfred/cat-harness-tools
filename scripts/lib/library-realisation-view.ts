@@ -56,8 +56,10 @@ function realisationsHref(dataDir, id){
 }
 function fetchRealisations(dataDir, id){
   return fetch(realisationsHref(dataDir, id), {cache: "no-cache"}).then(function(r){
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error("HTTP " + r.status);
+    // A body left unread holds its response open, so the page never goes
+    // quiet (Playwright's "networkidle" waits on it): read it and drop it.
+    if (r.status === 404) return r.text().then(function(){ return null; });
+    if (!r.ok) return r.text().then(function(){ throw new Error("HTTP " + r.status); });
     return r.json();
   });
 }
