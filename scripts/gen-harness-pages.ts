@@ -29,7 +29,21 @@
  *   and the opt-in groups among them, each on or off for this checkout;
  * - links to its own documentation (the platform's page for it, its source
  *   repository at the pinned commit) and to its knowledge graph (its
- *   declaration's node page and its graph views on this site, its IRI base).
+ *   declaration's node page and its graph views on this site, its IRI base,
+ *   and the JSON-LD document its graph is published as).
+ *
+ * ## The page links its graph's document
+ *
+ * Owner, 2026-11-28, on `…/harness/bootstrap/index.jsonld`: *"i would have
+ * expected link to bootstrap.jsonld… disconnected KG?"* It was: the page's
+ * JSON-LD named the harness by its IRI base and its source repository, and
+ * nothing led from it to the graph itself. Every overview now carries the
+ * document's IRI — `publishedIdentity(<layer>).docIri`, the `@id` the
+ * document gives itself, so the link and the document cannot disagree — as
+ * `about.subjectOf` in the JSON-LD and as a link on the page. A layer that
+ * publishes a document (`isPublished`) and gets no absolute IRI for it is a
+ * {@link missingGraphDocuments} problem, and the run exits 1, so the link
+ * cannot quietly go missing again.
  *
  * The navbar's Harnesses panel links each row here (`lib/harness-overview.ts`).
  * Written on the BUILT site, after the node-kind pages (whose declaration
@@ -48,6 +62,8 @@ import { findDeclarationFile } from "../schemas/kg/instance-roots.ts";
 import { effectiveLayerConfig } from "../schemas/kg/harness-config.ts";
 import { readIndexConfig } from "../schemas/kg/index-config.ts";
 import { enabledSubgraphs } from "../schemas/kg/opt-in-subgraphs.ts";
+import { isPublished } from "../schemas/kg/url-space.js";
+import { publishedIdentity } from "./kg-export.ts";
 import { harnessOverviewRoute, harnessOverviewsRoute } from "./lib/harness-overview.ts";
 import { HARNESS_NAME } from "./lib/roots.ts";
 import { darkRules } from "./lib/scheme-css.ts";
@@ -119,6 +135,15 @@ export interface HarnessOverview {
   graphs: { label: string; href?: string; note?: string }[];
   /** Site-relative route of the declaration's node page, when the site holds it. */
   declarationPage?: string;
+  /**
+   * The JSON-LD document this harness's graph is published as: its absolute
+   * IRI, and the site-relative path when this site holds a copy. Absent when
+   * the layer publishes none (`"enabled": false`) or no absolute IRI could be
+   * worked out — the second is a {@link missingGraphDocuments} problem.
+   */
+  graphDocument?: { iri: string; local?: string };
+  /** The layer publishes a graph document (`isPublished` on its declaration). */
+  publishesGraph: boolean;
   contentTypes: ContentTypeRow[];
   folders: FolderRow[];
 }
@@ -133,10 +158,41 @@ export interface OverviewInput {
   docsBase?: string;
   /** The opt-in groups switched on here; default: the checkout's own. */
   enabled?: ReadonlySet<string>;
+  /**
+   * Where a layer's graph document is published, as `{ iri, path }` (path
+   * site-relative); default: {@link publishedGraphDocument}. A test passes
+   * its own, since the default reads the real harness's identity.
+   */
+  documentOf?: (layerDir: string) => { iri: string; path: string } | undefined;
+}
+
+/**
+ * The address `kg-export` mints for a layer's published document — the same
+ * `publishedIdentity` the export and the tools page use — or `undefined`
+ * when that is not an absolute URL (a layer this repository does not publish).
+ */
+export function publishedGraphDocument(layerDir: string): { iri: string; path: string } | undefined {
+  try {
+    const id = publishedIdentity(layerDir);
+    return /^https?:\/\//.test(id.docIri) ? { iri: id.docIri, path: id.docPath } : undefined;
+  } catch {
+    // An unreadable declaration is reported by the gates that read it.
+    return undefined;
+  }
+}
+
+/**
+ * The harnesses that publish a graph document and whose overview does not
+ * link it — each one a page whose JSON-LD is cut off from the graph it is
+ * about. The CLI exits 1 on any.
+ */
+export function missingGraphDocuments(hs: readonly HarnessOverview[]): string[] {
+  return hs.filter((h) => h.publishesGraph && h.graphDocument === undefined).map((h) => h.name);
 }
 
 type Declaration = {
   name?: string;
+  enabled?: boolean;
   title?: string;
   description?: string;
   version?: string;
@@ -254,6 +310,9 @@ export function buildOverviews(o: OverviewInput): HarnessOverview[] {
       });
     const declRoute = `${DEFAULT_LOCALE}/${HARNESS_NAME}/${DECLARATION_KIND}/${r.name}/`;
     const declarationPage = siteHolds(o.site, declRoute) ? declRoute : undefined;
+    const publishesGraph = isPublished(decl);
+    const doc = publishesGraph ? (o.documentOf ?? publishedGraphDocument)(dir) : undefined;
+    const graphDocument = doc === undefined ? undefined : { iri: doc.iri, ...(siteHolds(o.site, doc.path) ? { local: doc.path.replace(/^\/+/, "") } : {}) };
 
     const declaredTypes = uniq([...(decl.contentAdapters ?? []), ...(decl.contentTranslations ?? [])].map((x) => x.contentType).filter((x): x is string => typeof x === "string"));
     const contentTypes: ContentTypeRow[] = declaredTypes.map((id) => {
@@ -293,6 +352,8 @@ export function buildOverviews(o: OverviewInput): HarnessOverview[] {
       docs,
       graphs,
       ...(declarationPage ? { declarationPage } : {}),
+      ...(graphDocument ? { graphDocument } : {}),
+      publishesGraph,
       contentTypes,
       folders,
     };
@@ -384,6 +445,10 @@ export function overviewHtml(h: HarnessOverview, siteTitle: string, all: Readonl
 
   parts.push(`<h2 id="knowledge-graph">Knowledge graph</h2>`);
   const kg: string[] = [];
+  if (h.graphDocument) {
+    const href = h.graphDocument.local ? up + h.graphDocument.local : h.graphDocument.iri;
+    kg.push(`<li><a href="${esc(href)}"${h.graphDocument.local ? "" : ` rel="noopener"`}>Its knowledge graph, as JSON-LD</a> <span class="m"><code>${esc(h.graphDocument.iri)}</code></span></li>`);
+  }
   if (h.declarationPage) kg.push(`<li><a href="${esc(up + h.declarationPage)}">Its declaration, as a node of the graph</a></li>`);
   if (h.iri) kg.push(`<li>IRI base: <a href="${esc(h.iri)}" rel="noopener"><code>${esc(h.iri)}</code></a></li>`);
   kg.push(`<li><a href="index.jsonld">This page as JSON-LD</a></li>`);
@@ -475,6 +540,10 @@ export function overviewJsonld(h: HarnessOverview, siteTitle: string, baseUrl: s
     ...(h.needs.length ? { isBasedOn: h.needs.map((n) => (iriOf(n) ? { "@id": iriOf(n) } : { identifier: n })) } : {}),
     ...(h.pin && !h.pin.local ? { additionalProperty: { "@type": "PropertyValue", name: "pinnedCommit", value: h.pin.sha } } : {}),
     ...(h.contentTypes.length ? { keywords: h.contentTypes.map((t) => t.id) } : {}),
+    // The graph itself: the document's own `@id`, so a reader of this page can follow it.
+    ...(h.graphDocument
+      ? { subjectOf: { "@id": h.graphDocument.iri, "@type": "Dataset", name: `${h.label} knowledge graph`, encodingFormat: "application/ld+json" } }
+      : {}),
   };
   return {
     "@context": { "@vocab": "https://schema.org/" },
@@ -483,7 +552,7 @@ export function overviewJsonld(h: HarnessOverview, siteTitle: string, baseUrl: s
     name: `${h.label} on ${siteTitle}`,
     about: harness,
     ...(baseUrl ? { isPartOf: { "@id": new URL(baseUrl).href, name: siteTitle } } : {}),
-    significantLink: h.docs.filter((l) => l.external).map((l) => l.href),
+    significantLink: [...(h.graphDocument ? [h.graphDocument.iri] : []), ...h.docs.filter((l) => l.external).map((l) => l.href)],
   };
 }
 
@@ -536,4 +605,9 @@ if (import.meta.main) {
   const title = opt("--title") ?? parsed.title ?? declarationIn(checkout)?.title ?? "this site";
   const written = writeHarnessPages(site, hs, title, opt("--base-url"));
   console.log(`harness pages: ${hs.length} harness overview page(s) under ${harnessOverviewsRoute()}${written.length ? "" : " (none: no harness of the data is in this checkout)"}`);
+  const cut = missingGraphDocuments(hs);
+  if (cut.length) {
+    console.error(`  ✗ ${cut.length} harness page(s) do not link the graph document their layer publishes: ${cut.join(", ")}`);
+    process.exit(1);
+  }
 }

@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { countCatalogue, languageName, localeOfficiality, localeStatuses, officialityLabel, otherInstances, reviewLayers, reviewProjection, share, statusPage } from "../gen-translation-status.ts";
+import { countCatalogue, languageName, localeOfficiality, localeStatuses, officialityLabel, otherInstances, reviewLayers, reviewProjection, servedPage, share, statusPage } from "../gen-translation-status.ts";
 import { unscopedSelectors } from "../lib/themed-page.ts";
 
 /** A minimal catalogue header — every real `.po` opens with one. */
@@ -408,5 +408,14 @@ describe("the review projection", () => {
     const lay = p.layers.find((l: { name: string }) => l.name === "lay");
     expect(lay).toMatchObject({ repository: "acme/lay", translations: "translations", locales: ["fr"] });
     expect(lay.rows[0]).toMatchObject({ catalogue: "page", sources: ["docs/no-such-review-page.md"], cells: { fr: { state: "machine", translated: 1 } } });
+  });
+});
+
+describe("servedPage", () => {
+  test("names the page as served, not its source file — owner 2026-11-29", () => {
+    // "translation-status/index.md 404'd": the drawer linked the source path.
+    expect(servedPage("en/cat-harness/translation-status/index.md")).toBe("en/cat-harness/translation-status/");
+    expect(servedPage("en/x/page.md")).toBe("en/x/page.html");
+    expect(servedPage("en/x/")).toBe("en/x/");
   });
 });

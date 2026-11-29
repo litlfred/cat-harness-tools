@@ -33,7 +33,7 @@ import {
 } from "../../lib/navbar.js";
 import { NAVBAR_LINKED, NAVBAR_ROW_CSS, NAVBAR_ROW_INLINE, NAVBAR_ROW_JS, declinesNavbar, expandRail, injectRail, railDataJson, railPageOf, wantsLinkedRail, railModel, withNavbarRow } from "../../lib/harness-rail.js";
 import { injectRailOnce } from "../../lib/rail-once.js";
-import { HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, documentIndexOf, liveRows, numberedHeading, visualiserLabelOf, wireNavResize } from "../../lib/navbar.js";
+import { HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, contentsTreeOf, documentIndexOf, liveRows, numberedHeading, visualiserLabelOf, wireNavResize } from "../../lib/navbar.js";
 import { BLANK_AVATAR } from "../../../schemas/ui/blank-avatar.js";
 import { thinPageHtml } from "../../thin-page.js";
 import {
@@ -684,6 +684,32 @@ describe("the document index — `documentIndexOf`", () => {
       ["A", "A knot atlas"],
     ]);
     expect(g.items[1]!.children?.map((i) => [i.icon, i.label])).toEqual([["II.1.3", "The skein relation"]]);
+  });
+
+  it("reads the page's contents into parts, chapters and sections, folded and numbered — owner 2026-11-29", () => {
+    // "i wanted to see Vol hierachy (with chapters, sections etc colllaped intially) on LHS".
+    const html = page(
+      `<nav class="fa-contents" aria-label="Contents"><p><strong>Contents</strong></p><ol>` +
+        `<li><a href="#chap:intro">Introduction</a><ol><li><a href="#sec:o">Overview</a></li></ol></li>` +
+        `<li><a href="#part-1">Part I Foundations</a><ol>` +
+        `<li><a href="#chap:qu">Quantum Universes</a><ol><li><a href="#sec:a">Rigid categories</a></li><li><a href="#sec:b">The &amp; axioms</a></li></ol></li>` +
+        `<li><a href="#chap:qou">Observable Universes</a></li></ol></li>` +
+        `<li><a href="#part-2">Part II Mechanics</a><ol><li><a href="#chap:br"><span class="fa-num">II.7</span> Braids</a></li></ol></li>` +
+        `</ol><p>Tables</p><ol><li><a href="#tab:1">Table 1. Data</a></li></ol></nav><h2 id="h-part-1">Part I Foundations</h2><h2 id="x">Flat</h2>`,
+    );
+    const items = contentsTreeOf(html)!;
+    expect(items.map((i) => [i.icon, i.label, i.fold])).toEqual([
+      ["\u00b7", "Introduction", "1 sub-section"],
+      ["I", "Foundations", "2 chapters"],
+      ["II", "Mechanics", "1 sub-section"],
+    ]);
+    const qu = items[1]!.children![0]!;
+    expect([qu.icon, qu.label, qu.href, qu.depth]).toEqual(["I.1", "Quantum Universes", "#chap:qu", 1]);
+    expect(qu.children!.map((c) => [c.icon, c.label])).toEqual([["I.1.1", "Rigid categories"], ["I.1.2", "The & axioms"]]);
+    expect(items[1]!.children![1]!.icon).toBe("I.2");
+    expect(items[2]!.children![0]!.icon).toBe("II.7");
+    // The contents wins over the page's flat headings.
+    expect(documentIndexOf(html)!.items).toEqual(items);
   });
 
   it("numberedHeading leaves a heading with no number, or nothing but a number, alone", () => {

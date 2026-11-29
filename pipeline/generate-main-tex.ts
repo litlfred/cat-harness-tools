@@ -20,11 +20,13 @@
  * @module pipeline/generate-main-tex
  */
 
+import { documentVersion } from "./version-date";
 import { folioDir } from "../schemas/kg/cat-harness.js";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
 import type { Paper } from "../schemas/types.ts";
 import { escapeLatex, markdownToLatex } from "./render-latex";
+import { LINK_COLOUR_DEFINITION, LINK_COLOUR_KEYS } from "./link-colour";
 import { resolveRenderTarget } from "./render-discovery";
 import { findContentRepoRoot, requirePaper } from "./repo-root";
 import { HARNESS_ROOT } from "../scripts/lib/roots.ts";
@@ -216,17 +218,15 @@ export function generateMainTex(
   const authorName = escapeLatexMeta(paper.authors[0] || "");
   lines.push(`\\title{${escapeLatexMeta(paper.title)}}`);
   lines.push(`\\author{${authorName}}`);
-  lines.push(`\\date{${paper.date ? escapeLatexMeta(paper.date) : "\\today"}}`);
+  lines.push(`\\date{${escapeLatexMeta(documentVersion().date)}}`);
   lines.push("");
 
   // hypersetup
+  lines.push(LINK_COLOUR_DEFINITION);
   lines.push("\\hypersetup{");
   lines.push(`  pdftitle  = {${escapeLatexMeta(paper.title)}},`);
   lines.push(`  pdfauthor = {${escapeLatexMeta(paper.authors.join(", "))}},`);
-  lines.push("  colorlinks = true,");
-  lines.push("  linkcolor  = blue,");
-  lines.push("  citecolor  = blue,");
-  lines.push("  urlcolor   = blue,");
+  lines.push(...LINK_COLOUR_KEYS);
   lines.push("}");
   lines.push("");
 
@@ -294,23 +294,16 @@ export function generateMainTex(
   lines.push("\\end{titlepage}");
   lines.push("");
 
-  // Introduction (if present) is emitted before the TOC per chapter-reorg
-  // intent, so readers see framing before navigation.
+  // Table of contents first, straight after the title page. Owner,
+  // 2026-11-29: "pdf needs TOC" -- it was there, but on page 13, behind the
+  // Introduction, which used to be emitted ahead of it so readers saw the
+  // framing before the navigation. The Introduction is now the first chapter
+  // after the contents, like every other chapter.
+  // The renderer prepends \clearpage to every chapter (see render-latex.ts
+  // renderChapter), so no extra \clearpage is needed here.
   const sortedEntries = [...opts.chapterSlugs.entries()].sort(
     ([a], [b]) => a - b,
   );
-  const introEntry = sortedEntries.find(
-    ([num, slug]) => slug === "introduction" && !opts.excludeChapterIndices?.has(num),
-  );
-  if (introEntry) {
-    lines.push("% ── Introduction (pre-TOC) ───────────────────────────────────────────────");
-    lines.push(`\\input{${opts.chaptersDir}${introEntry[1]}}`);
-    lines.push("");
-  }
-
-  // Table of contents — depth limited to chapters + sections by preamble.
-  // The renderer prepends \clearpage to every chapter (see render-latex.ts
-  // renderChapter), so no extra \clearpage is needed here.
   lines.push("% ── Table of contents ─────────────────────────────────────────────────────");
   lines.push("\\tableofcontents");
   lines.push("");
@@ -322,7 +315,6 @@ export function generateMainTex(
   lines.push("% ── Chapters (generated from manifest) ────────────────────────────────────");
   for (const [num, slug] of sortedEntries) {
     if (opts.excludeChapterIndices?.has(num)) continue;
-    if (introEntry && num === introEntry[0]) continue; // already emitted pre-TOC
     const partTitle = paper.chapters[num]?.partTitle;
     if (partTitle) {
       lines.push(`\\part{${escapeLatex(partTitle)}}`);
@@ -381,16 +373,14 @@ export function generateStandaloneAppendixTex(
   lines.push("% ── Metadata ──────────────────────────────────────────────────────────────");
   lines.push(`\\title{${escapeLatexMeta(chapterTitle)}}`);
   lines.push(`\\author{${authorName}}`);
-  lines.push(`\\date{${paper.date ? escapeLatexMeta(paper.date) : "\\today"}}`);
+  lines.push(`\\date{${escapeLatexMeta(documentVersion().date)}}`);
   lines.push("");
 
+  lines.push(LINK_COLOUR_DEFINITION);
   lines.push("\\hypersetup{");
   lines.push(`  pdftitle  = {${escapeLatexMeta(chapterTitle)}},`);
   lines.push(`  pdfauthor = {${escapeLatexMeta(paper.authors.join(", "))}},`);
-  lines.push("  colorlinks = true,");
-  lines.push("  linkcolor  = blue,");
-  lines.push("  citecolor  = blue,");
-  lines.push("  urlcolor   = blue,");
+  lines.push(...LINK_COLOUR_KEYS);
   lines.push("}");
   lines.push("");
 

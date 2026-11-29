@@ -119,6 +119,95 @@ const VOICE: QaCriterionDefinition[] = [
     depends_on: ["md"],
     automated: true,
   },
+  // Reader orientation (owner, 2026-11-29): "way too much bold", "random
+  // centering", "titles of remarks dont need to be bold", "still way too
+  // agentic text not oriented to reader". The earlier voice checks caught
+  // chatbot tells and a nine-token slang list; these read as a reader does.
+  {
+    id: "voice-reader-orientation",
+    domain: "voice",
+    description:
+      "No writing about the argument, the work or the writer instead of the " +
+      "mathematics: 'load-bearing', 'licenses' (as 'justifies'), 'what has been " +
+      "checked', 'where the earlier argument went wrong', 'this block records', " +
+      "'does the heavy lifting', 'the honest reading is', 'the takeaway'. Say " +
+      "the mathematical fact instead.",
+    default_severity: "major",
+    depends_on: ["md"],
+    automated: true,
+  },
+  {
+    id: "style-bold-density",
+    domain: "voice",
+    description:
+      "No bold in running text beyond a label or two: fails on a bold sentence " +
+      "(6+ words, or ending in a full stop) or more than 2 bold spans in a block. " +
+      "Mark a defined term with :defterm[…], name a result by the block's title, " +
+      "and use italic for emphasis.",
+    default_severity: "minor",
+    depends_on: ["md"],
+    automated: true,
+  },
+  {
+    id: "style-in-block-heading",
+    domain: "voice",
+    description:
+      "No Markdown heading (#, ##, …) inside a block. It renders as a heading of " +
+      "the page and breaks the outline. Use the block's title, or a new block.",
+    default_severity: "minor",
+    depends_on: ["md"],
+    automated: true,
+  },
+  {
+    id: "voice-statement-exposition",
+    domain: "voice",
+    description:
+      "A theorem, lemma, proposition, corollary or conjecture states its result " +
+      "and nothing else: no prose lead before the italic statement, and no " +
+      "exposition cue in it ('The reason is…', 'In words…', 'Intuitively…'). " +
+      "Automated counterpart of voice-statement-no-interpretation.",
+    default_severity: "major",
+    depends_on: ["md", "ts"],
+    automated: true,
+  },
+  {
+    id: "voice-proof-title",
+    domain: "voice",
+    description:
+      "A proof's title does not begin 'Proof': the renderer prints 'Proof' and " +
+      "places it after its result, so 'Proof of <title>' says both twice.",
+    default_severity: "minor",
+    depends_on: ["ts"],
+    automated: true,
+  },
+  {
+    id: "voice-title-raw-tex",
+    domain: "voice",
+    description:
+      "A block title has no TeX command outside $…$: the " +
+      "title is shown in the contents, the rail and search, where bare TeX is " +
+      "raw source.",
+    default_severity: "major",
+    depends_on: ["ts"],
+    automated: true,
+  },
+  {
+    id: "term-linking",
+    domain: "voice",
+    description:
+      "A term defined in the paper (:defterm[label]{#slug}) or in a glossary of " +
+      "this checkout or a layer it mounts, nearest definition first (chapter, " +
+      "paper, own glossary, upstream glossary), and used in this block is " +
+      "linked at least once here (:refterm[…]{#slug}), so the " +
+      "reader can reach its definition; and the defining block carries a Lean " +
+      "link (lean: in its .ts), so the definition reaches Lean. Fails on an " +
+      "unlinked use; warns when a linked definition has no Lean link. Owner, " +
+      "2026-11-29: 'When a term is used in a result, it should be linked to " +
+      "this definition and then consequently to the lean.'",
+    default_severity: "major",
+    depends_on: ["md"],
+    automated: true,
+  },
   {
     id: "voice-emoji-content",
     domain: "voice",
@@ -2846,6 +2935,14 @@ const VOICE_FILE_IDS = new Set<string>([
   "voice-no-internal-discussion",
   "voice-agent-audit-update",
   "voice-subject-audience",
+  // Reader orientation, owner 2026-11-29.
+  "voice-reader-orientation",
+  "style-bold-density",
+  "style-in-block-heading",
+  "voice-statement-exposition",
+  "voice-proof-title",
+  "voice-title-raw-tex",
+  "term-linking",
 ]);
 
 /**

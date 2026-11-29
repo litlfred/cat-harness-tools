@@ -45,14 +45,15 @@ import { readLibraryGraph, referencedCatalogueEntries, type LibraryGraph, type L
 } from "./library-graph.ts";
 import { tally } from "./summaries.ts";
 import { WITHHELD_VIEW_JS } from "./lib/library-withheld-view.ts";
+import { REALISATION_CSS, REALISATION_VIEW_JS } from "./lib/library-realisation-view.ts";
 import { DOCUMENT_VIEW_JS, entryFigureCopies, readEntryDocument, type EntryKeywordLists } from "./lib/library-document.ts";
 import { LANGUAGE_TOGGLE_JS, entryLanguages, listingTitles, summaryHtml, versionsHtml } from "./lib/library-languages.ts";
 import { upstreamPdfOf } from "./lib/library-upstream-pdf.ts";
 import { KEYWORD_VARIANTS, keywordsGraphs } from "./library-keywords.ts";
 import { repoOf } from "../src/core/edit-links.ts";
 import { detectRepoUrl } from "../src/core/git-refs.ts";
-import { VIEWER_PATH, embed as pdfEmbed } from "./pdf-viewer.ts";
-import { blobUrl, elsewhereLinks, entryRepoLinks, forgeAt, sourceFileOf, viewableOf, type RepoLink, type ViewSource } from "./lib/library-source.ts";
+import { VIEWER_PATH, embed as pdfEmbed, embedMirrors, type PdfMirror } from "./pdf-viewer.ts";
+import { blobUrl, elsewhereLinks, openPdfMirrors, entryRepoLinks, forgeAt, sourceFileOf, viewableOf, type RepoLink, type ViewSource } from "./lib/library-source.ts";
 import { ADDRESS_JS } from "./lib/library-address.ts";
 import { LIBRARY_JSONLD_SITE_DIR, libraryAssetIri, libraryAssetSitePath, libraryStubSitePath } from "../schemas/library/library-iri.ts";
 import { termCurie, termIri } from "../schemas/kg/namespaces.ts";
@@ -414,6 +415,8 @@ html[data-fa-scheme="light"] .lib-page {
     display:block; font-size:.66rem; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
   .lib-page #listing td.lib-first::before, .lib-page #listing td.t-title::before { content:none; }
 }
+/* Realisations (library-realisation-view.ts): statements beside their L2 and L3 forms. */
+${REALISATION_CSS.split("\n").map((l) => (l.startsWith(".") ? `.lib-page ${l}` : l)).join("\n")}
 `;
 
 /**
@@ -916,6 +919,28 @@ function summaryLabel(s){
   }
 }
 ${WITHHELD_VIEW_JS}
+${REALISATION_VIEW_JS}
+/* THE ENTRY'S REALISATIONS, fetched once its blocks are drawn so the badges
+   land on their rows. Absent means none yet and draws nothing; a failure to
+   read is said (library-realisation-view.ts). */
+function loadRealisations(id){
+  var el = $("realisations");
+  if (!el) return;
+  var dir = DATA_HREF.slice(0, DATA_HREF.lastIndexOf("/") + 1);
+  fetchRealisations(dir, id).then(function(doc){
+    if (!doc) { el.hidden = true; return; }
+    var rowId = function(block){ return blockAnchor(block); };
+    el.innerHTML = realisationsHtml(doc, SITE_ROOT, function(block){
+      return document.getElementById(rowId(block)) ? "#" + rowId(block) : null;
+    });
+    el.hidden = !el.innerHTML;
+    markRealisedRows(doc, rowId);
+  }).catch(function(e){
+    el.hidden = false;
+    el.innerHTML = '<h2>Formal and computable forms</h2><p class="empty">Could not read them for ' + esc(id) +
+      ' \u2014 ' + esc(String(e && e.message || e)) + '. This is a failure to read, not an absence.</p>';
+  });
+}
 /* The shared edit/feedback recipe (bean v433) builds the Document panel's
    [source], [feedback] and [edit] links (bean zcak). It is NOT inlined here
    any more: every library page is a themed Jekyll page, whose head already
@@ -967,8 +992,8 @@ function fetchBlocks(id){
 function loadBlocks(id, entry){
   DOC_BLOCKS = null;
   takeEarly("blocks", id, fetchBlocks)
-    .then(function(d){ renderBlocks(id, d, null, entry); })
-    .catch(function(e){ renderBlocks(id, null, String(e && e.message || e), entry); });
+    .then(function(d){ renderBlocks(id, d, null, entry); loadRealisations(id); })
+    .catch(function(e){ renderBlocks(id, null, String(e && e.message || e), entry); loadRealisations(id); });
 }
 
 function setView(v){
@@ -1076,7 +1101,7 @@ export interface ShellEntry {
   /** Every published file the page renders — {@link entrySources}. */
   sources?: SourceLink[];
   /** Set when the entry names a source file this site does not hold — {@link notHeldHtml}. */
-  notHeld?: { file: string; elsewhere: { label: string; href: string }[] };
+  notHeld?: { file: string; elsewhere: { label: string; href: string }[]; mirrors?: PdfMirror[]; viewer?: string };
   /** The entry's catalogue record (its Dublin Core) and upstream Handle — {@link recordHtml}. */
   record?: readonly SourceLink[];
   /** The entry's title, for the page heading. */
@@ -1338,7 +1363,18 @@ ${body}
  * out, in a new tab, to wherever the entry's identifiers point
  * ({@link elsewhereLinks}); with none recorded it says only that.
  */
-export function notHeldHtml(n: { file: string; elsewhere: readonly { label: string; href: string }[] }): string {
+export function notHeldHtml(n: { file: string; elsewhere: readonly { label: string; href: string }[]; mirrors?: readonly PdfMirror[]; viewer?: string }): string {
+  // Open-access copies elsewhere (openPdfMirrors): the closed view panel tries them in order, as mirrors.
+  const mirrors = n.mirrors ?? [];
+  const panel = mirrors.length && n.viewer ? embedMirrors({ mirrors, title: n.file, route: { viewer: n.viewer } }) : "";
+  if (panel) {
+    return `<section class="lib-view" id="lib-view">
+<details>
+<summary>View <strong>${escHtml(n.file)}</strong> <span class="note">open-access PDF, ${mirrors.length} cop${mirrors.length === 1 ? "y" : "ies"} elsewhere, not held on this site</span></summary>
+${panel}
+</details>
+</section>`;
+  }
   const out = n.elsewhere.length
     ? ` Find it at ${n.elsewhere
         .map((l) => `<a href="${escHtml(l.href)}" target="_blank" rel="noopener noreferrer">${escHtml(l.label)}</a>`)
@@ -1440,6 +1476,7 @@ const VIEWER_BODY = `<div class="toolbar">
  * away under it. Same ids as {@link VIEWER_BODY}, so the script is unchanged.
  */
 const ENTRY_BODY = `<div class="lib-main">
+  <section id="realisations" class="wrap" hidden aria-live="polite"></section>
   <section id="document" class="wrap" hidden aria-live="polite"></section>
   <section id="blocks" class="wrap" hidden aria-live="polite"></section>
 </div>
@@ -2273,7 +2310,7 @@ if (import.meta.main) {
                   // The file this entry was derived from, at its source (script./lib/library-upstream-pdf.ts).
                   const u = upstreamPdfOf(e.catalogue?.node ? join(repoRoot, e.catalogue.node) : undefined, e.id);
                   return u ? [{ label: `${u.file} at its source`, href: u.href }] : [];
-                })()] } }
+                })()], mirrors: openPdfMirrors(e), viewer: hrefFrom(shellDir, join(site, VIEWER_PATH)) } }
               : {};
           })(),
           ...(() => {

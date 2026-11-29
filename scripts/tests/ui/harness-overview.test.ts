@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildOverviews, overviewHtml, overviewJsonld, PAGE_MARK, writeHarnessPages, type HarnessDataRow } from "../../gen-harness-pages.ts";
+import { buildOverviews, missingGraphDocuments, overviewHtml, overviewJsonld, PAGE_MARK, writeHarnessPages, type HarnessDataRow } from "../../gen-harness-pages.ts";
 import { harnessOverviewRoute, harnessOverviewsRoute, overviewHrefIn } from "../../lib/harness-overview.ts";
 
 const json = (file: string, v: unknown) => {
@@ -112,7 +112,14 @@ describe("harness overview route", () => {
 
 describe("buildOverviews", () => {
   const { checkout, site, rows } = fixture();
-  const hs = buildOverviews({ checkout, site, rows, commit: "c".repeat(40), enabled: new Set(["lower.extra"]), docsBase: "https://docs.example.org/" });
+  // Each layer's document at `<name>/<name>.jsonld` on the publisher's site; `site-a` holds `lower`'s copy.
+  const documentOf = (dir: string) => {
+    const name = dir === checkout ? "site-a" : dir.split("/").pop()!;
+    return { iri: `https://pub.example.org/${name}/${name}.jsonld`, path: `${name}/${name}.jsonld` };
+  };
+  mkdirSync(join(site, "lower"), { recursive: true });
+  writeFileSync(join(site, "lower", "lower.jsonld"), "{}");
+  const hs = buildOverviews({ checkout, site, rows, commit: "c".repeat(40), enabled: new Set(["lower.extra"]), docsBase: "https://docs.example.org/", documentOf });
   const by = new Map(hs.map((h) => [h.name, h]));
 
   it("one per harness the checkout holds, in the data's order", () => {
@@ -180,6 +187,25 @@ describe("buildOverviews", () => {
     expect(ld.about["@id"]).toBe("https://example.org/lower/");
     expect(ld.about.isBasedOn).toEqual([{ "@id": "https://example.org/base/" }]);
     expect(readFileSync(join(site, harnessOverviewsRoute(), "index.html"), "utf-8")).toContain(`href="lower/"`);
+  });
+
+  // Owner, 2026-11-28: "i would have expected link to bootstrap.jsonld… disconnected KG?"
+  it("links the graph document each harness is published as, on the page and in its JSON-LD", () => {
+    expect(by.get("base")!.graphDocument).toEqual({ iri: "https://pub.example.org/base/base.jsonld" });
+    expect(by.get("lower")!.graphDocument).toEqual({ iri: "https://pub.example.org/lower/lower.jsonld", local: "lower/lower.jsonld" });
+    const ld = overviewJsonld(by.get("base")!, "S", undefined, by) as { about: { subjectOf: Record<string, unknown> }; significantLink: string[] };
+    expect(ld.about.subjectOf).toMatchObject({ "@id": "https://pub.example.org/base/base.jsonld", "@type": "Dataset", encodingFormat: "application/ld+json" });
+    expect(ld.significantLink[0]).toBe("https://pub.example.org/base/base.jsonld");
+    expect(overviewHtml(by.get("base")!, "S", new Map())).toContain(`href="https://pub.example.org/base/base.jsonld"`);
+    // The site's own copy, when it holds one, relative to the page.
+    expect(overviewHtml(by.get("lower")!, "S", new Map())).toContain(`href="../../../../lower/lower.jsonld"`);
+    expect(missingGraphDocuments(hs)).toEqual([]);
+  });
+
+  it("a published layer whose page cannot link its document is a problem; an unpublished one is not", () => {
+    const none = buildOverviews({ checkout, site, rows, enabled: new Set(), documentOf: () => undefined });
+    expect(missingGraphDocuments(none)).toEqual(["site-a", "lower", "base"]);
+    expect(missingGraphDocuments(none.map((h) => (h.name === "base" ? { ...h, publishesGraph: false } : h)))).toEqual(["site-a", "lower"]);
   });
 
   it("escapes what the declarations say", () => {

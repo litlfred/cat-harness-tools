@@ -26,7 +26,7 @@
  * @module pipeline/qa-checkers-voice
  */
 
-import { readFileSync, existsSync } from "fs";
+import { readFileSync, existsSync, readdirSync } from "fs";
 import { basename, dirname, join } from "path";
 import type { CheckerPaths } from "../schemas/sdlc/block-qa.ts";
 
@@ -1647,6 +1647,351 @@ export function checkVoiceSubjectAudience(paths: CheckerPaths): CheckerResult {
  * `qa-checkers-cost.ts`, so the voice module (core) depended on the
  * elaboration-cost module (science layer) for no reason but the merge.
  */
+// ── Reader orientation (owner, 2026-11-29) ──────────────────────
+//
+// "way too much bold", "random centering", "still way too agentic text not
+// oriented to reader", "why is that in bold????", "titles of remarks dont need
+// to be bold". The voice checks above caught chatbot tells and a nine-token
+// list of session slang; none of them read the page as a reader does. These
+// do, at block level. The rendered-page audit in the content core checks the
+// same things on the built HTML.
+
+/** Lines of prose: outside ``` fences, with code spans, math and link targets masked. */
+function proseLines(mdPath: string): { line: number; text: string }[] {
+  const { lines } = readSource(mdPath);
+  const out: { line: number; text: string }[] = [];
+  let fence = false;
+  let display = false;
+  lines.forEach((raw, i) => {
+    const t = raw.trim();
+    if (/^(```|~~~)/.test(t)) { fence = !fence; return; }
+    if (fence) return;
+    if (t === "$$") { display = !display; return; }
+    if (display) return;
+    // stripAngleTokens repeats to a fixed point, so no tag is rebuilt from fragments.
+    const text = stripAngleTokens(
+      raw
+        .replace(/`[^`]+`/g, "")
+        .replace(/\$\$[^$]*\$\$/g, "")
+        .replace(/\$[^$\n]*\$/g, "")
+        .replace(/\]\([^)]*\)/g, "]"),
+    );
+    out.push({ line: i + 1, text });
+  });
+  return out;
+}
+
+/**
+ * Writing that talks about the argument, the work or the writer instead of the
+ * mathematics. Each phrase was found in qou's rendered pages; the list is the
+ * class, not a style guide, so a phrase is added when a reader reports one.
+ * "discharge" is not listed: a hypothesis is discharged, legitimately.
+ */
+const READER_ORIENTATION_RE = new RegExp(
+  [
+    String.raw`\bload[- ]bearing\b`,
+    String.raw`\blicen[cs](?:es|ed|ing)\b(?!\s+(?:under|to\s+use|agreement|fee|terms))`,
+    String.raw`\bwhat has been (?:checked|verified|established|shown|proved)\b`,
+    String.raw`\bwhere the (?:earlier|previous|old|first) (?:argument|proof|derivation|version|attempt) went wrong\b`,
+    String.raw`\bwent wrong\b`,
+    String.raw`\b(?:the|an?) (?:earlier|previous|old) (?:version|draft|attempt) of this\b`,
+    String.raw`\bthis (?:block|section|remark|note|chapter) (?:records|exists to|is here to|is where)\b`,
+    String.raw`\bwhat this (?:buys|gives us|costs)\b`,
+    String.raw`\b(?:does|doing) the (?:real |heavy )?(?:work|lifting)\b`,
+    String.raw`\bheavy lifting\b`,
+    String.raw`\bcarr(?:y|ies) the weight\b`,
+    String.raw`\bthe (?:honest|short|real) (?:answer|reading|statement|version) is\b`,
+    String.raw`\bhonest(?:ly)? (?:gap|miss|negative|accounting|reading)\b`,
+    String.raw`\bthe takeaway\b`,
+    String.raw`\bthe headline\b`,
+    String.raw`\bto be (?:clear|precise) about what\b`,
+    String.raw`\bnothing (?:here|in this) (?:claims|asserts)\b`,
+    String.raw`\b(?:is|was) not (?:yet )?(?:wired|plumbed)\b`,
+    String.raw`\bthe consequence matters in practice\b`,
+    String.raw`\bthe distinction (?:that )?matters\b`,
+    String.raw`\bdistinction the [\w\s]{0,40}leave implicit\b`,
+  ].join("|"),
+  "i",
+);
+
+export function checkReaderOrientation(mdPath: string): CheckerResult {
+  const hits: CheckerHit[] = [];
+  for (const { line, text } of proseLines(mdPath)) {
+    const m = READER_ORIENTATION_RE.exec(text);
+    if (m) hits.push({ file: mdPath, line, text: `"${m[0]}" — ${text.trim().slice(0, 160)}` });
+  }
+  return { result: hits.length ? "fail" : "pass", hits };
+}
+
+/**
+ * Bold in body prose. A paper bolds nothing in running text: a defined term is
+ * marked as one (`:defterm`), a result's name is the block's title, and
+ * emphasis is italic. Fails on a bold SENTENCE (a span of 6 or more words, or
+ * one ending in a full stop), or on more than 2 bold spans in a block; a bold
+ * list label ("**Markov trace:**") counts as a span.
+ */
+const BOLD_RE = /\*\*([^*\n]+?)\*\*|__([^_\n]+?)__/g;
+export function checkBoldDensity(mdPath: string): CheckerResult {
+  const spans: CheckerHit[] = [];
+  const sentences: CheckerHit[] = [];
+  for (const { line, text } of proseLines(mdPath)) {
+    for (const m of text.matchAll(BOLD_RE)) {
+      const body = (m[1] ?? m[2] ?? "").trim();
+      const hit = { file: mdPath, line, text: `**${body.slice(0, 120)}**` };
+      spans.push(hit);
+      if (body.split(/\s+/).length >= 6 || /[.!?]$/.test(body)) sentences.push({ ...hit, text: `bold sentence: ${hit.text}` });
+    }
+  }
+  if (sentences.length) return { result: "fail", hits: sentences };
+  if (spans.length > 2) return { result: "fail", hits: [{ file: mdPath, line: spans[0]!.line, text: `${spans.length} bold spans in one block` }, ...spans] };
+  return { result: spans.length ? "warn" : "pass", hits: spans };
+}
+
+/**
+ * A Markdown heading inside a block. A block is a paragraph-level unit of a
+ * chapter; a `##` inside it renders as a heading of the page and breaks the
+ * outline a reader navigates by. A run-in title is the block's `title`, and a
+ * new topic is a new block.
+ */
+export function checkInBlockHeading(mdPath: string): CheckerResult {
+  const hits: CheckerHit[] = [];
+  for (const { line, text } of proseLines(mdPath)) {
+    if (/^\s{0,3}#{1,6}\s+\S/.test(text)) hits.push({ file: mdPath, line, text: text.trim().slice(0, 160) });
+  }
+  return { result: hits.length ? "fail" : "pass", hits };
+}
+
+/** The builder a block's `.ts` calls (`theorem(`, `remark(`), i.e. its kind, and its title. */
+function blockHead(tsPath: string | undefined): { kind?: string; title?: string; titleLine?: number } {
+  if (!tsPath || !existsSync(tsPath)) return {};
+  const { src, lines } = readSource(tsPath);
+  const kind = /export\s+default\s+([a-zA-Z]+)\s*\(/.exec(src)?.[1];
+  const m = /\btitle\s*:\s*(?:\n\s*)?(["'`])((?:\\.|(?!\1).)*)\1/.exec(src);
+  if (!m) return { kind };
+  // A title built by concatenation is not read here; only its first piece would be.
+  if (/^\s*\+/.test(src.slice(m.index + m[0].length))) return { kind };
+  const title = m[2]!.replace(/\\u([0-9a-fA-F]{4})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16))).replace(/\\\\/g, "\\");
+  const titleLine = src.slice(0, m.index).split("\n").length;
+  return { kind, title, titleLine: Math.min(titleLine, lines.length) };
+}
+
+const RESULT_KINDS = new Set(["theorem", "lemma", "proposition", "corollary", "conjecture", "claim"]);
+const EXPOSITION_CUE_RE =
+  /\b(?:the reason is|the reason being|in words\b|intuitively\b|informally\b|roughly speaking|the point (?:is|here)|this says that|put (?:differently|simply)|what this means)\b/i;
+
+/**
+ * A result states; it does not explain. Fails when a theorem-like block puts
+ * prose before its italic statement (a lead that restates or motivates it), or
+ * when the statement carries an exposition cue ("The reason is…", "In
+ * words…"). The explanation belongs in a remark, or in the proof.
+ */
+export function checkStatementExposition(mdPath: string, tsPath?: string): CheckerResult {
+  const { kind } = blockHead(tsPath);
+  if (kind && !RESULT_KINDS.has(kind)) return { result: "pass", hits: [] };
+  const { src } = readSource(mdPath);
+  const paras = src.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  // The statement: the first paragraph in italics, after an optional bold label
+  // ("**Proposition.** *…*", "**Conditional on X.** *…*").
+  const statement = paras.findIndex((p) => /^(?:\*\*[^*]+\*\*\s*)?(?:\*[^*\s]|_[^_\s])/.test(p));
+  const hits: CheckerHit[] = [];
+  const lineOf = (p: string) => src.slice(0, src.indexOf(p)).split("\n").length;
+  if (statement > 0) {
+    for (const p of paras.slice(0, statement)) {
+      if (/^(\$\$|```|\\\[|<)/.test(p)) continue;
+      // Hypotheses set upright before an italic conclusion are part of the statement.
+      if (/^(?:let|suppose|assume|fix|for|if|given|consider)\b/i.test(p)) continue;
+      // A bold label alone ("**Conditional on X.**") is the bold check's business.
+      if (/^\*\*[^*]+\*\*\s*$/.test(p)) continue;
+      hits.push({ file: mdPath, line: lineOf(p), text: `prose before the statement: ${p.replace(/\s+/g, " ").slice(0, 160)}` });
+    }
+  }
+  for (const { line, text } of proseLines(mdPath)) {
+    const m = EXPOSITION_CUE_RE.exec(text);
+    if (m) hits.push({ file: mdPath, line, text: `exposition in a result: "${m[0]}" — ${text.trim().slice(0, 140)}` });
+  }
+  return { result: hits.length ? "fail" : "pass", hits };
+}
+
+/**
+ * A proof's title. The renderer already prints "Proof" and places the proof
+ * after its result, so "Proof of <the result's title>" says both twice.
+ */
+export function checkProofTitle(tsPath?: string): CheckerResult {
+  const { kind, title, titleLine } = blockHead(tsPath);
+  if (!tsPath || kind !== "proof" || !title) return { result: "pass", hits: [] };
+  return /^\s*proof\b/i.test(title)
+    ? { result: "fail", hits: [{ file: tsPath, line: titleLine ?? 1, text: `proof title repeats "Proof": ${title.slice(0, 160)}` }] }
+    : { result: "pass", hits: [] };
+}
+
+/**
+ * A title with a TeX command outside `$…$`. A title is shown in the contents,
+ * the rail, search results and the PDF outline; a bare `\chi` is raw source
+ * in all of them.
+ */
+export function checkTitleRawTex(tsPath?: string): CheckerResult {
+  const { title, titleLine } = blockHead(tsPath);
+  if (!tsPath || !title) return { result: "pass", hits: [] };
+  const outside = title.replace(/\$[^$]*\$/g, "");
+  return /\\[A-Za-z]+/.test(outside)
+    ? { result: "fail", hits: [{ file: tsPath, line: titleLine ?? 1, text: `raw TeX in title: ${title.slice(0, 160)}` }] }
+    : { result: "pass", hits: [] };
+}
+
+// ── Term linking (owner, 2026-11-29) ───────────────────────────
+//
+// "When a term is used in a result, it should be linked to this definition
+// and then consequently to the lean." and "It should use terms in any of the
+// dependent knowledge graphs but prioritizing those that are closest to the
+// content that's defining the block."
+//
+// A term is found in, nearest first: a `:defterm[label]{#slug}` in the block's
+// own chapter, then elsewhere in its paper, then the checkout's own glossary
+// (`glossary/*.json`), then the glossaries of the layers it mounts
+// (`folio-assistant/<layer>/glossary/`). Where a label is defined more than
+// once, the nearest definition is the one the block must link. A use is linked
+// when the block has `:refterm[…]{#slug}` (or `:defterm`) for it; the
+// definition reaches Lean when its `.ts` has `lean:` or its glossary entry
+// names a Lean declaration.
+
+interface TermDef { label: string; slug: string; where: string; md?: string; lean: boolean; rank: number; re: RegExp }
+const RANK_NAME = ["this chapter", "this paper", "this repository's glossary", "an upstream glossary"];
+
+function walkFiles(dir: string, ext: string, out: string[], depth = 0): void {
+  if (depth > 6 || !existsSync(dir)) return;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name.startsWith(".") || e.name === "node_modules") continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walkFiles(p, ext, out, depth + 1);
+    else if (e.name.endsWith(ext)) out.push(p);
+  }
+}
+
+function termRe(label: string): RegExp {
+  const words = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return new RegExp(`(?<![\\w-])${words}(?:s|es)?(?![\\w-])`, "i");
+}
+
+/**
+ * A label that can be found in prose as the term it names. A one-word label
+ * standing for a longer term (`:defterm[particle]{#q-harmonic-form}`,
+ * `:defterm[meson]{#categorical-meson}`) is a local abbreviation: every
+ * "particle" in the paper is not a use of that definition, so it is skipped.
+ */
+const slugOf = (t: string) => t.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const usable = (label: string, slug: string) => {
+  if (label.length < 4 || !/^[A-Za-z]/.test(label) || !/[A-Za-z]{3}/.test(label)) return false;
+  if (/\s/.test(label.trim())) return true;
+  const l = slugOf(label);
+  const k = slugOf(slug);
+  return k === l || k === `${l}s` || `${k}s` === l || k.replace(/^q-/, "") === l;
+};
+
+const paperTermCache = new Map<string, TermDef[]>();
+/** Every `:defterm` under a paper directory, ranked 1; the caller re-ranks its own chapter's as 0. */
+function paperTerms(paperDir: string): TermDef[] {
+  const hit = paperTermCache.get(paperDir);
+  if (hit) return hit;
+  const files: string[] = [];
+  walkFiles(paperDir, ".md", files);
+  const defs: TermDef[] = [];
+  for (const md of files) {
+    const src = readFileSync(md, "utf-8");
+    for (const m of src.matchAll(/:defterm\[([^\]]+)\]\{#([^}\s]+)\}/g)) {
+      const label = m[1]!.replace(/\$[^$]*\$/g, "").trim();
+      if (!usable(label, m[2]!)) continue;
+      const ts = md.slice(0, -3) + ".ts";
+      const lean = existsSync(ts) && /\blean\s*:/.test(readFileSync(ts, "utf-8"));
+      defs.push({ label, slug: m[2]!, where: md, md, lean, rank: 1, re: termRe(label) });
+    }
+  }
+  paperTermCache.set(paperDir, defs);
+  return defs;
+}
+
+const glossaryCache = new Map<string, TermDef[]>();
+/** Terms of the glossary files (`folio-glossary/v1`: `terms[]` with `id`, `prefLabel`) under a directory. */
+function glossaryTerms(dir: string, rank: number): TermDef[] {
+  const key = `${rank}:${dir}`;
+  const hit = glossaryCache.get(key);
+  if (hit) return hit;
+  const files: string[] = [];
+  walkFiles(dir, ".json", files);
+  const defs: TermDef[] = [];
+  for (const f of files) {
+    let doc: { terms?: unknown };
+    try { doc = JSON.parse(readFileSync(f, "utf-8")); } catch { continue; }
+    if (!Array.isArray(doc?.terms)) continue;
+    for (const t of doc.terms as Record<string, unknown>[]) {
+      const label = typeof t.prefLabel === "string" ? t.prefLabel.replace(/\$[^$]*\$/g, "").trim() : "";
+      if (typeof t.id !== "string" || !usable(label, t.id)) continue;
+      // An upstream glossary's one-word terms ("coordinate", "record") are
+      // that layer's working vocabulary, not this paper's; only its
+      // multi-word terms are specific enough to ask a link for.
+      if (rank >= 3 && !/\s/.test(label)) continue;
+      const lean = typeof t.lean === "string" || /\bLean:\s*\S/.test(String(t.scopeNote ?? ""));
+      defs.push({ label, slug: t.id, where: f, lean, rank, re: termRe(label) });
+    }
+  }
+  glossaryCache.set(key, defs);
+  return defs;
+}
+
+/** The checkout root: the nearest ancestor with an `index.config.json` or `.git`. */
+function checkoutRootOf(path: string): string | undefined {
+  let d = dirname(path);
+  for (;;) {
+    if (existsSync(join(d, "index.config.json")) || existsSync(join(d, ".git"))) return d;
+    const up = dirname(d);
+    if (up === d) return undefined;
+    d = up;
+  }
+}
+
+/** The terms a block can use, one per label, the nearest definition kept. */
+export function termsFor(mdPath: string): TermDef[] {
+  const chapter = dirname(mdPath);
+  const all: TermDef[] = paperTerms(dirname(chapter)).map((t) => (t.md && dirname(t.md) === chapter ? { ...t, rank: 0 } : t));
+  const root = checkoutRootOf(mdPath);
+  if (root) {
+    all.push(...glossaryTerms(join(root, "glossary"), 2));
+    const layers = join(root, "folio-assistant");
+    if (existsSync(layers)) for (const l of readdirSync(layers)) all.push(...glossaryTerms(join(layers, l, "glossary"), 3));
+  }
+  const best = new Map<string, TermDef>();
+  for (const t of all) {
+    const k = t.label.toLowerCase();
+    const cur = best.get(k);
+    if (!cur || t.rank < cur.rank) best.set(k, t);
+  }
+  return [...best.values()];
+}
+
+export function checkTermLinking(mdPath: string): CheckerResult {
+  const terms = termsFor(mdPath);
+  if (!terms.length) return { result: "pass", hits: [] };
+  const { src } = readSource(mdPath);
+  const linked = new Set([...src.matchAll(/:(?:refterm|defterm)\[[^\]]*\]\{#([^}\s]+)\}/g)].map((m) => m[1]!));
+  const unlinked: CheckerHit[] = [];
+  const reported = new Set<string>();
+  for (const { line, text } of proseLines(mdPath)) {
+    // Text already inside a term directive or a link is linked.
+    const plain = text.replace(/:(?:refterm|defterm)\[[^\]]*\]\{[^}]*\}/g, "").replace(/\[[^\]]*\]/g, "");
+    for (const t of terms) {
+      if (t.md === mdPath || linked.has(t.slug) || reported.has(t.slug)) continue;
+      if (t.re.test(plain)) {
+        reported.add(t.slug);
+        unlinked.push({ file: mdPath, line, text: `"${t.label}" not linked to its definition in ${RANK_NAME[t.rank]} (:refterm[…]{#${t.slug}})` });
+      }
+    }
+  }
+  const noLean: CheckerHit[] = terms
+    .filter((t) => linked.has(t.slug) && !t.lean && t.md !== mdPath)
+    .map((t) => ({ file: mdPath, line: 1, text: `"${t.label}" links a definition with no Lean link (${basename(t.where)})` }));
+  if (unlinked.length) return { result: "fail", hits: [...unlinked, ...noLean] };
+  return { result: noLean.length ? "warn" : "pass", hits: noLean };
+}
+
 export const VOICE_AUTOMATED_CHECKERS: Record<
   string,
   (paths: CheckerPaths) => CheckerResult
@@ -1682,4 +2027,16 @@ export const VOICE_AUTOMATED_CHECKERS: Record<
   "voice-no-internal-discussion": (p) => checkVoiceNoInternalDiscussion(p),
   "voice-agent-audit-update": (p) => checkVoiceAgentAuditUpdate(p),
   "voice-subject-audience": (p) => checkVoiceSubjectAudience(p),
+  "voice-reader-orientation": (p) =>
+    p.md ? checkReaderOrientation(p.md) : { result: "pass", hits: [] },
+  "style-bold-density": (p) =>
+    p.md ? checkBoldDensity(p.md) : { result: "pass", hits: [] },
+  "style-in-block-heading": (p) =>
+    p.md ? checkInBlockHeading(p.md) : { result: "pass", hits: [] },
+  "voice-statement-exposition": (p) =>
+    p.md ? checkStatementExposition(p.md, p.ts) : { result: "pass", hits: [] },
+  "voice-proof-title": (p) => checkProofTitle(p.ts),
+  "voice-title-raw-tex": (p) => checkTitleRawTex(p.ts),
+  "term-linking": (p) =>
+    p.md ? checkTermLinking(p.md) : { result: "pass", hits: [] },
 };

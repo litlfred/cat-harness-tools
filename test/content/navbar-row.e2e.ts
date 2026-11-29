@@ -249,7 +249,8 @@ test.describe("the icon row — line 2 of the fixed top", () => {
     // 2026-09-27: "light dark mode on main icon tab") and is not one.
     // Nor are the Folio icon (owner, 2026-11-13: it replaces the tab at the
     // top) and the rail's Harnesses icon: drawn where their panels exist.
-    const slots = ".fa-nav-icons .fa-nav-icon:not(.fa-nav-scheme):not(.fa-nav-folio):not(.fa-nav-harnesses)";
+    // Nor the pin (cat-harness#1430), drawn first on every row.
+    const slots = ".fa-nav-icons .fa-nav-icon:not(.fa-nav-scheme):not(.fa-nav-folio):not(.fa-nav-harnesses):not(.fa-nav-pin)";
     await expect(page.locator(slots)).toHaveCount(drawn.length);
     expect(drawn).not.toContain("close");
     const labels = await page.locator(slots).evaluateAll((ns) =>
@@ -587,7 +588,7 @@ test.describe("at rest the strip carries marks and nothing else", () => {
     await expect(page.locator(".fa-harness-tab__mark")).toBeVisible();
   });
 
-  test("the icon row STACKS at rest and lies flat when open", async ({ page }) => {
+  test("the icon row STACKS at rest and stays stacked when open (cat-harness#1430)", async ({ page }) => {
     // Six 36px icons are 232px wide; in a 3.5rem strip five of them are off
     // the edge. Measured as tops rather than as a CSS property, because
     // `flex-wrap` is the mechanism and the requirement is the layout.
@@ -599,7 +600,8 @@ test.describe("at rest the strip carries marks and nothing else", () => {
     await page.hover(".side-bar");
     await page.waitForTimeout(250);
     const open = await tops();
-    expect(new Set(open).size).toBe(1);
+    // Owner, 2026-11-29: no flip — the column stays a column.
+    expect(open).toEqual(rest);
   });
 
 

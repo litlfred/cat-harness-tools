@@ -246,12 +246,20 @@ export function landingSections(o: {
   return { intro, rest };
 }
 
-/** Each document row gets a link to its knowledge graph, `<slug>/graph.jsonld`, where the site holds one. */
+/**
+ * Each document row gets a link to its knowledge graph, `<slug>/graph.jsonld`,
+ * where the site holds one. It is one of the row's other formats, so it joins
+ * the small line under the title (`.fa-doc-formats`, owner 2026-11-29), or
+ * starts that line when the row has no other format.
+ */
 export function withDocumentKgLinks(html: string, has: (path: string) => boolean): string {
   return html.replace(/<li><a href="(?:\.\/)?en\/([a-z0-9][a-z0-9-]*)\/index\.html">([\s\S]*?)<\/li>/g, (li, slug: string) => {
     const kg = `${slug}/graph.jsonld`;
     if (!has(kg) || li.includes(kg)) return li;
-    return li.replace(/<\/li>$/, ` · <a href="${kg}">KG (JSON-LD)</a></li>`);
+    const link = `<a href="${kg}">KG (JSON-LD)</a>`;
+    return li.includes('class="fa-doc-formats"')
+      ? li.replace(/<\/span><\/li>$/, ` · ${link}</span></li>`)
+      : li.replace(/<\/li>$/, `<span class="fa-doc-formats">${link}</span></li>`);
   });
 }
 

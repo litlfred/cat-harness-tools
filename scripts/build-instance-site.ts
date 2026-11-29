@@ -132,6 +132,7 @@ import { describeSplit, SCOPES_DIR, SOURCE_PATH as SEARCH_SOURCE, splitSite } fr
 import { PREVIEW_PREFIX, PREVIEW_PREFIXES, previewPath } from "./lib/preview-prefix.ts";
 import { rootPublishKeep } from "./lib/root-prune.ts";
 import { applyPreset, PRESET_NAME, skipReason } from "./lib/site-presets.ts";
+import { OPEN_PDF_MIRROR_PREFIXES } from "./lib/library-source.ts";
 
 const TOOLS = "cat-harness-tools/scripts";
 
@@ -1476,8 +1477,10 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     // Every declared layer's site: its JSON-LD context and vocabulary (IRI fix 1A, d).
     if (declared) for (const st of linkedDataSteps(TOOLS, o.instance, site)) softRun(st.label, st.argv, root);
     // A scoped site installs the viewer only when one of its pages embeds it (Q-SZ-6 "A").
+    // The open-access copies the library and bibliography panels offer as mirrors
+    // (lib/library-source.ts) are allowed too, or the viewer would refuse each one.
     if (has.has("pdf") && o.scope && !pagesEmbedPdf(site)) console.log("pdf viewer: no page of this scoped site embeds a PDF; not installed");
-    else if (has.has("pdf")) run("pdf viewer", `bun run ${TOOLS}/pdf-viewer.ts --site ${s} --allow ${shellQuote(`https://cdn.jsdelivr.net/gh/${gh.owner}/`)} --allow ${shellQuote(`https://raw.githubusercontent.com/${gh.owner}/`)}`, root);
+    else if (has.has("pdf")) run("pdf viewer", `bun run ${TOOLS}/pdf-viewer.ts --site ${s} --allow ${shellQuote(`https://cdn.jsdelivr.net/gh/${gh.owner}/`)} --allow ${shellQuote(`https://raw.githubusercontent.com/${gh.owner}/`)}${OPEN_PDF_MIRROR_PREFIXES.map((p) => ` --allow ${shellQuote(p)}`).join("")}`, root);
     if (has.has("suggest")) run("suggest editor", `bun run ${TOOLS}/suggest-editor.ts --site ${s}`, root);
     if (has.has("lang")) run("html lang", `bun run ${TOOLS}/set-html-lang.ts --site ${s}`, root);
     if (has.has("lookup")) run("identifier lookup", `bun run ${TOOLS}/publish-id-lookup.ts --site ${s}`, root);

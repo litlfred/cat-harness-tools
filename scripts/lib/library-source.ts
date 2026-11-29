@@ -171,6 +171,30 @@ export function elsewhereLinks(e: { doi?: unknown; arxiv?: unknown }): { label: 
   return out;
 }
 
+/**
+ * Open-access copies of an entry's PDF that the site does NOT hold, in the
+ * order a reader should try them: the arXiv PDF, then arXiv's export mirror.
+ * Owner, 2026-11-28: the view panel opens *"held and open-licence PDFs only
+ * … or open access (and have url in biblio)"*, treating several copies *"like
+ * mirrors w/ failovers"*. Read from the entry's own identifier, never guessed
+ * from a title; a DOI is not here, because a DOI names a landing page, not a
+ * PDF.
+ */
+/**
+ * The URL prefixes of the open-access copies `openPdfMirrors` names. A site
+ * that installs the PDF viewer allows them, or the viewer refuses to open them.
+ */
+export const OPEN_PDF_MIRROR_PREFIXES = ["https://arxiv.org/pdf/", "https://export.arxiv.org/pdf/"] as const;
+
+export function openPdfMirrors(e: { arxiv?: unknown }): { src: string; label: string }[] {
+  const arxiv = typeof e.arxiv === "string" ? e.arxiv.trim() : "";
+  if (!/^(\d{4}\.\d{4,5}|[a-z-]+(\.[A-Z]{2})?\/\d{7})(v\d+)?$/i.test(arxiv)) return [];
+  return [
+    { src: `https://arxiv.org/pdf/${arxiv}`, label: "arXiv" },
+    { src: `https://export.arxiv.org/pdf/${arxiv}`, label: "export.arxiv.org (arXiv's mirror)" },
+  ];
+}
+
 /** What the view panel needs: the kind, the bytes, and for a PDF the pdf.js viewer's page-relative href. */
 export interface ViewSource {
   kind: ViewKind;
