@@ -113,19 +113,39 @@ test("every glyph in the rail's row is drawn at full size — links as well as b
   expect(new Set(widths)).toEqual(new Set([18]));
 });
 
-test("at rest the row is one icon wide; open, it lies flat", async ({ page }) => {
+test("the row is one icon wide in every state — no flip on open (cat-harness#1430)", async ({ page }) => {
+  // Owner, 2026-11-29: "dont need animation horiz/verical flippin on bottom
+  // icon tray anymore". The row used to lie flat once the rail opened.
   await page.setViewportSize({ width: 1280, height: 800 });
   await serve(page, railed(LIVE));
-  // AT REST means the pointer is not over the rail. Playwright's pointer can
-  // start at (0, 0) — which IS the rail — so the strip measured open (248px)
-  // in CI and at rest locally. Put it over the page body first.
   await page.mouse.move(900, 600);
   const box = () => page.locator("nav.fa-nav .fa-nav-icons").evaluate((r) => r.getBoundingClientRect());
   await expect.poll(async () => Math.round((await box()).width)).toBe(56);
   const rest = await box();
-  expect(Math.round(rest.width)).toBe(56); // --fa-nav-collapsed, 3.5rem
-  await page.hover("nav.fa-nav");
-  await expect.poll(async () => Math.round((await box()).height)).toBeLessThan(Math.round(rest.height));
+  await page.hover("nav.fa-nav .fa-nav-head");
+  await page.waitForTimeout(250);
+  const open = await box();
+  expect(Math.round(open.width)).toBe(56);
+  expect(Math.round(open.height)).toBe(Math.round(rest.height));
+});
+
+test("the pin is the row's first icon and collapses the wide rail (cat-harness#1430)", async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 700 });
+  await serve(page, railed(LIVE));
+  await page.mouse.move(900, 600);
+  const pin = page.locator("nav.fa-nav .fa-nav-icons > .fa-nav-pin");
+  await expect(pin).toHaveCount(1);
+  expect(await page.locator("nav.fa-nav .fa-nav-icons > :first-child").evaluate((n) => n.classList.contains("fa-nav-pin"))).toBe(true);
+  const navW = () => page.locator("nav.fa-nav").evaluate((n) => Math.round(n.getBoundingClientRect().width));
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await pin.click();
+  await page.mouse.move(900, 600);
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(navW).toBe(56);
+  await pin.click();
+  await page.mouse.move(900, 600);
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(navW).toBeGreaterThan(200);
 });
 
 test("no row data, no row — and no invented one", async ({ page }) => {
