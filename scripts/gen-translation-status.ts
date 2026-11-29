@@ -1101,8 +1101,10 @@ function main(): void {
       ),
     ),
     // WHERE THE PAGE IS, so the translation drawer on any page can link to it
-    // without composing a route (bean `cat-tools-bbnd`).
-    page: sitePath.rel,
+    // without composing a route (bean `cat-tools-bbnd`). Its SERVED address:
+    // the page is written as `…/index.md` and published as its directory, so
+    // the source path 404s (owner, 2026-11-29: "translation-status/index.md 404'd").
+    page: servedPage(sitePath.rel),
     locales,
     instances,
   };
@@ -1225,3 +1227,8 @@ function main(): void {
 }
 
 if (import.meta.main) main();
+
+/** A site page's served address: `a/b/index.md` is published as `a/b/`, `a/b/c.md` as `a/b/c.html`. */
+export function servedPage(rel: string): string {
+  return rel.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, ".html");
+}
