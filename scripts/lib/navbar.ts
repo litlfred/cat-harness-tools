@@ -597,6 +597,18 @@ export function navbarCss(): string {
     // (SC 2.5.8); hidden with the labels when the strip is at rest, like
     // every other control here.
     `.fa-nav-row--fold{grid-template-columns:1fr auto auto}`,
+    // LEFT OF THE TITLE — owner, 2026-11-29: *"open/close should be left of
+    // title, not right"*. The chevron shares the link's cell and sits in its
+    // indent, just before the mark (the inline start, so the right on an RTL
+    // page), so no mark or label moves. The indent is the group's 52px and
+    // 16px a level (`L`'s depth padding): the chevron starts 26px in, and
+    // 16px further per level of nesting.
+    `.fa-nav-row--fold>a,.fa-nav-row--fold>.fa-nav-dead{grid-column:1;grid-row:1}`,
+    `.fa-nav-row--fold>.fa-nav-action{grid-column:2;grid-row:1}`,
+    `.fa-nav-row--fold>.fa-nav-twisty{grid-column:1;grid-row:1;justify-self:start;position:relative;z-index:1;margin-inline:var(--fa-nav-twisty-x,26px) 0}`,
+    `.fa-nav-kids .fa-nav-row--fold>.fa-nav-twisty{--fa-nav-twisty-x:42px}`,
+    `.fa-nav-kids .fa-nav-kids .fa-nav-row--fold>.fa-nav-twisty{--fa-nav-twisty-x:58px}`,
+    `.fa-nav-kids .fa-nav-kids .fa-nav-kids .fa-nav-row--fold>.fa-nav-twisty{--fa-nav-twisty-x:74px}`,
     `.fa-nav-row--fold>a,.fa-nav-row--fold>.fa-nav-dead{overflow:hidden}`,
     `.fa-nav-row--fold>a .fa-nav-label,.fa-nav-row--fold>.fa-nav-dead .fa-nav-label{overflow:hidden}`,
     `.fa-nav-twisty{display:none;align-items:center;justify-content:center;min-width:24px;min-height:24px;`,
