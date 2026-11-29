@@ -43,6 +43,10 @@
 #      (`node-views:report --instance ./<instance> --base <site>`), into
 #      `<home>/node-views/`, so the layer's QA page shows it (owner,
 #      2026-11-13, card A). A QA report, never a gate: it cannot fail this job.
+#   4c. Count the layer's lint findings per language
+#      (`lint:report --instance ./<instance>`: ruff, shellcheck, actionlint),
+#      into `<home>/lint/<instance>.lint.json` (lint baseline, 2026-11-28;
+#      cat-harness `language-expectations`). A QA report, never a gate.
 #   5. Publish that home with `qa:publish` to the CALLER's repository
 #      (`QA_STORE_REMOTE`), under `main/<sha>` for a push to main and
 #      `pr/<n>/<head sha>` for a pull request — the keys a reader asks for at
@@ -313,6 +317,35 @@ jobs:
             exit 0
           fi
           bun run cat-harness-tools/scripts/node-view-coverage.ts --instance "./$INSTANCE" --base "$BASE" 2>&1 | tail -n 40
+      - name: Report lint counts (a QA report, not a gate)
+        if: steps.key.outputs.skip != 'true' && steps.home.outputs.skip != 'true'
+        continue-on-error: true
+        working-directory: fa
+        env:
+          QA_HOME: ${{ steps.home.outputs.home }}
+        run: |
+          set -uo pipefail
+          # Per-language lint counts for this layer (cat-harness
+          # `language-expectations`): ruff with the shared ruff.toml, then
+          # the shell and workflow linters, into <home>/lint/<instance>.lint.json.
+          # A tool that is not installed reads "not measured", never 0, and
+          # the report always exits 0; `continue-on-error` keeps a crash from
+          # costing the publish. ruff and actionlint are installed here; the
+          # shell linter ships with the runner image.
+          if [ ! -f cat-harness-tools/scripts/lint-report.ts ]; then
+            echo "::notice::the pinned cat-harness-tools has no lint-report.ts yet: no lint report"
+            exit 0
+          fi
+          pipx install --quiet "ruff==0.16.9" || echo "::notice::ruff could not be installed: its counts read not measured"
+          AL=1.7.12
+          AL_SHA=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          if curl -fsSL -o "$RUNNER_TEMP/al.tgz" "https://github.com/rhysd/actionlint/releases/download/v$AL/actionlint_${AL}_linux_amd64.tar.gz" \
+             && echo "$AL_SHA  $RUNNER_TEMP/al.tgz" | sha256sum -c - >/dev/null; then
+            tar -xzf "$RUNNER_TEMP/al.tgz" -C "$RUNNER_TEMP" actionlint && export PATH="$RUNNER_TEMP:$PATH"
+          else
+            echo "::notice::actionlint $AL could not be fetched and verified: its counts read not measured"
+          fi
+          bun run cat lint:report -- --instance "./$INSTANCE" --out "$QA_HOME/lint/$INSTANCE.lint.json" 2>&1 | tail -n 30
       - name: Publish to this repository's qa-reports branch
         if: steps.key.outputs.skip != 'true' && steps.home.outputs.skip != 'true'
         working-directory: fa
