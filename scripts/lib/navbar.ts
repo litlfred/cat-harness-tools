@@ -1194,7 +1194,7 @@ export function wireNavAnchor(doc: Document): void {
   const win = doc.defaultView;
   if (w.faNavAnchor || !win || typeof win.ResizeObserver !== "function") return;
   w.faNavAnchor = true;
-  type Anchor = { el: Element; top: number; vw: number };
+  type Anchor = { el: Element; top: number; vw: number; y: number };
   let held: Anchor | undefined;
   const edge = (): number => {
     const v = parseFloat(win.getComputedStyle(doc.documentElement).scrollPaddingTop);
@@ -1242,7 +1242,7 @@ export function wireNavAnchor(doc: Document): void {
     if (t && !skip(t)) {
       const r = t.getBoundingClientRect();
       if ((r.width || r.height) && Math.abs(r.top - top) <= win.innerHeight) {
-        held = { el: t, top: r.top, vw: win.innerWidth };
+        held = { el: t, top: r.top, vw: win.innerWidth, y: win.scrollY };
         return;
       }
     }
@@ -1266,15 +1266,24 @@ export function wireNavAnchor(doc: Document): void {
       return undefined;
     };
     const found = first(body, 0) || straddle;
-    held = found ? { el: found, top: found.getBoundingClientRect().top, vw: win.innerWidth } : undefined;
+    held = found ? { el: found, top: found.getBoundingClientRect().top, vw: win.innerWidth, y: win.scrollY } : undefined;
   };
   const restore = (): void => {
     const a = held;
     if (!a || !a.el.isConnected || a.vw !== win.innerWidth) return;
+    // The page has scrolled since the anchor was taken and the scroll has not
+    // been recorded yet (a jump and a width change in one task): the reader's
+    // place is where the page now is, not the anchor. Restoring it put the
+    // reader back at the top of the page (2026-11-29: 10 of 12 links into
+    // qou's book landed at the top or elsewhere).
+    if (Math.abs(win.scrollY - a.y) > 1) {
+      record();
+      return;
+    }
     const d = a.el.getBoundingClientRect().top - a.top;
     if (Math.abs(d) < 1) return;
     win.scrollBy({ top: d, behavior: "instant" as ScrollBehavior });
-    held = { ...a, top: a.el.getBoundingClientRect().top };
+    held = { ...a, top: a.el.getBoundingClientRect().top, y: win.scrollY };
   };
   // Once the scroll comes to rest, not every frame: deep in a long document
   // the walk is a few milliseconds, and a rail change is recorded afresh below.
@@ -1283,6 +1292,11 @@ export function wireNavAnchor(doc: Document): void {
     "scroll",
     () => {
       if (rest !== undefined) win.clearTimeout(rest);
+      // A jump of more than half a screen (a link followed, a lazy page
+      // landing on one) is recorded at once: the rail mounting or a
+      // scrollbar appearing can change the column's width in the next frame,
+      // before the scroll would have come to rest.
+      if (held && Math.abs(win.scrollY - held.y) > win.innerHeight / 2) record();
       rest = win.setTimeout(record, 100);
     },
     { passive: true },
