@@ -62,3 +62,22 @@ describe("reader orientation", () => {
     expect(checkTitleRawTex(file("ts", 'export default theorem({ title: "Per-block $\\\\chi$ closed forms, G\\u00f6del" });\n')).result).toBe("pass");
   });
 });
+
+describe("term linking", () => {
+  test("a defined term used unlinked fails; linked passes; abbreviations are skipped", async () => {
+    const { checkTermLinking } = await import("./qa-checkers-voice.ts");
+    const { mkdirSync } = await import("fs");
+    const root = mkdtempSync(join(tmpdir(), "term-qa-"));
+    writeFileSync(join(root, "index.config.json"), "{}");
+    const ch = join(root, "paper", "ch");
+    mkdirSync(ch, { recursive: true });
+    writeFileSync(join(ch, "def.md"), "A :defterm[transfer matrix]{#transfer-matrix} is … A :defterm[particle]{#q-harmonic-form} is …\n");
+    writeFileSync(join(ch, "def.ts"), 'export default definition({ lean: { ref: "X" } });\n');
+    writeFileSync(join(ch, "use.md"), "The transfer matrix acts on each particle.\n");
+    writeFileSync(join(ch, "ok.md"), "The :refterm[transfer matrix]{#transfer-matrix} acts.\n");
+    const bad = checkTermLinking(join(ch, "use.md"));
+    expect(bad.result).toBe("fail");
+    expect(bad.hits.map((h) => h.text).join()).not.toContain("particle");
+    expect(checkTermLinking(join(ch, "ok.md")).result).toBe("pass");
+  });
+});
