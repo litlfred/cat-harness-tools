@@ -969,6 +969,38 @@ export interface FigureBlock extends OptionalLabelBlockBase {
   page?: number;
   /** The authored description per language, or the empty slot. See `schemas/content/narrative.ts`. */
   narrative?: NarrativeSlot;
+  /** Why the visual exists: the business need, kept apart from the caption. */
+  need?: FigureNeed;
+  /** What the visual must show, for the generator and the reviewers. */
+  spec?: FigureSpec;
+}
+
+/** Stage 1 of folio-assistant-core's Process_VisualDevelopment. */
+export interface FigureNeed {
+  /** Who reads it: a referee, a student, a ministry planner. */
+  audience: string;
+  /** What they must understand or decide. */
+  purpose: string;
+  /** The one sentence the visual makes. Never pasted into the caption. */
+  point: string;
+  /** The block it sits beside, at first use. */
+  placement: string;
+  medium: ("print" | "web" | "slide")[];
+  /** Routes to the subprocess: computed (math or data), sketch, or business diagram. */
+  kind: "math" | "sketch" | "business-diagram";
+}
+
+/** Stage 3 of Process_VisualDevelopment: what the picture must show. */
+export interface FigureSpec {
+  /** Corpus blocks, Lean declarations or model files the content comes from. */
+  sources: { ref: string; quote?: string }[];
+  parameters?: Record<string, unknown>;
+  /** Checkable assertions about the picture; at least one. */
+  mustShow: string[];
+  /** Computed facts the drawing must agree with, and the script that computes each. */
+  invariants?: { name: string; expected: string; computedBy: string }[];
+  /** Every claim the caption makes, with its status. */
+  claims?: { text: string; status: "proved" | "cited" | "conditional"; ref: string }[];
 }
 
 // ── Recommendations (document folios) ───────────────────────────

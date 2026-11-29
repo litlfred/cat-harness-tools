@@ -554,6 +554,44 @@ export const TableSchema = BlockBaseSchema.extend({
  * `narrative` is a state machine rather than a string, so that who wrote a
  * description and whether a human accepted it travel with it.
  */
+/**
+ * Why a visual exists, written before it is drawn (folio-assistant-core's
+ * Process_VisualDevelopment, stage 1). The author's intent, never the
+ * caption: the caption is written for the reader and checked against
+ * `point`, not copied from it.
+ */
+export const FigureNeedSchema = z.object({
+  audience: z.string().min(1),
+  purpose: z.string().min(1),
+  point: z.string().min(1),
+  placement: z.string().min(1),
+  medium: z.array(z.enum(["print", "web", "slide"])).min(1),
+  kind: z.enum(["math", "sketch", "business-diagram"]),
+}).strict();
+
+/**
+ * What a visual must show, for the generator's author and the reviewers,
+ * not the reader. `mustShow` holds checkable assertions about the picture;
+ * `invariants` are computed facts the drawing must agree with; `claims` are
+ * the claims the caption makes, each with its status, so a caption claim
+ * with no entry here is a review failure.
+ */
+export const FigureSpecSchema = z.object({
+  sources: z.array(z.object({ ref: z.string().min(1), quote: z.string().optional() }).strict()),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+  mustShow: z.array(z.string().min(1)).min(1),
+  invariants: z.array(z.object({
+    name: z.string().min(1),
+    expected: z.string().min(1),
+    computedBy: z.string().min(1),
+  }).strict()).optional(),
+  claims: z.array(z.object({
+    text: z.string().min(1),
+    status: z.enum(["proved", "cited", "conditional"]),
+    ref: z.string().min(1),
+  }).strict()).optional(),
+}).strict();
+
 export const FigureSchema = BlockBaseSchema.extend({
   kind: z.literal("figure"),
   label: labelForKind("figure").optional(),
@@ -563,6 +601,8 @@ export const FigureSchema = BlockBaseSchema.extend({
   // A slot like every other narrative record (bean `cat-tools-e1lo`, owner
   // ruling 2026-10-22, 3A): one entry per language, or the empty slot.
   narrative: NarrativeSlotSchema.optional(),
+  need: FigureNeedSchema.optional(),
+  spec: FigureSpecSchema.optional(),
 });
 
 /** A code in a declared code list; see `CodeRef` in `types.ts`. */
