@@ -52,3 +52,15 @@ describe("figure need and spec", () => {
     expect(FigureSchema.safeParse({ ...base, need: { ...need, caption: "x" } }).success).toBe(false);
   });
 });
+
+describe("figure-spec-conformance: the QA criterion that reads a figure against its spec", () => {
+  test("is adjudicated (agent or human), scoped to figures, and warns rather than blocks", async () => {
+    const { QA_CRITERIA_REGISTRY } = await import("../pipeline/qa-criteria-registry.ts");
+    const def = QA_CRITERIA_REGISTRY.find((c) => c.id === "figure-spec-conformance");
+    expect(def).toBeDefined();
+    expect(def!.automated).toBe(false);
+    expect(def!.applies_to).toEqual(["figure"]);
+    expect(def!.default_severity).toBe("minor");
+    expect(def!.description).toContain("never FAILS");
+  });
+});

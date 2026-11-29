@@ -2372,6 +2372,48 @@ export function folioOptionalAxes(): string[] {
   return _optionalAxes;
 }
 
+// ── Domain: visual ──────────────────────────────────────────────
+//
+// A figure judged against the `spec` it was drawn to (`FigureSpecSchema`,
+// bean/issue #2565). Not automated: whether a picture SHOWS something is
+// read off the picture, so the entries are the general agent / human
+// adjudication every non-automated criterion uses — one or several agent
+// entries, a human entry that leads, and `Process_CriterionAdjudication`
+// when they disagree. The owner's ruling (2026-11-29): agentic or human,
+// an adjudication, multi-agent like the others, a QA WARNING.
+
+const VISUAL: QaCriterionDefinition[] = [
+  {
+    id: "figure-spec-conformance",
+    domain: "visual",
+    description:
+      "A `figure` block that carries `spec` shows what its spec says it " +
+      "shows. Read the RENDERED figure (the block's `file`), not the " +
+      "generator: (a) every `spec.mustShow` item is visible and legible at " +
+      "print width; (b) labels and parameter values on the figure match " +
+      "`spec.parameters` and the spec's wording; (c) every `spec.invariants` " +
+      "entry agrees with the value its `computedBy` witness records; (d) " +
+      "every claim the caption makes has a `spec.claims` entry, and a " +
+      "`conditional` claim is not captioned as proved. WARN naming each " +
+      "item missing, mislabelled or contradicted, with what the spec asks " +
+      "for; PASS when all four hold. It never FAILS: a figure that drifts " +
+      "from its spec goes back to the author as a warning, and only the " +
+      "author decides to redraw it or to revise the spec. Style, layout " +
+      "and taste are NOT findings here (the panel's other perspectives own " +
+      "them). `n/a` when the figure has no `spec`. Entries may be `agent` " +
+      "(one or more, each blind to the others) or `human`; a human entry " +
+      "leads, and entries that disagree go to Process_CriterionAdjudication " +
+      "(stands / scope / dispensation).",
+    default_severity: "minor",
+    // `spec` and the caption are fields of the block record; a narrative
+    // caption may be in the `.md`, which buys freshness without gating.
+    depends_on: ["ts"],
+    also_invalidated_by: ["md"],
+    automated: false,
+    applies_to: ["figure"],
+  },
+];
+
 // ── Domain: render ──────────────────────────────────────────────
 //
 // Source patterns that abort the pdflatex build. Folio-generic: every
@@ -2611,6 +2653,7 @@ export const QA_CRITERIA_REGISTRY: QaCriterionDefinition[] = [
   // folio's mathematics.
   ...(folioOptionalAxes().includes("archimedean-wall") ? FRAMEWORK : []),
   ...RENDER,
+  ...VISUAL,
   // Folio-optional — see `WALL` above. One folio's wall and one folio's
   // chapter names; the same `archimedean-wall` axis as the detangler
   // criterion below, because it is the same wall.
