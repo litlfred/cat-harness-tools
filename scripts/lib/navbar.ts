@@ -1912,15 +1912,25 @@ function foldOf(kids: readonly NavItem[], depth: number): string {
   return subSections(n);
 }
 
-/** A heading's text without its markup or entities. */
+/**
+ * A heading's text without its markup or entities. Plain text for a label
+ * that `esc` escapes again when it is drawn: tags are stripped until none is
+ * left (one pass can join two halves into a new one), and `&amp;` is decoded
+ * last, so `&amp;lt;` reads as `&lt;`, not `<`.
+ */
 function decodeText(s: string): string {
-  return s
-    .replace(/<[^>]*>/g, "")
-    .replace(/&amp;/g, "&")
+  let t = s;
+  for (let prev = ""; prev !== t; ) {
+    prev = t;
+    t = t.replace(/<[^<>]*>/g, "");
+  }
+  return t
+    .replace(/[<>]/g, "")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 }
