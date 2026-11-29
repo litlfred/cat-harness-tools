@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 
 import { CONTENT_CONTEXT_URL, FOLIO_BASE } from "../schemas/kg/jsonld.ts";
 
-import { atInstanceContext, awaitingRebase, awaitingRebaseNote, INSTANCE_CONTEXT_PATH, instanceContextUrl, serialisedAtInstanceContext } from "./instance-document-context.ts";
+import { atInstanceContext, awaitingRebase, awaitingRebaseNote, INSTANCE_CONTEXT_PATH, instanceContextUrl, layerNamespace, layerPrefixesOf, serialisedAtInstanceContext } from "./instance-document-context.ts";
 
 const instances = [
   { root: "/c/top", name: "top", iriBase: "https://example.org/top/", version: "0.3.1" },
@@ -62,6 +62,47 @@ describe("atInstanceContext", () => {
   });
 });
 
+describe("layer prefixes the layer context binds", () => {
+  // `sci` needs `core`; `leaf` needs `sci`. Neither is in the own-namespace tables, so each binds its release namespace.
+  const layers = [
+    { root: "/l/core", name: "core-x", iriBase: "https://example.org/core-x/", version: "0.1.0" },
+    { root: "/l/sci", name: "sci-x", iriBase: "https://example.org/sci-x/", version: "0.1.0", needs: ["core-x"] },
+    { root: "/l/leaf", name: "leaf-x", iriBase: "https://example.org/leaf-x/", version: "1.2.0", needs: ["sci-x"] },
+    { root: "/l/other", name: "other-x", iriBase: "https://example.org/other-x/", version: "0.1.0" },
+  ];
+
+  test("a layer no own-namespace table names binds its release namespace, as its documents' emitters do", () => {
+    expect(layerNamespace("sci-x", layers)).toBe("https://example.org/sci-x/v0/ns/");
+    expect(layerNamespace("bare", [{ name: "bare" }])).toBeUndefined();
+    expect(layerNamespace("absent", [])).toBeUndefined();
+  });
+
+  test("its own and every layer it needs, transitively, and no other", () => {
+    expect(Object.fromEntries(layerPrefixesOf(layers[2]!, layers))).toEqual({
+      "leaf-x": "https://example.org/leaf-x/v1/ns/",
+      "sci-x": "https://example.org/sci-x/v0/ns/",
+      "core-x": "https://example.org/core-x/v0/ns/",
+    });
+  });
+
+  test("the write boundary drops a layer prefix the layer context binds identically, and keeps every other binding", () => {
+    const d: Record<string, unknown> = {
+      "@context": [CONTENT_CONTEXT_URL, {
+        "@base": FOLIO_BASE,
+        "sci-x": "https://example.org/sci-x/v0/ns/",
+        "core-x": "https://example.org/somewhere-else/",
+        "other-x": "https://example.org/other-x/v0/ns/",
+        x: "https://x/",
+      }],
+      "@id": "a",
+    };
+    expect(atInstanceContext(d, "/l/leaf/a.jsonld", layers)["@context"]).toEqual([
+      "https://example.org/leaf-x/ns/context/v1.jsonld",
+      { "@base": "https://example.org/leaf-x/v1/", "core-x": "https://example.org/somewhere-else/", "other-x": "https://example.org/other-x/v0/ns/", x: "https://x/" },
+    ]);
+  });
+});
+
 describe("awaitingRebase — the 1A transition under --check", () => {
   const next = `${JSON.stringify({ "@context": ["https://example.org/top/ns/context/v1.jsonld", { "@base": "https://example.org/top/v0/" }], "@id": "a" }, null, 2)}\n`;
   const committed = next.replace("https://example.org/top/v0/", FOLIO_BASE);
@@ -76,6 +117,16 @@ describe("awaitingRebase — the 1A transition under --check", () => {
     expect(awaitingRebase(next, next)).toBe(false);
     // The docs site's base is not the old shared one, so it is not let through.
     expect(awaitingRebase(next.replace("https://example.org/top/v0/", "https://example.org/site/"), next)).toBe(false);
+  });
+
+  test("a file still binding a layer prefix inline, with or without the old base, awaits regeneration", () => {
+    const inline = (base: string) =>
+      `${JSON.stringify({ "@context": ["https://example.org/top/ns/context/v1.jsonld", { "@base": base, top: "https://example.org/top/v0/ns/" }], "@id": "a" }, null, 2)}\n`;
+    expect(awaitingRebase(inline("https://example.org/top/v0/"), next)).toBe(true);
+    expect(awaitingRebase(inline(FOLIO_BASE), next)).toBe(true);
+    // A binding the regenerated file still makes, bound differently, is stale.
+    const rebound = next.replace('"@base": "https://example.org/top/v0/"', '"@base": "https://example.org/top/v0/",\n      "top": "https://x/"');
+    expect(awaitingRebase(rebound.replace("https://x/", "https://y/"), rebound)).toBe(false);
   });
 
   test("the note names the count, and is silent at zero", () => {
