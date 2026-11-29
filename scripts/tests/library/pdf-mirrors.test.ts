@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { embedMirrors } from "../../pdf-viewer.ts";
-import { openPdfMirrors } from "../../lib/library-source.ts";
+import { OPEN_PDF_MIRROR_PREFIXES, openPdfMirrors } from "../../lib/library-source.ts";
 import { notHeldHtml } from "../../gen-library-viz.ts";
 
 describe("open-access PDF mirrors", () => {
@@ -18,6 +18,8 @@ describe("open-access PDF mirrors", () => {
     expect(openPdfMirrors({ arxiv: "2202.03067v4" })).toHaveLength(2);
     expect(openPdfMirrors({ arxiv: "not an id" })).toEqual([]);
     expect(openPdfMirrors({})).toEqual([]);
+    // The site build allows these prefixes in the viewer; a mirror outside them would be refused.
+    for (const m of openPdfMirrors({ arxiv: "2202.03067v4" })) expect(OPEN_PDF_MIRROR_PREFIXES.some((p) => m.src.startsWith(p))).toBe(true);
   });
 
   test("the embed lists every copy, probes them in order on open, and says which is loading and why one failed", () => {
