@@ -116,7 +116,7 @@ export const RealisedStatementSchema = z
         truncated: z.boolean().optional(),
         /** Lines of the page shown above and below the statement, as `grep -B -A` would. */
         context: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]).optional(),
-        /** Whether a bar in the margin marks the statement's own lines among them. */
+        /** Whether bars in the margins mark the statement's own lines among them. */
         marked: z.boolean().optional(),
       })
       .passthrough()
