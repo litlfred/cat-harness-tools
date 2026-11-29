@@ -64,6 +64,26 @@ function escapeLatexMeta(text: string): string {
     .replace(/_/g, "\\_");
 }
 
+/**
+ * The manifest's abstract is LaTeX for the title page and Markdown for the
+ * site (`build-document-site.ts` renders it), so a link written the Markdown
+ * way, `[text](url)`, would print literally in the PDF. Outside mathematics
+ * (`$…$`, `$$…$$`) this turns each such link into `\href{url}{text}`, with
+ * `#` and `%` in the URL escaped as `\href` requires. A blank line already
+ * means a new paragraph in both, so nothing else is changed.
+ */
+export function abstractToLatex(text: string): string {
+  return text
+    .split(/(\$\$[\s\S]*?\$\$|\$[^$]*\$)/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(/\[([^\]\n]+)\]\(([^()\s]+)\)/g, (_m, label: string, url: string) =>
+            `\\href{${url.replace(/(?<!\\)([#%])/g, "\\$1")}}{${label}}`),
+    )
+    .join("");
+}
+
 export interface GenerateMainTexOptions {
   /** Path to the shared preamble.tex template. */
   preamblePath: string;
@@ -247,7 +267,7 @@ export function generateMainTex(
     lines.push("{\\bfseries Abstract}\\par\\smallskip");
     lines.push("\\begin{minipage}{0.90\\textwidth}");
     lines.push("\\footnotesize\\noindent\\ignorespaces");
-    lines.push(paper.abstract);
+    lines.push(abstractToLatex(paper.abstract));
     lines.push("\\end{minipage}");
     lines.push("\\end{center}");
   }
