@@ -192,6 +192,23 @@ const VOICE: QaCriterionDefinition[] = [
     automated: true,
   },
   {
+    id: "term-linking",
+    domain: "voice",
+    description:
+      "A term defined in the paper (:defterm[label]{#slug}) or in a glossary of " +
+      "this checkout or a layer it mounts, nearest definition first (chapter, " +
+      "paper, own glossary, upstream glossary), and used in this block is " +
+      "linked at least once here (:refterm[…]{#slug}), so the " +
+      "reader can reach its definition; and the defining block carries a Lean " +
+      "link (lean: in its .ts), so the definition reaches Lean. Fails on an " +
+      "unlinked use; warns when a linked definition has no Lean link. Owner, " +
+      "2026-11-29: 'When a term is used in a result, it should be linked to " +
+      "this definition and then consequently to the lean.'",
+    default_severity: "major",
+    depends_on: ["md"],
+    automated: true,
+  },
+  {
     id: "voice-emoji-content",
     domain: "voice",
     description:
@@ -2925,6 +2942,7 @@ const VOICE_FILE_IDS = new Set<string>([
   "voice-statement-exposition",
   "voice-proof-title",
   "voice-title-raw-tex",
+  "term-linking",
 ]);
 
 /**
