@@ -615,6 +615,7 @@ export const SectionSchema = z.object({
   label: z.string().optional(),
   blocks: z.array(z.string().min(1)),
   lead: z.boolean().optional(),
+  audience: z.array(z.string().min(1)).optional(),
 }).passthrough();
 
 export const SectionRefSchema = z.object({
@@ -627,6 +628,7 @@ export const ChapterSchema = z.object({
   tabLabel: z.string().max(3).optional(),
   title: z.string().min(1),
   label: z.string().optional(),
+  audience: z.array(z.string().min(1)).optional(),
   sections: z.array(z.union([SectionSchema, SectionRefSchema])),
   meta: z.record(z.string(), z.unknown()).optional(),
 
@@ -636,6 +638,7 @@ export const ChapterRefSchema = z.object({
   uri: z.string().optional(),
   dir: z.string().min(1),
   partTitle: z.string().trim().min(1).optional(),
+  audience: z.array(z.string().min(1)).optional(),
 });
 
 const PaperMacroSchema = z.object({
@@ -651,6 +654,7 @@ export const PaperSchema = z.object({
   urls: z.array(z.string().url()).optional(),
   date: z.string().optional(),
   abstract: z.string().optional(),
+  audience: z.array(z.string().min(1)).optional(),
   chapters: z.array(ChapterRefSchema),
   macros: z.record(z.string(), PaperMacroSchema).optional(),
   meta: z.record(z.string(), z.unknown()).optional(),
@@ -661,6 +665,7 @@ export const DocumentSchema = z.object({
   title: z.string().min(1),
   authors: z.array(z.string().min(1)).min(1),
   date: z.string().optional(),
+  audience: z.array(z.string().min(1)).optional(),
   chapters: z.array(ChapterSchema),
   meta: z.record(z.string(), z.unknown()).optional(),
 });
@@ -672,6 +677,7 @@ export const PaperRefSchema = z.object({
   title: z.string().optional(),
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
+  audience: z.array(z.string().min(1)).optional(),
 });
 
 export const FolioSchema = z.object({

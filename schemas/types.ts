@@ -1100,6 +1100,12 @@ export interface Section {
   lead?: boolean;
   /** Ordered list of block root names (resolved to .ts files in section/chapter dir). */
   blocks: string[];
+  /**
+   * Subject-matter audience role ids inherited by blocks in this section when a
+   * block does not override `audience` (e.g. `["mathematician"]`,
+   * `["physicist"]`, `["digital-health-technician"]`).
+   */
+  audience?: string[];
   /** Subsections (inline or referenced). */
   subsections?: (Section | SectionRef)[];
 }
@@ -1146,6 +1152,12 @@ export interface ChapterRef {
    * raw control characters (`\`, `{`, `}`, `^`, `~`) are escaped.
    */
   partTitle?: string;
+  /**
+   * Subject-matter audience role ids for this chapter reference, inherited by
+   * the chapter and its blocks unless overridden (e.g. `["mathematician"]`,
+   * `["physicist"]`, `["digital-health-technician"]`).
+   */
+  audience?: string[];
 }
 
 export interface Chapter {
@@ -1158,6 +1170,11 @@ export interface Chapter {
   tabLabel?: string;
   title: string;
   label?: string;
+  /**
+   * Subject-matter audience role ids for this chapter, inherited by sections
+   * and blocks unless overridden.
+   */
+  audience?: string[];
   /** Sections can be inline Section objects or SectionRef references. */
   sections: (Section | SectionRef)[];
   meta?: Record<string, unknown>;
@@ -1194,6 +1211,12 @@ export interface Paper {
   date?: string;
   /** Paper abstract (plain text or markdown). */
   abstract?: string;
+  /**
+   * Default subject-matter audience role ids for this paper, inherited by
+   * chapters, sections, and blocks unless overridden (e.g. `["mathematician"]`,
+   * `["physicist"]`, `["digital-health-technician"]`).
+   */
+  audience?: string[];
   /** Chapter references — URIs to chapter .ts manifests. */
   chapters: ChapterRef[];
   /**
@@ -1218,6 +1241,8 @@ export interface Document {
   title: string;
   authors: string[];
   date?: string;
+  /** Default subject-matter audience role ids inherited by chapters and blocks. */
+  audience?: string[];
   chapters: Chapter[];
   meta?: Record<string, unknown>;
 }
@@ -1350,6 +1375,8 @@ export interface PaperRef {
   description?: string;
   /** Tags for filtering on the landing page. */
   tags?: string[];
+  /** Default subject-matter audience role ids for this paper entry. */
+  audience?: string[];
   /**
    * Folio viewer URL for this paper.  Used for:
    * - Cross-paper dependency resolution (qualified `uses` refs)
