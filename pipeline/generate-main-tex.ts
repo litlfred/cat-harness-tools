@@ -20,6 +20,7 @@
  * @module pipeline/generate-main-tex
  */
 
+import { documentVersion } from "./version-date";
 import { folioDir } from "../schemas/kg/cat-harness.js";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
@@ -217,7 +218,7 @@ export function generateMainTex(
   const authorName = escapeLatexMeta(paper.authors[0] || "");
   lines.push(`\\title{${escapeLatexMeta(paper.title)}}`);
   lines.push(`\\author{${authorName}}`);
-  lines.push(`\\date{${paper.date ? escapeLatexMeta(paper.date) : "\\today"}}`);
+  lines.push(`\\date{${escapeLatexMeta(documentVersion().date)}}`);
   lines.push("");
 
   // hypersetup
@@ -372,7 +373,7 @@ export function generateStandaloneAppendixTex(
   lines.push("% ── Metadata ──────────────────────────────────────────────────────────────");
   lines.push(`\\title{${escapeLatexMeta(chapterTitle)}}`);
   lines.push(`\\author{${authorName}}`);
-  lines.push(`\\date{${paper.date ? escapeLatexMeta(paper.date) : "\\today"}}`);
+  lines.push(`\\date{${escapeLatexMeta(documentVersion().date)}}`);
   lines.push("");
 
   lines.push(LINK_COLOUR_DEFINITION);
