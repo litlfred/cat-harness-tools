@@ -309,7 +309,13 @@ test.describe("the icon row — line 2 of the fixed top", () => {
     await expect(svg).toHaveCount(1);
     const caption = qrPanel.locator(".fa-qr-caption");
     await expect(caption).toHaveCount(1);
-    expect(await caption.textContent()).toBe(page.url());
+    // The code follows the section in view (cat-harness#1433, owner
+    // 2026-11-29): it is the page's address, or that address with the anchor
+    // of the last heading past the middle of the window. The caption says
+    // exactly what the code encodes.
+    const coded = await page.evaluate(() => (window as unknown as { faQrUrl: () => string }).faQrUrl());
+    expect(await caption.textContent()).toBe(coded);
+    expect(coded.replace(/#.*$/, "")).toBe(page.url().replace(/#.*$/, ""));
 
     // THE BAR OPENS WITH IT (measured 2026-10-12): the code lives in the bar,
     // and the pointer on the icon column holds the strip shut, so the code
