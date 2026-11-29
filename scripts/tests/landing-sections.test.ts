@@ -85,8 +85,14 @@ describe("landing sections", () => {
   it("link each document's KG only where the site holds it", () => {
     const html = '<li><a href="en/a/index.html">A</a></li>\n<li><a href="en/b/index.html">B</a></li>';
     const out = withDocumentKgLinks(html, (p) => p === "a/graph.jsonld");
-    expect(out).toContain('<a href="a/graph.jsonld">KG (JSON-LD)</a></li>');
+    expect(out).toContain('<span class="fa-doc-formats"><a href="a/graph.jsonld">KG (JSON-LD)</a></span></li>');
     expect(out).not.toContain("b/graph.jsonld");
+  });
+
+  it("put the KG on the row's line of other formats", () => {
+    const html = '<li><a href="en/a/index.html">A</a><span class="fa-doc-formats"><a href="w.docx">Word</a></span></li>';
+    const out = withDocumentKgLinks(html, () => true);
+    expect(out).toBe('<li><a href="en/a/index.html">A</a><span class="fa-doc-formats"><a href="w.docx">Word</a> · <a href="a/graph.jsonld">KG (JSON-LD)</a></span></li>');
   });
 
   it("split the old list into this site's pages and the about links", () => {
