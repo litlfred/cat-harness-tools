@@ -27,7 +27,7 @@
  */
 
 import { readFileSync, existsSync } from "fs";
-import { basename } from "path";
+import { basename, dirname, join } from "path";
 import type { CheckerPaths } from "../schemas/sdlc/block-qa.ts";
 
 export interface CheckerHit {
@@ -1252,6 +1252,378 @@ export function checkStatusSectionHeader(mdPath: string): CheckerResult {
   return { result: hits.length > 0 ? "fail" : "pass", hits };
 }
 
+// ── Negative Voice, Agent-Audit-Update Warning, & Subject-Matter Audience ───
+
+/**
+ * Canonical subject-matter reader audience profiles.
+ *
+ * Published narrative blocks address a reader determined by the subject matter
+ * (`Paper/Document -> ChapterRef -> Chapter -> Section -> Block` `audience`),
+ * never an internal workflow partner (`author`, `editor`, `coder`).
+ */
+export interface SubjectAudienceProfile {
+  id: string;
+  title: string;
+  domain: string;
+  allowSecondPerson?: boolean;
+  allowCodeMechanics?: boolean;
+  disallowedRegisterRe?: RegExp;
+}
+
+export const SUBJECT_AUDIENCE_PROFILES: Readonly<Record<string, SubjectAudienceProfile>> = {
+  mathematician: {
+    id: "mathematician",
+    title: "Mathematician",
+    domain: "mathematics",
+    allowSecondPerson: false,
+    allowCodeMechanics: false,
+    disallowedRegisterRe:
+      /\b(?:FHIR\s+resource|HL7\s+v2|ICD-11\s+code|REST\s+endpoint|JSON\s+payload|click\s+the\s+button|run\s+the\s+CLI)\b/i,
+  },
+  physicist: {
+    id: "physicist",
+    title: "Physicist",
+    domain: "physics",
+    allowSecondPerson: false,
+    allowCodeMechanics: false,
+    disallowedRegisterRe:
+      /\b(?:FHIR\s+resource|HL7\s+v2|REST\s+endpoint|JSON\s+payload|click\s+the\s+button|run\s+the\s+CLI)\b/i,
+  },
+  "digital-health-technician": {
+    id: "digital-health-technician",
+    title: "Digital Health Technician",
+    domain: "digital-health",
+    allowSecondPerson: true,
+    allowCodeMechanics: false,
+    disallowedRegisterRe:
+      /\b(?:sorry-free|Mathlib|lake\s+build|Gröbner[-–]Shirshov|monoidal\s+functor|codimension-\d+\s+skein)\b/i,
+  },
+  "clinical-practitioner": {
+    id: "clinical-practitioner",
+    title: "Clinical Practitioner",
+    domain: "clinical-care",
+    allowSecondPerson: true,
+    allowCodeMechanics: false,
+    disallowedRegisterRe:
+      /\b(?:JSON\s+schema|Zod\s+validator|TypeScript\s+compiler|git\s+rebase|pull\s+request|CI\s+runner)\b/i,
+  },
+  "scientific-visualization-user": {
+    id: "scientific-visualization-user",
+    title: "Scientific Visualization User",
+    domain: "scientific-visualization",
+    allowSecondPerson: true,
+    allowCodeMechanics: false,
+  },
+  "software-engineer": {
+    id: "software-engineer",
+    title: "Software Engineer",
+    domain: "software-engineering",
+    allowSecondPerson: true,
+    allowCodeMechanics: true,
+  },
+};
+
+const INTERNAL_WORKFLOW_AUDIENCES = new Set([
+  "author",
+  "editor",
+  "authoring-agent",
+  "editorial-authoring-agent",
+  "docs-authoring-agent",
+  "code-reviewer",
+  "integration-watcher",
+  "session-coordinator",
+]);
+
+const CODE_BY_DESIGN_SEGMENTS = new Set([
+  "appendix-mass-binding-algorithms",
+  "appendix-formalisation-notes",
+  "authors-note",
+]);
+
+function extractStringArrayField(tsSrc: string, field: string): string[] | undefined {
+  const re = new RegExp(`\\b${field}\\s*:\\s*\\[([^\\]]*)\\]`);
+  const m = re.exec(tsSrc);
+  if (!m) return undefined;
+  const items: string[] = [];
+  for (const sm of m[1].matchAll(/["']([^"']+)["']/g)) {
+    if (sm[1].trim()) items.push(sm[1].trim());
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+function extractBlockAudienceFromChapterTs(chapterSrc: string, blockStem: string): string[] | undefined {
+  const escaped = blockStem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const secMatch = new RegExp(
+    `section\\s*\\(\\{[^{}]*?blocks\\s*:\\s*\\[[^\\]]*?"${escaped}"[^\\]]*?\\][^{}]*?\\}\\)`,
+  ).exec(chapterSrc);
+  if (secMatch) {
+    const secAud = extractStringArrayField(secMatch[0], "audience");
+    if (secAud) return secAud;
+  }
+  return extractStringArrayField(chapterSrc, "audience");
+}
+
+function extractChapterAudienceFromPaperTs(paperSrc: string, chapterDirName: string): string[] | undefined {
+  const escaped = chapterDirName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const refMatch = new RegExp(
+    `chapterRef\\s*\\(\\{[^{}]*?dir\\s*:\\s*"${escaped}"[^{}]*?\\}\\)`,
+  ).exec(paperSrc);
+  if (refMatch) {
+    const chRefAud = extractStringArrayField(refMatch[0], "audience");
+    if (chRefAud) return chRefAud;
+  }
+  return extractStringArrayField(paperSrc, "audience");
+}
+
+/**
+ * Resolve the effective subject-matter `audience` for a block by walking:
+ * `Block (.ts) -> Section / Chapter (<chapter>/<chapter>.ts) -> Paper (<paper>/<paper>.ts) -> Folio (folio.ts)`.
+ */
+export function resolveSubjectAudience(mdOrTsPath?: string): string[] {
+  if (!mdOrTsPath) return [];
+  const tsPath = mdOrTsPath.replace(/\.(?:md|lean)$/, ".ts");
+  if (existsSync(tsPath)) {
+    const tsSrc = readFileSync(tsPath, "utf-8");
+    const own = extractStringArrayField(tsSrc, "audience");
+    if (own) return own;
+  }
+  const blockStem = basename(tsPath, ".ts");
+  const dir1 = dirname(tsPath);
+  const dir1Name = basename(dir1);
+  const chCandidate1 = join(dir1, `${dir1Name}.ts`);
+  if (existsSync(chCandidate1) && chCandidate1 !== tsPath) {
+    const chAud = extractBlockAudienceFromChapterTs(readFileSync(chCandidate1, "utf-8"), blockStem);
+    if (chAud) return chAud;
+  }
+  const dir2 = dirname(dir1);
+  const dir2Name = basename(dir2);
+  const paperCandidate = join(dir2, `${dir2Name}.ts`);
+  if (existsSync(paperCandidate)) {
+    const paperAud = extractChapterAudienceFromPaperTs(readFileSync(paperCandidate, "utf-8"), dir1Name);
+    if (paperAud) return paperAud;
+  }
+  const dir3 = dirname(dir2);
+  const folioCandidate = join(dir3, "folio.ts");
+  if (existsSync(folioCandidate)) {
+    const folioSrc = readFileSync(folioCandidate, "utf-8");
+    const escaped = dir2Name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pRefMatch = new RegExp(
+      `paperRef\\s*\\(\\{[^{}]*?dir\\s*:\\s*"${escaped}"[^{}]*?\\}\\)`,
+    ).exec(folioSrc);
+    if (pRefMatch) {
+      const pAud = extractStringArrayField(pRefMatch[0], "audience");
+      if (pAud) return pAud;
+    }
+  }
+  return [];
+}
+
+function hasNonScholarlyVoiceException(tsPath?: string): boolean {
+  if (!tsPath || !existsSync(tsPath)) return false;
+  const src = readFileSync(tsPath, "utf-8");
+  return /\btags\s*:\s*\[[^\]]*?"non-scholarly-voice-exception"/.test(src);
+}
+
+function isCodeByDesignBlock(mdOrTsPath?: string, audiences: string[] = []): boolean {
+  if (audiences.some((a) => SUBJECT_AUDIENCE_PROFILES[a]?.allowCodeMechanics || INTERNAL_WORKFLOW_AUDIENCES.has(a))) {
+    return true;
+  }
+  if (!mdOrTsPath) return false;
+  const parts = mdOrTsPath.replace(/\\/g, "/").split("/");
+  return parts.some((seg) => CODE_BY_DESIGN_SEGMENTS.has(seg));
+}
+
+function isExemptMetaNarrativePath(mdOrTsPath?: string): boolean {
+  if (!mdOrTsPath) return false;
+  const parts = mdOrTsPath.replace(/\\/g, "/").split("/");
+  return parts.includes("authors-note");
+}
+
+const AGENT_TO_AUTHOR_DISCUSSION_RE =
+  /\b(?:owner\s+(?:ruling|directive|instruction|decision|relaxation)|author(?:'s)?\s+(?:ruling|directive|decision|instruction)|the\s+author\s+(?:chose|ruled|decided|requested|instructed|prefers)|per\s+(?:the\s+)?(?:owner|author|user\s+prompt|user\s+request)|as\s+requested\s+by\s+the\s+(?:author|user|owner)|left\s+(?:for|to)\s+the\s+author\s+to\s+decide|ask(?:ing)?\s+the\s+author\s+whether)\b/i;
+
+const AGENT_TO_EDITOR_DISCUSSION_RE =
+  /\b(?:for\s+the\s+(?:editor|reviewer|adjudicator)|editorial\s+(?:pass|split|cleanup|triage|sweep|fix)|moved\s+(?:out\s+of|here\s+from)\s+(?:chapter|section)\b|split\s+(?:out\s+)?from\s+(?:block|the\s+earlier\s+block)\b|(?:promoted|demoted)\s+(?:from|to)\s+(?:a\s+)?(?:remark|conjecture|proposition|theorem|lemma)\b|\bQA\s+(?:sweep|sidecar|gate|checkers?)\b|\bvoice[- ](?:leak|audit)\b|\breviewer\s+entry\s+on\s+the\s+sidecar\b|\bdetangler\s+(?:pass|sweep|audit|gate)\b)/i;
+
+const AGENT_TO_CODER_DISCUSSION_RE =
+  /\b(?:for\s+the\s+(?:coder|implementer|developer)|producer\s+script|in\s+the\s+test\s+suite|(?:unit|regression)\s+tests?\s+(?:pass|fail|check|cover)|CI\s+(?:gate|pipeline|workflow|runner)|type-?check(?:er|ing)?\s+(?:passes|fails)|JSON\s+sidecars?|\bfloat64\b|\bmp\.dps\b|(?:we|I)\s+(?:refactored|hardcoded|wired\s+up)|CLI\s+flags?\b)/i;
+
+function stripProseLineForMetaScan(raw: string): string {
+  return raw
+    .replace(/\$\$[^$\n]*\$\$/g, " ")
+    .replace(/\$[^$\n]*\$/g, " ")
+    .replace(/`[^`\n]+`/g, " ")
+    .replace(/\]\([^)\n]*\)/g, "]")
+    .replace(/<[^>\s]+>/g, " ");
+}
+
+export function checkVoiceNoInternalDiscussion(paths: CheckerPaths): CheckerResult {
+  if (!paths.md && !paths.ts) return { result: "pass", hits: [] };
+  if (hasNonScholarlyVoiceException(paths.ts) || isExemptMetaNarrativePath(paths.md ?? paths.ts)) {
+    return { result: "pass", hits: [] };
+  }
+  const audiences = resolveSubjectAudience(paths.ts ?? paths.md);
+  if (audiences.length > 0 && audiences.every((a) => INTERNAL_WORKFLOW_AUDIENCES.has(a))) {
+    return { result: "pass", hits: [] };
+  }
+  const allowCode = isCodeByDesignBlock(paths.ts ?? paths.md, audiences);
+  const hits: CheckerHit[] = [];
+
+  if (paths.md && existsSync(paths.md)) {
+    const { lines } = readSource(paths.md);
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      if (/^\s*(?:```|~~~)/.test(raw)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      const clean = stripProseLineForMetaScan(raw);
+      if (AGENT_TO_AUTHOR_DISCUSSION_RE.test(clean)) {
+        hits.push({
+          file: paths.md,
+          line: i + 1,
+          text: `agent-to-author: ${raw.trim().slice(0, 200)}`,
+        });
+      } else if (AGENT_TO_EDITOR_DISCUSSION_RE.test(clean)) {
+        hits.push({
+          file: paths.md,
+          line: i + 1,
+          text: `agent-to-editor: ${raw.trim().slice(0, 200)}`,
+        });
+      } else if (!allowCode && AGENT_TO_CODER_DISCUSSION_RE.test(clean)) {
+        hits.push({
+          file: paths.md,
+          line: i + 1,
+          text: `agent-to-coder: ${raw.trim().slice(0, 200)}`,
+        });
+      }
+    }
+  }
+
+  if (paths.ts && existsSync(paths.ts)) {
+    const tsSrc = readFileSync(paths.ts, "utf-8");
+    const titleMatch = /\btitle\s*:\s*"([^"]+)"/.exec(tsSrc);
+    if (titleMatch) {
+      const t = titleMatch[1];
+      if (
+        AGENT_TO_AUTHOR_DISCUSSION_RE.test(t) ||
+        AGENT_TO_EDITOR_DISCUSSION_RE.test(t) ||
+        (!allowCode && AGENT_TO_CODER_DISCUSSION_RE.test(t))
+      ) {
+        hits.push({
+          file: paths.ts,
+          line: 1,
+          text: `title-internal-discussion: ${t.slice(0, 200)}`,
+        });
+      }
+    }
+  }
+
+  return { result: hits.length > 0 ? "fail" : "pass", hits };
+}
+
+const AGENT_AUDIT_UPDATE_RE =
+  /\b(?:updated\s+(?:after|following|per)\s+(?:the\s+)?audit|audit\s+(?:update|pass|sweep|confirmed|verified)|post-audit|re-audited|verified\s+against\s+(?:the\s+)?(?:witness|producer\s+script)|reconciled\s+(?:with|against)\s+(?:the\s+)?(?:witness|script|audit)|checked\s+against\s+the\s+script|per\s+(?:the\s+)?20\d{2}[-/]\d{2}(?:[-/]\d{2})?\s+audit)\b/i;
+
+export function checkVoiceAgentAuditUpdate(paths: CheckerPaths): CheckerResult {
+  if (!paths.md || !existsSync(paths.md)) return { result: "pass", hits: [] };
+  if (hasNonScholarlyVoiceException(paths.ts) || isExemptMetaNarrativePath(paths.md)) {
+    return { result: "pass", hits: [] };
+  }
+  const { lines } = readSource(paths.md);
+  const hits: CheckerHit[] = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (/^\s*(?:```|~~~)/.test(raw)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const clean = stripProseLineForMetaScan(raw);
+    if (AGENT_AUDIT_UPDATE_RE.test(clean)) {
+      hits.push({
+        file: paths.md,
+        line: i + 1,
+        text: `agent-audit-update: ${raw.trim().slice(0, 200)}`,
+      });
+    }
+  }
+  return {
+    result: hits.length > 0 ? "warn" : "pass",
+    hits,
+    ...(hits.length > 0
+      ? { notes: "Agent audit-update narration belongs in authorNotes, QA sidecars, or audit reports." }
+      : {}),
+  };
+}
+
+const NON_AUTHOR_VOICE_RE =
+  /\b(?:our\s+(?:script|pipeline|CI|repo|codebase|test\s+suite)|(?:the|an)\s+(?:assistant|coder|implementer|reviewer|editor)\s+(?:verified|checked|wrote|confirmed|noted)|we\s+(?:ran|executed)\s+the\s+(?:script|pipeline|audit|sweep))\b/i;
+
+const SECOND_PERSON_IMPERATIVE_RE =
+  /\b(?:you\s+(?:can|should|must|will|need\s+to)|your\s+(?:browser|terminal|workspace|checkout))\b/i;
+
+export function checkVoiceSubjectAudience(paths: CheckerPaths): CheckerResult {
+  if (!paths.md || !existsSync(paths.md)) return { result: "pass", hits: [] };
+  if (hasNonScholarlyVoiceException(paths.ts) || isExemptMetaNarrativePath(paths.md)) {
+    return { result: "pass", hits: [] };
+  }
+  const audiences = resolveSubjectAudience(paths.ts ?? paths.md);
+  const metrics: Record<string, string | number> = {
+    audience: audiences.length > 0 ? audiences.join(",") : "default-scholarly",
+  };
+  const allowSecondPerson =
+    audiences.length > 0 &&
+    audiences.every(
+      (a) => SUBJECT_AUDIENCE_PROFILES[a]?.allowSecondPerson === true || INTERNAL_WORKFLOW_AUDIENCES.has(a),
+    );
+  const allowCode = isCodeByDesignBlock(paths.ts ?? paths.md, audiences);
+
+  const { lines } = readSource(paths.md);
+  const hits: CheckerHit[] = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (/^\s*(?:```|~~~)/.test(raw)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const clean = stripProseLineForMetaScan(raw).replace(/"[^"\n]*"|“[^”\n]*”/g, " ");
+    if (!allowCode && NON_AUTHOR_VOICE_RE.test(clean)) {
+      hits.push({
+        file: paths.md,
+        line: i + 1,
+        text: `non-author-voice: ${raw.trim().slice(0, 200)}`,
+      });
+      continue;
+    }
+    if (!allowSecondPerson && SECOND_PERSON_IMPERATIVE_RE.test(clean)) {
+      hits.push({
+        file: paths.md,
+        line: i + 1,
+        text: `audience-second-person (${metrics.audience}): ${raw.trim().slice(0, 200)}`,
+      });
+      continue;
+    }
+    for (const aud of audiences) {
+      const profile = SUBJECT_AUDIENCE_PROFILES[aud];
+      if (profile?.disallowedRegisterRe && profile.disallowedRegisterRe.test(clean)) {
+        hits.push({
+          file: paths.md,
+          line: i + 1,
+          text: `audience-register-mismatch (${aud}): ${raw.trim().slice(0, 200)}`,
+        });
+        break;
+      }
+    }
+  }
+  return { result: hits.length > 0 ? "fail" : "pass", hits, metrics };
+}
+
 // ── Dispatch table ──────────────────────────────────────────────
 
 /**
@@ -1300,4 +1672,7 @@ export const VOICE_AUTOMATED_CHECKERS: Record<
     p.md || p.lean || p.ts
       ? checkScholarlyDefault(p.md, p.lean, p.ts)
       : { result: "pass", hits: [] },
+  "voice-no-internal-discussion": (p) => checkVoiceNoInternalDiscussion(p),
+  "voice-agent-audit-update": (p) => checkVoiceAgentAuditUpdate(p),
+  "voice-subject-audience": (p) => checkVoiceSubjectAudience(p),
 };
