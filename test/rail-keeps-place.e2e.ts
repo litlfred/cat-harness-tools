@@ -103,6 +103,34 @@ for (const motion of ["no-preference", "reduce"] as const) {
       expect(Math.abs((await topOf(page, "#sec-45")) - at)).toBeLessThanOrEqual(2);
     });
 
+    test("a script's jump is the reader's place: a width change in the next frame keeps it", async ({ page }) => {
+      // 2026-11-29: a lazy page lands on its link with scrollIntoView (no
+      // hashchange), and the column's width changed before the scroll came
+      // to rest: the anchor recorded at the top of the page was restored,
+      // and the reader was put back at the top.
+      await page.evaluate(() => {
+        document.getElementById("sec-45")!.scrollIntoView({ behavior: "instant" });
+        requestAnimationFrame(() => {
+          document.querySelector("main")!.style.paddingInlineStart = "160px";
+        });
+      });
+      await settle(page);
+      expect(Math.abs(await topOf(page, "#sec-45"))).toBeLessThanOrEqual(2);
+    });
+
+    test("a jump and a width change in one task leave the reader where the jump put them, not at the top", async ({ page }) => {
+      await page.evaluate(() => {
+        document.getElementById("sec-45")!.scrollIntoView({ behavior: "instant" });
+        document.querySelector("main")!.style.paddingInlineStart = "160px";
+      });
+      await settle(page);
+      // The paragraphs above re-wrap, so the heading itself moves; the page
+      // stays where the jump put it rather than returning to the top.
+      const y = await page.evaluate(() => scrollY);
+      const jump = await page.evaluate(() => document.getElementById("sec-45")!.offsetTop);
+      expect(y).toBeGreaterThan(jump * 0.5);
+    });
+
     test("with no hash, the block at the top of the pane stays put", async ({ page }) => {
       await pinOpen(page);
       // Somewhere in the middle of a section, no anchor followed.
