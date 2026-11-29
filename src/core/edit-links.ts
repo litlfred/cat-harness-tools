@@ -73,6 +73,20 @@ export interface BlockLean {
   source?: string;
   /** The declaration in the folio's rendered Lean (its Lean graph viewer opened at it), relative to the block's page or absolute. Absent when the render does not list it. */
   docs?: string;
+  /**
+   * The declaration's KG node, the rendered declaration itself (its signature,
+   * doc comment, build status, axioms, blocks and cited results; owner,
+   * 2026-11-28: the ∀ panel "should show rendered lean in familiar rendering
+   * as well as all the stats, links"). Relative to the block's page or
+   * absolute. The pane loads it with {@link BlockLean.render}.
+   */
+  node?: string;
+  /** The declaration's module shard, tried when {@link BlockLean.node} cannot be loaded. */
+  module?: string;
+  /** The script that draws a node (`window.faLeanDecl.render`), published with the render. */
+  render?: string;
+  /** The stylesheet the node's signature markup needs. */
+  css?: string;
 }
 
 /** The ∀ icon's facts as `data-lean-*` attributes on a block's box; empty for a block with no Lean declaration. */
@@ -82,7 +96,10 @@ export function leanDataAttrs(l: BlockLean | undefined): string {
     ` data-lean="${esc(l.decl)}"` +
     (l.status ? ` data-lean-status="${esc(l.status)}"` : "") +
     (l.source ? ` data-lean-src="${esc(l.source)}"` : "") +
-    (l.docs ? ` data-lean-doc="${esc(l.docs)}"` : "")
+    (l.docs ? ` data-lean-doc="${esc(l.docs)}"` : "") +
+    (l.node && l.render ? ` data-lean-node="${esc(l.node)}" data-lean-render="${esc(l.render)}"` : "") +
+    (l.node && l.render && l.module ? ` data-lean-mod="${esc(l.module)}"` : "") +
+    (l.node && l.render && l.css ? ` data-lean-css="${esc(l.css)}"` : "")
   );
 }
 
@@ -1073,6 +1090,30 @@ export const EDIT_LINKS_RUNTIME = `(() => {
         dot.style.color = st[2];
         body.append(el("p", { className: "bp-lean-status" }, [dot, el("b", { textContent: st[0] }), document.createTextNode(": " + st[1])]));
       }
+      // The rendered declaration, loaded from its KG node by the render's own
+      // script (owner, 2026-11-28: "rendered lean in familiar rendering as well
+      // as all the stats, links ... dynamically loaded from KG"). The links
+      // below stay, so the pane is useful when the node cannot be loaded.
+      if (d.leanNode && d.leanRender) {
+        const holder = el("div", { className: "bp-lean-node" });
+        body.append(holder);
+        const abs = (u) => new URL(u, location.href).href;
+        if (d.leanCss && !document.querySelector('link[data-lean-css="' + abs(d.leanCss) + '"]')) {
+          const css = el("link", { rel: "stylesheet", href: abs(d.leanCss) });
+          css.setAttribute("data-lean-css", abs(d.leanCss));
+          document.head.append(css);
+        }
+        const draw = () => window.faLeanDecl.render(holder, { node: abs(d.leanNode), fallback: d.leanMod ? { module: abs(d.leanMod), name: d.lean } : undefined, compact: true });
+        if (window.faLeanDecl) draw();
+        else {
+          holder.textContent = "Loading the rendered declaration\u2026";
+          const s = document.createElement("script");
+          s.src = abs(d.leanRender);
+          s.onload = draw;
+          s.onerror = () => { holder.textContent = "The Lean renderer could not be loaded from " + s.src + "."; };
+          document.head.append(s);
+        }
+      }
       const links = [];
       if (d.leanDoc) links.push(el("a", { href: d.leanDoc, textContent: "\ud83d\udcd8 Open in the Lean viewer", title: "The declaration in the folio's rendered Lean (its Lean graph viewer)" }));
       if (d.leanSrc) links.push(el("a", { href: d.leanSrc, textContent: "\u2200 Lean source on GitHub", title: "The declaration in its .lean file" }));
@@ -1186,6 +1227,7 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     ".fa-block-panel .bp-copy{font:inherit;font-size:.82rem;margin:.1rem .35rem .3rem 0;padding:.3rem .6rem;border:1px solid #8886;border-radius:6px;background:none;color:inherit;cursor:pointer}" +
     ".fa-block-panel .bp-copy.ba-copied,.fa-block-panel .bp-bookmark[aria-pressed=true]{border-color:#2e7d32;background:#2e7d32;color:#fff}" +
     ".fa-block-panel .bp-pane{margin-top:1rem}.fa-block-panel .bp-pane>h4{margin:0 0 .3rem;font-size:.9rem}" +
+    ".fa-block-panel .bp-lean-node{margin:.5rem 0;padding:.5rem .6rem;border:1px solid #8885;border-radius:8px;font-size:.92em;overflow-wrap:anywhere}.fa-block-panel .bp-lean-node .lkg-sig{overflow-x:auto}" +
     ".fa-block-panel .bp-lean-decl{word-break:break-all}.fa-block-panel .bp-lean-link{display:block;margin:.5rem 0;padding:.55rem .7rem;border:1px solid #8885;border-radius:8px;text-decoration:none}.fa-block-panel .bp-lean-link:hover{border-color:var(--link,#0b5cad)}";
   const EXPLAIN = {
     suggest: ["\u270d Suggest a change", "Propose new wording in an editor. It is sent as a GitHub issue with your change, and the editors decide on it."],
