@@ -17,6 +17,8 @@ import { execFileSync } from "node:child_process";
 export interface DocumentVersion {
   date: string;
   commit?: string;
+  /** The commit's page on GitHub (owner, 2026-11-29: "SHA should be githublilnk"). */
+  commitUrl?: string;
 }
 
 /**
@@ -26,13 +28,41 @@ export interface DocumentVersion {
  */
 export function documentVersion(cwd: string = process.cwd()): DocumentVersion {
   try {
-    const out = execFileSync("git", ["-C", cwd, "log", "-1", "--format=%cs %h", "HEAD"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    const [date, commit] = out.split(" ");
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) return { date, ...(commit ? { commit } : {}) };
+    const out = execFileSync("git", ["-C", cwd, "log", "-1", "--format=%cs %h %H", "HEAD"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const [date, commit, full] = out.split(" ");
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      const repo = githubRepo(cwd);
+      const commitUrl = repo && full ? `https://github.com/${repo}/commit/${full}` : undefined;
+      return { date, ...(commit ? { commit } : {}), ...(commitUrl ? { commitUrl } : {}) };
+    }
   } catch {
     // not a checkout: fall through to the build date
   }
   return { date: new Date().toISOString().slice(0, 10) };
+}
+
+/**
+ * The checkout's GitHub `owner/repo`: `GITHUB_REPOSITORY` in CI, else the
+ * `origin` remote when it is on github.com.
+ */
+export function githubRepo(cwd: string = process.cwd()): string | undefined {
+  if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
+  try {
+    const url = execFileSync("git", ["-C", cwd, "remote", "get-url", "origin"], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return /github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The version as a PDF prints it under the title: the date, then the short
+ * sha linked to its commit when the repository is known.
+ */
+export function versionLineTex(v: DocumentVersion): string {
+  if (!v.commit) return v.date;
+  const sha = `\\texttt{${v.commit}}`;
+  return `${v.date} (commit ${v.commitUrl ? `\\href{${v.commitUrl}}{${sha}}` : sha})`;
 }
 
 /**

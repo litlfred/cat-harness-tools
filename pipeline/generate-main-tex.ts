@@ -20,7 +20,7 @@
  * @module pipeline/generate-main-tex
  */
 
-import { documentVersion } from "./version-date";
+import { documentVersion, versionLineTex } from "./version-date";
 import { folioDir } from "../schemas/kg/cat-harness.js";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
@@ -218,7 +218,7 @@ export function generateMainTex(
   const authorName = escapeLatexMeta(paper.authors[0] || "");
   lines.push(`\\title{${escapeLatexMeta(paper.title)}}`);
   lines.push(`\\author{${authorName}}`);
-  lines.push(`\\date{${escapeLatexMeta(documentVersion().date)}}`);
+  lines.push(`\\date{${versionLineTex(documentVersion())}}`);
   lines.push("");
 
   // hypersetup
@@ -257,7 +257,9 @@ export function generateMainTex(
   } else {
     lines.push(`{\\large ${authorName}}\\\\[0.4em]`);
   }
-  lines.push(`{\\large ${paper.date ? escapeLatexMeta(paper.date) : "\\today"}}`);
+  // The version's date and linked commit, not the manifest date (when the
+  // work began): owner, 2026-11-29, "SHA should be githublilnk".
+  lines.push(`{\\large ${versionLineTex(documentVersion())}}`);
   lines.push("\\end{center}");
   if (paper.abstract) {
     lines.push("");
@@ -373,7 +375,7 @@ export function generateStandaloneAppendixTex(
   lines.push("% ── Metadata ──────────────────────────────────────────────────────────────");
   lines.push(`\\title{${escapeLatexMeta(chapterTitle)}}`);
   lines.push(`\\author{${authorName}}`);
-  lines.push(`\\date{${escapeLatexMeta(documentVersion().date)}}`);
+  lines.push(`\\date{${versionLineTex(documentVersion())}}`);
   lines.push("");
 
   lines.push(LINK_COLOUR_DEFINITION);

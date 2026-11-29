@@ -28,7 +28,7 @@
  * @module pipeline/generate-block-tex
  */
 
-import { documentVersion } from "./version-date";
+import { documentVersion, versionLineTex } from "./version-date";
 import { readFileSync } from "fs";
 import type { Paper, Block } from "../schemas/types.ts";
 import { renderBlock } from "./render-latex";
@@ -165,7 +165,7 @@ export function generateBlockStandaloneTex(
   lines.push("% ── Metadata ────────────────────────────────────────────────────────────────");
   lines.push(`\\title{${escapeLatexMeta(blockTitle)} \\\\ {\\small ${escapeLatexMeta(paper.title)}}}`);
   lines.push(`\\author{${authorName}}`);
-  lines.push(`\\date{${escapeLatexMeta(documentVersion().date)}}`);
+  lines.push(`\\date{${versionLineTex(documentVersion())}}`);
   lines.push("");
   lines.push(LINK_COLOUR_DEFINITION);
   lines.push("\\hypersetup{");
