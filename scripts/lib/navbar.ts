@@ -689,7 +689,78 @@ export function navbarCss(): string {
     `@media print{.fa-nav{display:none}body{padding-inline-start:0}}`,
     `.fa-nav-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`,
     ...railTipCss(),
+    ...simpleLayoutCss(),
   ].join("");
+}
+
+/**
+ * THE SIMPLE LAYOUT (owner, 2026-11-29: *"LHS navbar UI still wonky. need
+ * simplify."*, issue #2560). Last in {@link navbarCss}, so it wins over the
+ * strip rules above without editing them one by one.
+ *
+ * Two states, chosen by the screen, never by where the pointer is:
+ *
+ * - **Wide** (>= `NAV_WIDE_MQ_PX`): the navbar is a book's contents column,
+ *   always open beside the text, full titles wrapping onto a second line.
+ *   Nothing opens on hover, so the page never jumps sideways.
+ * - **Narrow** (phones, tablets, split windows): no strip. One ☰ button in the
+ *   top corner. Tapping it slides the navbar in over a dimmed page; the
+ *   button becomes a large ✕, and tapping the dimmed page closes it too.
+ *
+ * The strip at rest showed a mark column with a gap where the section rows sat
+ * past its edge, took ~15% of a phone's width, and opened whenever a mouse
+ * brushed the edge. That is what this replaces.
+ */
+function simpleLayoutCss(): string[] {
+  const wide = `@media(min-width:${NAV_WIDE_MQ_PX}px)`;
+  const narrow = `@media(max-width:${NAV_WIDE_MQ_PX - 0.02}px)`;
+  const W = `var(--fa-nav-w,${NAV_OPEN_WIDE_PX}px)`;
+  const BTN = 44;
+  const shut = `.fa-nav:not(:has(.fa-nav-open:checked))`;
+  const open = `.fa-nav:has(.fa-nav-open:checked)`;
+  return [
+    // WIDE: always open, never hover-driven.
+    `${wide}{`,
+    `.fa-nav,.fa-nav:hover,${shut}{width:${W}}`,
+    `body,body:has(.fa-nav:hover),body:has(.fa-nav-open:checked){padding-inline-start:${W};transition:none}`,
+    `.fa-nav .fa-nav-label{opacity:1}`,
+    `.fa-nav .fa-nav-twisty{display:inline-flex}`,
+    `.fa-nav .fa-nav-action,.fa-nav .fa-nav-resize{display:block}`,
+    // No open/close control: the column is always there, and the header is
+    // only the home link.
+    `.fa-nav .fa-nav-head-toggle{display:none!important}`,
+    `.fa-nav [data-fa-tip]::after{inset-inline-start:calc(${W} + 8px)}`,
+    // Full titles: wrap rather than cut "Le substrat qu…".
+    `.fa-nav-in a .fa-nav-label,.fa-nav-in summary .fa-nav-label,.fa-nav-in .fa-nav-dead .fa-nav-label{white-space:normal;text-overflow:clip;line-height:1.3}`,
+    `}`,
+    `${narrow}{${open} .fa-nav-in a .fa-nav-label,${open} .fa-nav-in summary .fa-nav-label{white-space:normal;text-overflow:clip;line-height:1.3}}`,
+    // NARROW: a ☰ button at rest, a drawer when open.
+    `${narrow}{`,
+    `body,body:has(.fa-nav:hover),body:has(.fa-nav :focus-visible),body:has(.fa-nav-open:checked){padding-inline-start:0;padding-top:${BTN + 4}px}`,
+    `${shut}{width:${BTN}px;height:${BTN}px;bottom:auto;border-end-end-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.25)}`,
+    `${shut} .fa-nav-in>:not(.fa-nav-top),${shut} .fa-nav-top>:not(.fa-nav-head){display:none}`,
+    `${shut} .fa-nav-head{border:0}`,
+    `${shut} .fa-nav-head-link{opacity:0;pointer-events:none}`,
+    `${shut} .fa-nav-label{opacity:0}`,
+    // The one control at rest: the open label, drawn as ☰ over the whole
+    // button, even where the pointer can hover (the strip hid it there).
+    `.fa-nav .fa-nav-head-toggle,${shut}:hover .fa-nav-head-toggle{display:flex!important;align-items:center;justify-content:center}`,
+    `${shut} .fa-nav-head-toggle{position:fixed;inset-inline-start:0;top:0;width:${BTN}px;height:${BTN}px;margin:0}`,
+    `${shut} .fa-nav-head-toggle>span[aria-hidden]{display:none}`,
+    `${shut} .fa-nav-head-toggle::before{content:"\\2630";font-size:22px;line-height:1}`,
+    // A header with no home link is itself the open label: the same ☰.
+    `${shut} label.fa-nav-head{width:${BTN}px;height:${BTN}px;padding:0;justify-content:center}`,
+    `${shut} label.fa-nav-head>*{display:none}`,
+    `${shut} label.fa-nav-head::before{content:"\\2630";font-size:22px;line-height:1}`,
+    // Open: a drawer over a dimmed page; the close control is a full-size ✕.
+    `${open}{width:min(85vw,var(--fa-nav-w,${NAV_OPEN_PX}px));box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}`,
+    `${open} .fa-nav-in{width:min(85vw,var(--fa-nav-w,${NAV_OPEN_PX}px))}`,
+    `${open} .fa-nav-head-toggle{position:static;min-width:${BTN}px;min-height:${BTN}px;margin:0;font-size:22px}`,
+    `${open} .fa-nav-head-toggle>span[aria-hidden]{display:none}`,
+    `${open} .fa-nav-head-toggle::before{content:"\\2715";font-size:20px;line-height:1}`,
+    `.fa-nav .fa-nav-resize{display:none!important}`,
+    `}`,
+  ];
 }
 
 /**
@@ -976,6 +1047,27 @@ export function wireNavFolds(doc: Document): void {
       b.setAttribute("aria-label", name);
       b.setAttribute("data-fa-tip", name);
     }
+  });
+  // THE NARROW-SCREEN DRAWER CLOSES THE WAY A DRAWER DOES (issue #2560): a tap
+  // on the dimmed page, a tap on a link inside it, or Escape. Wide screens
+  // keep the column open whatever the box says, so this only matters there.
+  const shut = (): void => {
+    const box = doc.getElementById("fa-nav-open") as HTMLInputElement | null;
+    if (!box || !box.checked) return;
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+  };
+  doc.addEventListener("click", (e) => {
+    const t = e.target as Element | null;
+    if (!t || typeof t.closest !== "function") return;
+    // A pop-panel button is part of the rail even where it was moved into the icon row.
+    const nav = t.closest("nav.fa-nav,[data-fa-nav-pop]");
+    if (!nav) shut();
+    else if (t.closest("a[href]")) shut();
+  });
+  doc.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || doc.querySelector('button[data-fa-nav-pop][aria-expanded="true"]')) return;
+    shut();
   });
 }
 
