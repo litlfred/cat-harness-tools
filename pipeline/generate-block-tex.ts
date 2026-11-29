@@ -31,6 +31,7 @@
 import { readFileSync } from "fs";
 import type { Paper, Block } from "../schemas/types.ts";
 import { renderBlock } from "./render-latex";
+import { LINK_COLOUR_DEFINITION, LINK_COLOUR_KEYS } from "./link-colour";
 
 // ── Annotation macros to strip from standalone output ────────────────────────
 // These macros are defined in the full preamble but depend on full-paper
@@ -165,13 +166,11 @@ export function generateBlockStandaloneTex(
   lines.push(`\\author{${authorName}}`);
   lines.push(`\\date{${paper.date ? escapeLatexMeta(paper.date) : "\\today"}}`);
   lines.push("");
+  lines.push(LINK_COLOUR_DEFINITION);
   lines.push("\\hypersetup{");
   lines.push(`  pdftitle  = {${escapeLatexMeta(blockTitle)}},`);
   lines.push(`  pdfauthor = {${escapeLatexMeta(paper.authors.join(", "))}},`);
-  lines.push("  colorlinks = true,");
-  lines.push("  linkcolor  = blue,");
-  lines.push("  citecolor  = blue,");
-  lines.push("  urlcolor   = blue,");
+  lines.push(...LINK_COLOUR_KEYS);
   lines.push("}");
   lines.push("");
 
