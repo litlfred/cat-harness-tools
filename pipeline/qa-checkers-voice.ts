@@ -1647,6 +1647,195 @@ export function checkVoiceSubjectAudience(paths: CheckerPaths): CheckerResult {
  * `qa-checkers-cost.ts`, so the voice module (core) depended on the
  * elaboration-cost module (science layer) for no reason but the merge.
  */
+// ── Reader orientation (owner, 2026-11-29) ──────────────────────
+//
+// "way too much bold", "random centering", "still way too agentic text not
+// oriented to reader", "why is that in bold????", "titles of remarks dont need
+// to be bold". The voice checks above caught chatbot tells and a nine-token
+// list of session slang; none of them read the page as a reader does. These
+// do, at block level. The rendered-page audit in the content core checks the
+// same things on the built HTML.
+
+/** Lines of prose: outside ``` fences, with code spans, math and link targets masked. */
+function proseLines(mdPath: string): { line: number; text: string }[] {
+  const { lines } = readSource(mdPath);
+  const out: { line: number; text: string }[] = [];
+  let fence = false;
+  let display = false;
+  lines.forEach((raw, i) => {
+    const t = raw.trim();
+    if (/^(```|~~~)/.test(t)) { fence = !fence; return; }
+    if (fence) return;
+    if (t === "$$") { display = !display; return; }
+    if (display) return;
+    const text = raw
+      .replace(/`[^`]+`/g, "")
+      .replace(/\$\$[^$]*\$\$/g, "")
+      .replace(/\$[^$\n]*\$/g, "")
+      .replace(/\]\([^)]*\)/g, "]")
+      .replace(/<[^>\s]+>/g, "");
+    out.push({ line: i + 1, text });
+  });
+  return out;
+}
+
+/**
+ * Writing that talks about the argument, the work or the writer instead of the
+ * mathematics. Each phrase was found in qou's rendered pages; the list is the
+ * class, not a style guide, so a phrase is added when a reader reports one.
+ * "discharge" is not listed: a hypothesis is discharged, legitimately.
+ */
+const READER_ORIENTATION_RE = new RegExp(
+  [
+    String.raw`\bload[- ]bearing\b`,
+    String.raw`\blicen[cs](?:es|ed|ing)\b(?!\s+(?:under|to\s+use|agreement|fee|terms))`,
+    String.raw`\bwhat has been (?:checked|verified|established|shown|proved)\b`,
+    String.raw`\bwhere the (?:earlier|previous|old|first) (?:argument|proof|derivation|version|attempt) went wrong\b`,
+    String.raw`\bwent wrong\b`,
+    String.raw`\b(?:the|an?) (?:earlier|previous|old) (?:version|draft|attempt) of this\b`,
+    String.raw`\bthis (?:block|section|remark|note|chapter) (?:records|exists to|is here to|is where)\b`,
+    String.raw`\bwhat this (?:buys|gives us|costs)\b`,
+    String.raw`\b(?:does|doing) the (?:real |heavy )?(?:work|lifting)\b`,
+    String.raw`\bheavy lifting\b`,
+    String.raw`\bcarr(?:y|ies) the weight\b`,
+    String.raw`\bthe (?:honest|short|real) (?:answer|reading|statement|version) is\b`,
+    String.raw`\bhonest(?:ly)? (?:gap|miss|negative|accounting|reading)\b`,
+    String.raw`\bthe takeaway\b`,
+    String.raw`\bthe headline\b`,
+    String.raw`\bto be (?:clear|precise) about what\b`,
+    String.raw`\bnothing (?:here|in this) (?:claims|asserts)\b`,
+    String.raw`\b(?:is|was) not (?:yet )?(?:wired|plumbed)\b`,
+    String.raw`\bthe consequence matters in practice\b`,
+    String.raw`\bthe distinction (?:that )?matters\b`,
+    String.raw`\bdistinction the [\w\s]{0,40}leave implicit\b`,
+  ].join("|"),
+  "i",
+);
+
+export function checkReaderOrientation(mdPath: string): CheckerResult {
+  const hits: CheckerHit[] = [];
+  for (const { line, text } of proseLines(mdPath)) {
+    const m = READER_ORIENTATION_RE.exec(text);
+    if (m) hits.push({ file: mdPath, line, text: `"${m[0]}" — ${text.trim().slice(0, 160)}` });
+  }
+  return { result: hits.length ? "fail" : "pass", hits };
+}
+
+/**
+ * Bold in body prose. A paper bolds nothing in running text: a defined term is
+ * marked as one (`:defterm`), a result's name is the block's title, and
+ * emphasis is italic. Fails on a bold SENTENCE (a span of 6 or more words, or
+ * one ending in a full stop), or on more than 2 bold spans in a block; a bold
+ * list label ("**Markov trace:**") counts as a span.
+ */
+const BOLD_RE = /\*\*([^*\n]+?)\*\*|__([^_\n]+?)__/g;
+export function checkBoldDensity(mdPath: string): CheckerResult {
+  const spans: CheckerHit[] = [];
+  const sentences: CheckerHit[] = [];
+  for (const { line, text } of proseLines(mdPath)) {
+    for (const m of text.matchAll(BOLD_RE)) {
+      const body = (m[1] ?? m[2] ?? "").trim();
+      const hit = { file: mdPath, line, text: `**${body.slice(0, 120)}**` };
+      spans.push(hit);
+      if (body.split(/\s+/).length >= 6 || /[.!?]$/.test(body)) sentences.push({ ...hit, text: `bold sentence: ${hit.text}` });
+    }
+  }
+  if (sentences.length) return { result: "fail", hits: sentences };
+  if (spans.length > 2) return { result: "fail", hits: [{ file: mdPath, line: spans[0]!.line, text: `${spans.length} bold spans in one block` }, ...spans] };
+  return { result: spans.length ? "warn" : "pass", hits: spans };
+}
+
+/**
+ * A Markdown heading inside a block. A block is a paragraph-level unit of a
+ * chapter; a `##` inside it renders as a heading of the page and breaks the
+ * outline a reader navigates by. A run-in title is the block's `title`, and a
+ * new topic is a new block.
+ */
+export function checkInBlockHeading(mdPath: string): CheckerResult {
+  const hits: CheckerHit[] = [];
+  for (const { line, text } of proseLines(mdPath)) {
+    if (/^\s{0,3}#{1,6}\s+\S/.test(text)) hits.push({ file: mdPath, line, text: text.trim().slice(0, 160) });
+  }
+  return { result: hits.length ? "fail" : "pass", hits };
+}
+
+/** The builder a block's `.ts` calls (`theorem(`, `remark(`), i.e. its kind, and its title. */
+function blockHead(tsPath: string | undefined): { kind?: string; title?: string; titleLine?: number } {
+  if (!tsPath || !existsSync(tsPath)) return {};
+  const { src, lines } = readSource(tsPath);
+  const kind = /export\s+default\s+([a-zA-Z]+)\s*\(/.exec(src)?.[1];
+  const m = /\btitle\s*:\s*(?:\n\s*)?(["'`])((?:\\.|(?!\1).)*)\1/.exec(src);
+  if (!m) return { kind };
+  // A title built by concatenation is not read here; only its first piece would be.
+  if (/^\s*\+/.test(src.slice(m.index + m[0].length))) return { kind };
+  const title = m[2]!.replace(/\\u([0-9a-fA-F]{4})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16))).replace(/\\\\/g, "\\");
+  const titleLine = src.slice(0, m.index).split("\n").length;
+  return { kind, title, titleLine: Math.min(titleLine, lines.length) };
+}
+
+const RESULT_KINDS = new Set(["theorem", "lemma", "proposition", "corollary", "conjecture", "claim"]);
+const EXPOSITION_CUE_RE =
+  /\b(?:the reason is|the reason being|in words\b|intuitively\b|informally\b|roughly speaking|the point (?:is|here)|this says that|put (?:differently|simply)|what this means)\b/i;
+
+/**
+ * A result states; it does not explain. Fails when a theorem-like block puts
+ * prose before its italic statement (a lead that restates or motivates it), or
+ * when the statement carries an exposition cue ("The reason is…", "In
+ * words…"). The explanation belongs in a remark, or in the proof.
+ */
+export function checkStatementExposition(mdPath: string, tsPath?: string): CheckerResult {
+  const { kind } = blockHead(tsPath);
+  if (kind && !RESULT_KINDS.has(kind)) return { result: "pass", hits: [] };
+  const { src } = readSource(mdPath);
+  const paras = src.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  // The statement: the first paragraph in italics, after an optional bold label
+  // ("**Proposition.** *…*", "**Conditional on X.** *…*").
+  const statement = paras.findIndex((p) => /^(?:\*\*[^*]+\*\*\s*)?(?:\*[^*\s]|_[^_\s])/.test(p));
+  const hits: CheckerHit[] = [];
+  const lineOf = (p: string) => src.slice(0, src.indexOf(p)).split("\n").length;
+  if (statement > 0) {
+    for (const p of paras.slice(0, statement)) {
+      if (/^(\$\$|```|\\\[|<)/.test(p)) continue;
+      // Hypotheses set upright before an italic conclusion are part of the statement.
+      if (/^(?:let|suppose|assume|fix|for|if|given|consider)\b/i.test(p)) continue;
+      // A bold label alone ("**Conditional on X.**") is the bold check's business.
+      if (/^\*\*[^*]+\*\*\s*$/.test(p)) continue;
+      hits.push({ file: mdPath, line: lineOf(p), text: `prose before the statement: ${p.replace(/\s+/g, " ").slice(0, 160)}` });
+    }
+  }
+  for (const { line, text } of proseLines(mdPath)) {
+    const m = EXPOSITION_CUE_RE.exec(text);
+    if (m) hits.push({ file: mdPath, line, text: `exposition in a result: "${m[0]}" — ${text.trim().slice(0, 140)}` });
+  }
+  return { result: hits.length ? "fail" : "pass", hits };
+}
+
+/**
+ * A proof's title. The renderer already prints "Proof" and places the proof
+ * after its result, so "Proof of <the result's title>" says both twice.
+ */
+export function checkProofTitle(tsPath?: string): CheckerResult {
+  const { kind, title, titleLine } = blockHead(tsPath);
+  if (!tsPath || kind !== "proof" || !title) return { result: "pass", hits: [] };
+  return /^\s*proof\b/i.test(title)
+    ? { result: "fail", hits: [{ file: tsPath, line: titleLine ?? 1, text: `proof title repeats "Proof": ${title.slice(0, 160)}` }] }
+    : { result: "pass", hits: [] };
+}
+
+/**
+ * A title with a TeX command outside `$…$`. A title is shown in the contents,
+ * the rail, search results and the PDF outline; a bare `\chi` is raw source
+ * in all of them.
+ */
+export function checkTitleRawTex(tsPath?: string): CheckerResult {
+  const { title, titleLine } = blockHead(tsPath);
+  if (!tsPath || !title) return { result: "pass", hits: [] };
+  const outside = title.replace(/\$[^$]*\$/g, "");
+  return /\\[A-Za-z]+/.test(outside)
+    ? { result: "fail", hits: [{ file: tsPath, line: titleLine ?? 1, text: `raw TeX in title: ${title.slice(0, 160)}` }] }
+    : { result: "pass", hits: [] };
+}
+
 export const VOICE_AUTOMATED_CHECKERS: Record<
   string,
   (paths: CheckerPaths) => CheckerResult
@@ -1682,4 +1871,14 @@ export const VOICE_AUTOMATED_CHECKERS: Record<
   "voice-no-internal-discussion": (p) => checkVoiceNoInternalDiscussion(p),
   "voice-agent-audit-update": (p) => checkVoiceAgentAuditUpdate(p),
   "voice-subject-audience": (p) => checkVoiceSubjectAudience(p),
+  "voice-reader-orientation": (p) =>
+    p.md ? checkReaderOrientation(p.md) : { result: "pass", hits: [] },
+  "style-bold-density": (p) =>
+    p.md ? checkBoldDensity(p.md) : { result: "pass", hits: [] },
+  "style-in-block-heading": (p) =>
+    p.md ? checkInBlockHeading(p.md) : { result: "pass", hits: [] },
+  "voice-statement-exposition": (p) =>
+    p.md ? checkStatementExposition(p.md, p.ts) : { result: "pass", hits: [] },
+  "voice-proof-title": (p) => checkProofTitle(p.ts),
+  "voice-title-raw-tex": (p) => checkTitleRawTex(p.ts),
 };
