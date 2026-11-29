@@ -25,6 +25,9 @@
  * forms: a quotation for identification, never a copy of the work. A
  * producer sets `truncated` when it cut the text; a viewer says so.
  *
+ * `snapshot` is the same statement as printed: a PNG cropped from its source
+ * page, under the same rule — one statement, to identify it.
+ *
  * ## Links are site-root routes
  *
  * `href` is relative to the site root (`en/lean/qou/#/m/…`), so the same file
@@ -94,6 +97,25 @@ export const RealisedStatementSchema = z
     /** The entry's block for the statement (`<block id>` under `library/<entry>/blocks/`). */
     block: z.string().optional(),
     excerpt: z.object({ text: z.string(), truncated: z.boolean(), layer: RealisationLayerSchema }).optional(),
+    /**
+     * The statement as the source prints it: a PNG cropped from its page, since
+     * a formula seldom survives text extraction. One statement, one page, never
+     * more than half of it (`truncated` when cut). Only a statement with an
+     * excerpt has one, so an entry whose text is withheld has none.
+     */
+    snapshot: z
+      .object({
+        layer: RealisationLayerSchema,
+        /** Site-root route of the PNG. */
+        href: z.string().min(1),
+        /** The page of the source PDF it was cropped from, 1-based. */
+        page: z.number().int().positive().optional(),
+        width: z.number().int().positive().optional(),
+        height: z.number().int().positive().optional(),
+        truncated: z.boolean().optional(),
+      })
+      .passthrough()
+      .optional(),
     realisations: z.array(RealisationSchema),
   })
   .passthrough();

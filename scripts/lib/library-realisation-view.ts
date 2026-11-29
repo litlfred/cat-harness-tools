@@ -41,6 +41,8 @@ export const REALISATION_CSS = String.raw`
 .realised .layer { display: inline-block; min-width: 1.9em; font-size: .72rem; font-weight: 600; border: 1px solid currentColor; border-radius: 3px; padding: 0 .25em; margin-right: .35em; text-align: center; opacity: .8; }
 .realised pre.l2 { white-space: pre-wrap; font-size: .85rem; margin: .3rem 0; }
 .realised ul.used { margin: .2rem 0 .4rem 1.2rem; padding: 0; }
+.realised figure.snap { margin: .3rem 0; }
+.realised figure.snap img { display: block; max-width: 100%; height: auto; border: 1px solid rgba(127,127,127,.35); background: #fff; }
 .realised .pill { border: 1px solid currentColor; border-radius: 8px; padding: 0 .4em; font-size: .75rem; }
 .pill.l3 { font-size: .72rem; }
 `;
@@ -94,7 +96,14 @@ function realisedStatementHtml(s, root, blockHref){
       '<blockquote>' + esc(s.excerpt.text) + (s.excerpt.truncated ? ' …' : '') + '</blockquote>' +
       '<p class="note">' + (s.excerpt.truncated ? 'An excerpt, ' : 'Quoted ') + 'to identify the result; the full text is the source’s.</p>'
     : '';
-  return '<div class="realised" id="real-' + esc(String(s.claim).replace(/[^A-Za-z0-9_-]+/g, "-")) + '">' + title + ex +
+  /* The same statement as printed: a formula seldom survives text extraction. */
+  var sn = s.snapshot && s.snapshot.href
+    ? '<figure class="snap"><img loading="lazy" src="' + esc(root + s.snapshot.href) + '" alt="' + esc(label + ', as printed in the source') + '"' +
+        (s.snapshot.width ? ' width="' + esc(s.snapshot.width) + '"' : '') + (s.snapshot.height ? ' height="' + esc(s.snapshot.height) + '"' : '') + '>' +
+      '<figcaption class="note">As printed' + (s.snapshot.page ? ', page ' + esc(s.snapshot.page) + ' of the source PDF' : '') +
+        (s.snapshot.truncated ? ', cut to half a page' : '') + ': a snapshot to identify the result.</figcaption></figure>'
+    : '';
+  return '<div class="realised" id="real-' + esc(String(s.claim).replace(/[^A-Za-z0-9_-]+/g, "-")) + '">' + title + ex + sn +
     (s.realisations || []).map(function(f){ return realisationForm(f, root); }).join("") + '</div>';
 }
 function realisationsHtml(doc, root, blockHref, heading){

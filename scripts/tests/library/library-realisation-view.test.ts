@@ -32,6 +32,7 @@ const DOC = {
       section: "Quantum dilogarithm",
       block: "thm-sec-010-05",
       excerpt: { text: "The pentagon <holds>.", truncated: true, layer: "L1" },
+      snapshot: { layer: "L1", href: "assets/library/realisations/snapshots/doc1/theorem-I.png", page: 3, width: 800, height: 90 },
       realisations: [
         {
           layer: "L3",
@@ -64,6 +65,16 @@ describe("library-realisation-view", () => {
     expect(html).toContain('href="/site/en/paper/#thm:pent"');
     expect(html).toContain("(formalises, paper)");
     expect(html).toContain('id="real-doc1-theorem-I"');
+  });
+
+  test("the statement as printed sits under its excerpt, from the site root, lazily", () => {
+    const html = V.realisationsHtml(DOC, "/site/", null);
+    expect(html).toContain('<img loading="lazy" src="/site/assets/library/realisations/snapshots/doc1/theorem-I.png"');
+    expect(html).toContain("As printed, page 3 of the source PDF");
+    expect(html.indexOf("</blockquote>")).toBeLessThan(html.indexOf("<figure"));
+    expect(html.indexOf("<figure")).toBeLessThan(html.indexOf("Pent.pentagon_I"));
+    const none = { ...DOC, statements: [{ ...DOC.statements[0], snapshot: undefined }] };
+    expect(V.realisationsHtml(none, "/", null)).not.toContain("<figure");
   });
 
   test("a form nothing uses says so, rather than drawing an empty list", () => {
