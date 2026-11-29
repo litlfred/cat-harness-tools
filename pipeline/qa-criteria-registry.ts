@@ -317,6 +317,52 @@ const VOICE: QaCriterionDefinition[] = [
     depends_on: ["md"],
     automated: true,
   },
+  {
+    id: "voice-no-internal-discussion",
+    domain: "voice",
+    description:
+      "Negative voice audit: narrative content blocks speak in the author's " +
+      "voice to the reader and must NEVER contain agent-to-author, " +
+      "agent-to-editor, or agent-to-coder internal meta-discussions " +
+      "(owner/author rulings or prompt references, editorial split/move/QA/" +
+      "detangler commentary, or coder/script/test/CI/solver plumbing outside " +
+      "explicit code-by-design reference sections or " +
+      "`non-scholarly-voice-exception` blocks).",
+    default_severity: "critical",
+    depends_on: ["md", "ts"],
+    source_file: "pipeline/qa-checkers-voice.ts",
+    automated: true,
+  },
+  {
+    id: "voice-agent-audit-update",
+    domain: "voice",
+    description:
+      "ADVISORY WARNING (`warn`). Narrative prose must present timeless " +
+      "subject-matter claims rather than agent audit updates ('updated after " +
+      "audit', 'audit pass', 'post-audit', 're-audited', 'audit confirmed', " +
+      "'verified against the witness', 'reconciled with the script'). Audit " +
+      "updates belong in `authorNotes`, QA sidecars, or audit reports.",
+    default_severity: "minor",
+    depends_on: ["md", "ts"],
+    source_file: "pipeline/qa-checkers-voice.ts",
+    automated: true,
+  },
+  {
+    id: "voice-subject-audience",
+    domain: "voice",
+    description:
+      "Narrative prose is written in the author's voice and calibrated to the " +
+      "reader audience set by the subject matter (`Paper/Document -> Chapter " +
+      "-> Section -> Block` `audience`, e.g. `physicist`, `mathematician`, " +
+      "`digital-health-technician`, `clinical-practitioner`, " +
+      "`scientific-visualization-user`). Fails when prose adopts an " +
+      "assistant/coder/editor self-referent or drifts into register/jargon " +
+      "alien to its declared subject-matter audience.",
+    default_severity: "major",
+    depends_on: ["md", "ts"],
+    source_file: "pipeline/qa-checkers-voice.ts",
+    automated: true,
+  },
 ];
 
 // ── Domain: fit ─────────────────────────────────────────────────
@@ -2754,6 +2800,9 @@ const VOICE_FILE_IDS = new Set<string>([
   "voice-author-notes-pollution",
   "voice-status-section",
   "cite-named-theorem",
+  "voice-no-internal-discussion",
+  "voice-agent-audit-update",
+  "voice-subject-audience",
 ]);
 
 /**
