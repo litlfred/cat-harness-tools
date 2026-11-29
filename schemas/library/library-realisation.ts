@@ -99,8 +99,9 @@ export const RealisedStatementSchema = z
     excerpt: z.object({ text: z.string(), truncated: z.boolean(), layer: RealisationLayerSchema }).optional(),
     /**
      * The statement as the source prints it: a PNG cropped from its page, since
-     * a formula seldom survives text extraction. One statement, one page, never
-     * more than half of it (`truncated` when cut). Only a statement with an
+     * a formula seldom survives text extraction. One statement on one page, with
+     * a few lines of the page around it for its setting; the statement never
+     * more than half the page (`truncated` when cut). Only a statement with an
      * excerpt has one, so an entry whose text is withheld has none.
      */
     snapshot: z
@@ -113,6 +114,10 @@ export const RealisedStatementSchema = z
         width: z.number().int().positive().optional(),
         height: z.number().int().positive().optional(),
         truncated: z.boolean().optional(),
+        /** Lines of the page shown above and below the statement, as `grep -B -A` would. */
+        context: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]).optional(),
+        /** Whether a bar in the margin marks the statement's own lines among them. */
+        marked: z.boolean().optional(),
       })
       .passthrough()
       .optional(),
