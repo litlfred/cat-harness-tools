@@ -180,6 +180,12 @@ export function elsewhereLinks(e: { doi?: unknown; arxiv?: unknown }): { label: 
  * from a title; a DOI is not here, because a DOI names a landing page, not a
  * PDF.
  */
+/**
+ * The URL prefixes of the open-access copies `openPdfMirrors` names. A site
+ * that installs the PDF viewer allows them, or the viewer refuses to open them.
+ */
+export const OPEN_PDF_MIRROR_PREFIXES = ["https://arxiv.org/pdf/", "https://export.arxiv.org/pdf/"] as const;
+
 export function openPdfMirrors(e: { arxiv?: unknown }): { src: string; label: string }[] {
   const arxiv = typeof e.arxiv === "string" ? e.arxiv.trim() : "";
   if (!/^(\d{4}\.\d{4,5}|[a-z-]+(\.[A-Z]{2})?\/\d{7})(v\d+)?$/i.test(arxiv)) return [];
