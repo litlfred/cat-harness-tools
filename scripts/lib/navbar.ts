@@ -1901,7 +1901,7 @@ export function contentsTreeOf(html: string): NavItem[] | undefined {
     });
   };
   const items = rows(roots, undefined, 0);
-  const count = (xs: NavItem[]): number => xs.reduce((a, x) => a + 1 + count(x.children ?? []), 0);
+  const count = (xs: readonly NavItem[]): number => xs.reduce((a, x) => a + 1 + count(x.children ?? []), 0);
   return count(items) < 2 ? undefined : items;
 }
 
