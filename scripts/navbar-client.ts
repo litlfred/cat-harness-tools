@@ -61,6 +61,43 @@ function folderInPageBar(nav: Element): void {
   home.appendChild(s);
 }
 
+/**
+ * THE PAGE BAR NAMES THE NODE BEING VIEWED (owner, 2026-11-29): on a document
+ * or another visualised node, the bar's title is that node's own title ("The
+ * Mechanics and Elements of Quantum Observable Universes", not the site's
+ * name), and it goes to the top of that node's view rather than the site's
+ * landing. The rail's home mark stays the way to the site's landing.
+ *
+ * The node's title is the page's own `<title>` before " | <site>", the form
+ * every built page carries; a page whose title is the site's name (the
+ * landing) or that is the site's root keeps the bar as built. Returns whether
+ * it renamed the bar.
+ */
+function nodeInPageBar(toRoot: string): boolean {
+  const home = document.querySelector<HTMLAnchorElement>("a.fa-page-bar-home");
+  if (!home) return false;
+  const site = (home.textContent ?? "").trim();
+  const sep = document.title.lastIndexOf(" | ");
+  const own = (sep > 0 ? document.title.slice(0, sep) : "").trim();
+  if (!own || own === site || (sep > 0 && document.title.slice(sep + 3).trim() !== site)) return false;
+  if (toRoot.replace(/\/+$/, "") === "." || toRoot === "") return false;
+  home.textContent = own;
+  home.href = location.pathname + location.search;
+  home.title = own;
+  // A click on the node's own name, already on its page, goes to its top.
+  home.addEventListener("click", (e) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    try {
+      history.pushState(null, "", home.href);
+    } catch {
+      /* the scroll still happens */
+    }
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  });
+  return true;
+}
+
 function draw(): void {
   const block = document.getElementById(RAIL_PAGE_ID);
   const nav = document.querySelector('nav.fa-nav[data-fa-rail="pending"]');
@@ -86,7 +123,7 @@ function draw(): void {
   }
   nav.innerHTML = renderRailRegions(shared, page);
   nav.removeAttribute("data-fa-rail");
-  folderInPageBar(nav);
+  if (!nodeInPageBar(page.toRoot)) folderInPageBar(nav);
   // The SITE's root (`data-fa-to-root`), where the shared rail data and the
   // strings files are: on a site composed onto the platform (an IG),
   // `data-fa-root` is the platform's address, for the platform's links.
