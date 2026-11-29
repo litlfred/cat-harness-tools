@@ -103,7 +103,7 @@ function realisedStatementHtml(s, root, blockHref){
       '<figcaption class="note">As printed' + (s.snapshot.page ? ', page ' + esc(s.snapshot.page) + ' of the source PDF' : '') +
         (s.snapshot.truncated ? ', cut to half a page' : '') + ': a snapshot to identify the result' +
         (s.snapshot.context && (s.snapshot.context[0] || s.snapshot.context[1])
-          ? ', with the lines around it' + (s.snapshot.marked ? '; the bar in the margin marks the statement' : '')
+          ? ', with the lines around it' + (s.snapshot.marked ? '; the bars in the margins mark the statement' : '')
           : '') + '.</figcaption></figure>'
     : '';
   return '<div class="realised" id="real-' + esc(String(s.claim).replace(/[^A-Za-z0-9_-]+/g, "-")) + '">' + title + ex + sn +

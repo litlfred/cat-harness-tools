@@ -71,7 +71,7 @@ describe("library-realisation-view", () => {
     const html = V.realisationsHtml(DOC, "/site/", null);
     expect(html).toContain('<img loading="lazy" src="/site/assets/library/realisations/snapshots/doc1/theorem-I.png"');
     expect(html).toContain("As printed, page 3 of the source PDF");
-    expect(html).toContain("with the lines around it; the bar in the margin marks the statement.");
+    expect(html).toContain("with the lines around it; the bars in the margins mark the statement.");
     expect(html.indexOf("</blockquote>")).toBeLessThan(html.indexOf("<figure"));
     expect(html.indexOf("<figure")).toBeLessThan(html.indexOf("Pent.pentagon_I"));
     const none = { ...DOC, statements: [{ ...DOC.statements[0], snapshot: undefined }] };
