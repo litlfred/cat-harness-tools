@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { contextPathFor, findings, generateInstanceContexts, INSTANCE_CONTEXT_PATH, NS_DOCUMENT_CONTEXT_PATH, render } from "../gen-instance-contexts.ts";
+import { contextPathFor, findings, generateInstanceContexts, INSTANCE_CONTEXT_PATH, layerNamespace, NS_DOCUMENT_CONTEXT_PATH, render } from "../gen-instance-contexts.ts";
 
 const root = mkdtempSync(join(tmpdir(), "gen-instance-contexts-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -202,5 +202,16 @@ describe("gen-instance-contexts — a fixed point once the emitters switch", () 
     const r = generateInstanceContexts(froot, { ownNamespaceOf: () => undefined }).reports.find((x) => x.instance === "leaf")!;
     expect(r.terms.map((t) => t.term)).toEqual(["title"]);
     expect(JSON.parse(r.expected!)["@context"].title).toBe("dcterms:title");
+  });
+});
+
+describe("layerNamespace", () => {
+  test("a layer no own-namespace table names binds its release namespace, as its documents' emitters do", () => {
+    const decls = [{ name: "sci-like", stub: "sci-like", iriBase: "https://example.org/sci-like/", version: "0.1.0" }];
+    expect(layerNamespace("sci-like", decls)).toBe("https://example.org/sci-like/v0/ns/");
+  });
+  test("a layer with no iriBase, or not declared, has none", () => {
+    expect(layerNamespace("bare", [{ name: "bare", stub: "bare" }])).toBeUndefined();
+    expect(layerNamespace("absent", [])).toBeUndefined();
   });
 });

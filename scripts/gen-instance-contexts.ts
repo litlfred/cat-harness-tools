@@ -83,8 +83,6 @@ import { findDeclarationFile, layerRootsIn } from "../schemas/kg/cat-harness.js"
 import { ancestorsOf, flattenDependencies } from "../schemas/kg/dependency-order.js";
 import { JsonldPrefixTableSchema, type DeclaredPrefixes, type JsonldPrefixTable } from "../schemas/kg/jsonld-prefixes.js";
 import { CONTENT_CONTEXT, CONTENT_CONTEXT_URL } from "../schemas/kg/jsonld.js";
-import { ownNamespace } from "../schemas/kg/namespaces.js";
-import { ownPrefixTable } from "../schemas/kg/graph-typology-registry.js";
 import { heldProvJsonldContext, PROV_JSONLD_CONTEXT_URL } from "../schemas/kg/prov-jsonld.js";
 import { SUBGRAPH_CONTEXT_PATH } from "../schemas/kg/subgraph-manifest.js";
 
@@ -98,7 +96,9 @@ import {
   type UsedPrefixes,
   type UsedTerms,
 } from "../pipeline/jsonld-contexts.ts";
-import { INSTANCE_CONTEXT_PATH as BOUNDARY_INSTANCE_CONTEXT_PATH, instanceContextUrl } from "../pipeline/instance-document-context.ts";
+import { INSTANCE_CONTEXT_PATH as BOUNDARY_INSTANCE_CONTEXT_PATH, defaultOwnNamespace, instanceContextUrl, layerNamespace } from "../pipeline/instance-document-context.ts";
+
+export { defaultOwnNamespace, layerNamespace };
 import { contentDocuments } from "./lib/jsonld-corpus.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
 
@@ -129,6 +129,8 @@ export interface InstanceDecl {
   stub: string;
   /** The declared `iriBase`: the layer's context is published at `<iriBase>ns/context/v1.jsonld`. */
   iriBase?: string;
+  /** The declared `version`, whose major the layer's namespace is minted under. */
+  version?: string;
   needs: string[] | undefined;
   /** The declared table, or the error that made it unreadable. */
   prefixes: JsonldPrefixTable;
@@ -149,7 +151,7 @@ export function readInstanceDecls(repoRoot: string): InstanceDecl[] {
   return layerRootsIn(repoRoot).flatMap((root) => {
     const file = findDeclarationFile(root);
     if (file === undefined) return [];
-    let raw: { name?: unknown; stub?: unknown; iriBase?: unknown; needs?: unknown; jsonldPrefixes?: unknown; builtAtPublish?: unknown };
+    let raw: { name?: unknown; stub?: unknown; iriBase?: unknown; version?: unknown; needs?: unknown; jsonldPrefixes?: unknown; builtAtPublish?: unknown };
     try {
       raw = JSON.parse(readFileSync(join(root, file), "utf-8"));
     } catch {
@@ -164,6 +166,7 @@ export function readInstanceDecls(repoRoot: string): InstanceDecl[] {
         name: raw.name,
         stub: typeof raw.stub === "string" ? raw.stub : raw.name,
         ...(typeof raw.iriBase === "string" ? { iriBase: raw.iriBase } : {}),
+        ...(typeof raw.version === "string" ? { version: raw.version } : {}),
         needs: Array.isArray(raw.needs) ? raw.needs.filter((n): n is string => typeof n === "string") : undefined,
         prefixes: parsed?.success ? parsed.data : {},
         contextPath,
@@ -176,23 +179,6 @@ export function readInstanceDecls(repoRoot: string): InstanceDecl[] {
       },
     ];
   });
-}
-
-/**
- * A layer's own namespace, if it has one: the own-prefix table first
- * (`ownPrefixTable`: the harness's stub spellings — it is how `bootstrap`
- * reaches `cat-bootstrap`'s namespace — and the content layer's, derived from
- * its declaration since folio-assistant#2598), then the `own-namespaces` code
- * list by code.
- */
-export function defaultOwnNamespace(stub: string): string | undefined {
-  const known = ownPrefixTable()[stub];
-  if (known !== undefined) return known;
-  try {
-    return ownNamespace(stub);
-  } catch {
-    return undefined;
-  }
 }
 
 export interface InstanceReport extends InstanceContext {
@@ -297,7 +283,7 @@ export function generateInstanceContexts(repoRoot = DEFAULT_ROOT, options: Gener
   }
   const ancestors = ancestorsOf(flat.order);
   const order = flat.order.map((s) => s.id);
-  const own = options.ownNamespaceOf ?? defaultOwnNamespace;
+  const own = options.ownNamespaceOf ?? ((stub: string) => layerNamespace(stub, decls));
   const platform =
     options.remoteContexts === undefined || options.bindingContexts === undefined || options.termSources === undefined ? platformContexts(root) : undefined;
   const aliases = options.remoteContexts ?? platform!.aliases;
