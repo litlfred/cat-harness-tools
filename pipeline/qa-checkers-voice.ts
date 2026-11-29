@@ -1668,12 +1668,14 @@ function proseLines(mdPath: string): { line: number; text: string }[] {
     if (fence) return;
     if (t === "$$") { display = !display; return; }
     if (display) return;
-    const text = raw
-      .replace(/`[^`]+`/g, "")
-      .replace(/\$\$[^$]*\$\$/g, "")
-      .replace(/\$[^$\n]*\$/g, "")
-      .replace(/\]\([^)]*\)/g, "]")
-      .replace(/<[^>\s]+>/g, "");
+    // stripAngleTokens repeats to a fixed point, so no tag is rebuilt from fragments.
+    const text = stripAngleTokens(
+      raw
+        .replace(/`[^`]+`/g, "")
+        .replace(/\$\$[^$]*\$\$/g, "")
+        .replace(/\$[^$\n]*\$/g, "")
+        .replace(/\]\([^)]*\)/g, "]"),
+    );
     out.push({ line: i + 1, text });
   });
   return out;
