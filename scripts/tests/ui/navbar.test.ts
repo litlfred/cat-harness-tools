@@ -673,6 +673,19 @@ describe("the document index — `documentIndexOf`", () => {
     expect(g.items[1]!.children?.map((i) => [i.icon, i.label])).toEqual([["7.1", "Identity management"]]);
   });
 
+  it("a heading the page numbered itself (`.fa-num`) gives that number to the mark — owner 2026-11-29", () => {
+    // "why are chapters not numbers on LHS?" — the rail showed each title's first letter.
+    const g = documentIndexOf(
+      page(`<h2 id="i">Introduction</h2><h2 id="b"><span class="fa-num">II.1</span> Braids and Knots</h2><h3 id="s"><span class="fa-num">II.1.3</span> The skein relation</h3><h2 id="a"><span class="fa-num">A</span> A knot atlas</h2>`),
+    )!;
+    expect(g.items.map((i) => [i.icon, i.label])).toEqual([
+      [undefined, "Introduction"],
+      ["II.1", "Braids and Knots"],
+      ["A", "A knot atlas"],
+    ]);
+    expect(g.items[1]!.children?.map((i) => [i.icon, i.label])).toEqual([["II.1.3", "The skein relation"]]);
+  });
+
   it("numberedHeading leaves a heading with no number, or nothing but a number, alone", () => {
     expect(numberedHeading("Introduction")).toEqual({ label: "Introduction" });
     expect(numberedHeading("Chapter 3")).toEqual({ label: "Chapter 3" });

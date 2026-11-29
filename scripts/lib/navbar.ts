@@ -676,6 +676,7 @@ export function navbarCss(): string {
     `.fa-nav-pop-title{padding:4px ${NAV_PAD_PX}px;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.8}`,
     // A bullet is a dot, not a 32px mark: its column is the dot's width.
     `.fa-nav-glyph.fa-nav-bullet{flex-basis:8px}`,
+    `.fa-nav-glyph.fa-nav-long{font-size:11px;letter-spacing:-.02em;white-space:nowrap}`,
     `.fa-nav-glyph.fa-nav-bullet:empty{flex-basis:0;margin-inline-end:-8px}`,
     // THE DRAG EDGE (owner, 2026-11-10, option D): the open bar's right edge
     // widens it; `wireNavResize` sets `--fa-nav-w` and remembers it.
@@ -887,7 +888,9 @@ function mark(i: NavItem, c: Ctx): string {
   const glyph = i.icon ?? i.label.slice(0, 1).toUpperCase();
   // A bullet (or no mark at all) takes a dot's width, not a 32px mark's.
   const bullet = glyph === "\u00b7" || glyph === "" ? " fa-nav-bullet" : "";
-  return `<span class="fa-nav-glyph fa-nav-tone${bullet}"${tone} aria-hidden="true">${esc(glyph)}</span>`;
+  // A number longer than the mark holds at full size (`II.1`, `IV.12`) is set smaller, not cut.
+  const long = glyph.length > 3 ? " fa-nav-long" : "";
+  return `<span class="fa-nav-glyph fa-nav-tone${bullet}${long}"${tone} aria-hidden="true">${esc(glyph)}</span>`;
 }
 
 function itemHtml(i: NavItem, c: Ctx): string {
@@ -1789,7 +1792,13 @@ export function documentIndexOf(html: string, label: string = RAIL_SECTION_LABEL
       .replace(/\s+/g, " ")
       .trim();
     if (!text) continue;
-    const { icon, label: rest } = numberedHeading(text);
+    // A heading the page has numbered itself (`<span class="fa-num">II.1</span>`,
+    // a paper's hierarchical number) gives that number to the mark as it is:
+    // `II.1`, `A`, `II.1.3` (owner, 2026-11-29: "why are chapters not numbers on LHS?").
+    const own = /<span class="fa-num">([^<]+)<\/span>/.exec(m[3])?.[1]?.trim();
+    const { icon, label: rest } = own && text.startsWith(own) && text.slice(own.length).trim()
+      ? { icon: own, label: text.slice(own.length).trim() }
+      : numberedHeading(text);
     flat.push({ href: `#${m[2]}`, label: rest, ...(icon ? { icon } : {}), ...(m[1].toLowerCase() === "h3" ? { depth: 1 } : {}) });
   }
   // SUB-SECTIONS FOLD UNDER THEIR SECTION (bean `r2ld`): an h3 becomes a
