@@ -28,6 +28,16 @@ describe("∀ Lean icon in the block gutter (owner, 2026-11-19)", () => {
     expect(a).toContain('data-lean-status="compiled"');
     expect(a).toContain('data-lean-src="https://x/y.lean#L3"');
     expect(a).toContain('data-lean-doc="../lean/A.html#A.b"');
+    expect(a).not.toContain("data-lean-node");
+  });
+
+  test("the declaration's KG node and its renderer are carried together, or not at all", () => {
+    const a = leanDataAttrs({ decl: "A.b", node: "../lean/data/d/A.b.jsonld", module: "../lean/data/m/A.jsonld", render: "../lean/lean-decl.js", css: "../lean/style.css" });
+    expect(a).toContain('data-lean-node="../lean/data/d/A.b.jsonld"');
+    expect(a).toContain('data-lean-render="../lean/lean-decl.js"');
+    expect(a).toContain('data-lean-mod="../lean/data/m/A.jsonld"');
+    expect(a).toContain('data-lean-css="../lean/style.css"');
+    expect(leanDataAttrs({ decl: "A.b", node: "../lean/data/d/A.b.jsonld", module: "m", css: "c" })).not.toContain("data-lean-");
   });
 
 });
@@ -63,6 +73,29 @@ describe.skipIf(!HD)("∀ Lean icon: the runtime, in happy-dom", () => {
     expect(hrefs).toEqual(["../lean/A.html#A.b", "https://x/y.lean#L3"]);
     // Not the 📣's links: the box stays where it was.
     expect(panel.querySelector("a[data-fa-link]")).toBeNull();
+  });
+
+  test("with a KG node, the ∀ panel draws the rendered declaration through the render's own script", () => {
+    const { w, d, box } = page({ decl: "A.b", status: "compiled", docs: "../lean/d/A.b/", node: "../lean/data/d/A.b.jsonld", module: "../lean/data/m/A.jsonld", render: "../lean/lean-decl.js", css: "../lean/style.css" });
+    const calls: Array<{ holder: unknown; o: unknown }> = [];
+    (w as unknown as { faLeanDecl: unknown }).faLeanDecl = { render: (holder: unknown, o: unknown) => calls.push({ holder, o }) };
+    (box.querySelector(".ba-lean") as unknown as HTMLElement).click();
+    const holder = d.querySelector(".fa-block-panel .bp-lean-node");
+    expect(holder).not.toBeNull();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.holder).toBe(holder);
+    expect(calls[0]!.o).toEqual({ node: "https://example.test/lean/data/d/A.b.jsonld", fallback: { module: "https://example.test/lean/data/m/A.jsonld", name: "A.b" }, compact: true });
+    expect(d.querySelector('link[rel="stylesheet"][href="https://example.test/lean/style.css"]')).not.toBeNull();
+    // The links stay below it.
+    expect(Array.from(d.querySelectorAll(".fa-block-panel a.bp-lean-link")).map((a) => a.getAttribute("href"))).toEqual(["../lean/d/A.b/"]);
+  });
+
+  test("without the renderer on the page, the panel loads the render's script", () => {
+    const { d, box } = page({ decl: "A.b", node: "../lean/data/d/A.b.jsonld", render: "../lean/lean-decl.js" });
+    (box.querySelector(".ba-lean") as unknown as HTMLElement).click();
+    expect(d.querySelector('script[src="https://example.test/lean/lean-decl.js"]')).not.toBeNull();
+    // Loading, or (happy-dom fetches nothing) the failure, naming where it tried.
+    expect(d.querySelector(".fa-block-panel .bp-lean-node")!.textContent).toMatch(/Loading the rendered declaration|could not be loaded from https:\/\/example\.test\/lean\/lean-decl\.js/);
   });
 
   test("a declaration the rendered docs do not list shows only its source", () => {
