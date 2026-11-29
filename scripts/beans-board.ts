@@ -21,7 +21,21 @@
  * ```
  * index.html    the page: `<div data-fa-workplan data-fa-workplan-only="beans">`
  * index.json    folio-bean-index/v1, fetched by the page (relative URL)
+ * <id>/index.html      ONE bean, rendered: its own IRI, `<board>/<id>/`
+ * <id>/index.jsonld    the same bean as a JSON-LD node whose `@id` is that IRI
  * ```
+ *
+ * ## Every bean has its own IRI
+ *
+ * Owner, 2026-11-29: *"beans need their own IRI and rendering in KG (and
+ * linked from beans page)"*, and *"not ? , not #, proper IRI for bean"*. A
+ * `?q=` search or a `#` fragment names a VIEW of the board, not the bean. So
+ * each bean is a path, `<board>/<id>/`, serving a page that renders it with no
+ * script, and a JSON-LD node naming the same IRI. The node's `@id` is the
+ * relative `./`, which resolves to that path whether it is read from the
+ * page's embedded block or from `index.jsonld` beside it, so no site address
+ * has to be passed in. Each item of `index.json` carries `page: "<id>/"`, and
+ * `work-plan.js` links a bean there when it is present.
  *
  * The page carries no navbar of its own: a folio's publish rails every
  * standalone page (`rail-standalone-pages.ts --foreign-site`).
@@ -40,6 +54,9 @@
  * @module scripts/beans-board
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { remark } from "remark";
+import remarkGfm from "remark-gfm";
+import remarkHtml from "remark-html";
 import { join, resolve } from "node:path";
 
 import { detectRepoUrl } from "../src/core/git-refs.js";
@@ -122,6 +139,120 @@ ${inlineSafe(asset("js/work-plan.js"), "script")}
 `;
 }
 
+/** One bean's fields, as `beanPage` reads them. */
+export interface BeanPageInput {
+  id: string;
+  title: string;
+  status: string;
+  type: string;
+  priority: string;
+  parent: string;
+  blocking: string[];
+  blockedBy: string[];
+  createdAt?: string;
+  updatedAt?: string;
+  /** The bean's Markdown body. */
+  body: string;
+  /** Where the bean's file is on the forge, or undefined. */
+  source?: string;
+  edit?: string;
+}
+
+/** The DCMI and schema.org terms a bean node uses. Standard terms only. */
+const BEAN_CONTEXT = {
+  dcterms: "http://purl.org/dc/terms/",
+  schema: "https://schema.org/",
+} as const;
+
+/**
+ * A bean as a JSON-LD node. `@id` is `./` (see the module note), and every
+ * other bean it names is `../<id>/`, the sibling IRI.
+ */
+export function beanNode(b: BeanPageInput, title: (id: string) => string | undefined): Record<string, unknown> {
+  const ref = (id: string) => ({ "@id": `../${id}/`, "dcterms:identifier": id, ...(title(id) ? { "dcterms:title": title(id) } : {}) });
+  return {
+    "@context": BEAN_CONTEXT,
+    "@id": "./",
+    "@type": "schema:CreativeWork",
+    "dcterms:identifier": b.id,
+    "dcterms:title": b.title,
+    "schema:additionalType": b.type,
+    "schema:creativeWorkStatus": b.status,
+    ...(b.priority ? { "schema:keywords": `priority:${b.priority}` } : {}),
+    ...(b.createdAt ? { "dcterms:created": b.createdAt } : {}),
+    ...(b.updatedAt ? { "dcterms:modified": b.updatedAt } : {}),
+    ...(b.parent ? { "dcterms:isPartOf": ref(b.parent) } : {}),
+    ...(b.blockedBy.length ? { "dcterms:requires": b.blockedBy.map(ref) } : {}),
+    ...(b.blocking.length ? { "dcterms:isRequiredBy": b.blocking.map(ref) } : {}),
+    ...(b.source ? { "dcterms:source": { "@id": b.source } } : {}),
+    "dcterms:description": b.body.trim(),
+  };
+}
+
+/** One bean's page: rendered with no script, and its JSON-LD node embedded. */
+export function beanPage(
+  b: BeanPageInput,
+  opts: { boardTitle: string; harness: string; title: (id: string) => string | undefined; children: string[] },
+): string {
+  const link = (id: string) => {
+    const t = opts.title(id);
+    return t === undefined
+      ? `<code>${esc(id)}</code> (not in this store)`
+      : `<a href="../${encodeURIComponent(id)}/">${esc(t)}</a> <code>${esc(id)}</code>`;
+  };
+  const list = (ids: string[]) => (ids.length ? `<ul>${ids.map((i) => `<li>${link(i)}</li>`).join("")}</ul>` : "none");
+  const body = String(remark().use(remarkGfm).use(remarkHtml, { sanitize: true }).processSync(b.body));
+  const rows: [string, string][] = [
+    ["Id", `<code>${esc(b.id)}</code>`],
+    ["Status", esc(b.status)],
+    ["Type", esc(b.type)],
+    ["Priority", esc(b.priority || "—")],
+    ["Part of", b.parent ? link(b.parent) : "—"],
+    ["Blocked by", list(b.blockedBy)],
+    ["Blocks", list(b.blocking)],
+    ["Contains", list(opts.children)],
+    ["Created", esc(b.createdAt ?? "—")],
+    ["Updated", esc(b.updatedAt ?? "—")],
+  ];
+  const node = JSON.stringify(beanNode(b, opts.title), null, 2);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(b.title)} (${esc(b.id)})</title>
+<link rel="alternate" type="application/ld+json" href="index.jsonld">
+<script type="application/ld+json">
+${inlineSafe(node, "script")}
+</script>
+<style>
+${inlineSafe(tokenBlock(opts.harness), "style")}
+body { margin: 0; padding: 1rem 1.5rem 3rem; font-family: var(--fa-font-sans); background: Canvas; color: CanvasText; max-width: 60rem; }
+.bb-head h1 { font-size: var(--fa-text-xl); margin: 0.5rem 0 0.25rem; }
+.bb-head p, .bb-meta { font-size: var(--fa-text-sm); }
+.bb-meta th { text-align: left; padding: 0.2rem 1rem 0.2rem 0; vertical-align: top; font-weight: 600; }
+.bb-meta td { padding: 0.2rem 0; }
+.bb-meta ul { margin: 0; padding-left: 1.1rem; }
+.bb-body { margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+<header class="bb-head">
+<p><a href="../">${esc(opts.boardTitle)}</a></p>
+<h1>${esc(b.title)}</h1>
+<p>${[b.source ? `<a href="${esc(b.source)}">source</a>` : "", b.edit ? `<a href="${esc(b.edit)}">edit</a>` : "", `<a href="index.jsonld">JSON-LD</a>`].filter(Boolean).join(" · ")}</p>
+</header>
+<table class="bb-meta"><tbody>
+${rows.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join("\n")}
+</tbody></table>
+<section class="bb-body">
+${body}
+</section>
+</body>
+</html>
+`;
+}
+
 function main(): void {
   const repo = resolve(arg("repo") ?? process.cwd());
   const out = arg("out");
@@ -141,9 +272,37 @@ function main(): void {
     process.exit(3);
   }
   const index = beanIndexOf(beans, { repoRoot: repo, repoWeb });
+  const boardTitle = arg("title") ?? "Plans and work";
+  const doc = index.document as {
+    fileWeb: string;
+    fileRef: string;
+    items: (Omit<BeanPageInput, "body" | "source" | "edit"> & { file: string; page?: string })[];
+    plan?: { milestones?: { id: string; page?: string }[] };
+  };
+  // Each bean's IRI, relative to the index, so the board links it.
+  for (const it of doc.items) it.page = `${encodeURIComponent(it.id)}/`;
+  for (const m of doc.plan?.milestones ?? []) m.page = `${encodeURIComponent(m.id)}/`;
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "index.json"), JSON.stringify(index.document, null, 2) + "\n");
-  writeFileSync(join(out, "index.html"), boardPage({ title: arg("title") ?? "Plans and work", repoWeb, harness }));
+  writeFileSync(join(out, "index.html"), boardPage({ title: boardTitle, repoWeb, harness }));
+  const titles = new Map(doc.items.map((i) => [i.id, i.title]));
+  const bodies = new Map(index.beans.map((b) => [b.id, b.body]));
+  const children = new Map<string, string[]>();
+  for (const i of doc.items) if (i.parent) children.set(i.parent, [...(children.get(i.parent) ?? []), i.id]);
+  const forge = (verb: string, file: string) =>
+    `${doc.fileWeb}/${verb}/${encodeURI(doc.fileRef)}/${file.split("/").map(encodeURIComponent).join("/")}`;
+  for (const it of doc.items) {
+    const b: BeanPageInput = {
+      ...it,
+      body: bodies.get(it.id) ?? "",
+      source: doc.fileWeb && it.file ? forge("blob", it.file) : undefined,
+      edit: doc.fileWeb && it.file ? forge("edit", it.file) : undefined,
+    };
+    const dir = join(out, it.id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "index.html"), beanPage(b, { boardTitle, harness, title: (id) => titles.get(id), children: children.get(it.id) ?? [] }));
+    writeFileSync(join(dir, "index.jsonld"), JSON.stringify(beanNode(b, (id) => titles.get(id)), null, 2) + "\n");
+  }
   const open = beans.filter((b) => b.status === "todo" || b.status === "in-progress" || b.status === "draft").length;
   console.log(
     `beans-board: ${beans.length} bean(s) (${open} open), ${index.edges.length} block edge(s) -> ${join(out, "index.html")}`,

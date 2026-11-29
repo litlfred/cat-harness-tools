@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { BeanNode } from "../beans.ts";
-import { boardPage } from "../beans-board.ts";
+import { beanNode, beanPage, boardPage, type BeanPageInput } from "../beans-board.ts";
 import { BEAN_INDEX_SCHEMA, beanIndexOf } from "../lib/bean-index.ts";
 import { HARNESS_ROOT } from "../lib/roots.ts";
 
@@ -62,5 +62,32 @@ describe("boardPage", () => {
     // more: an unescaped `</script` inside an inlined file would add one.
     expect(html.match(/<\/script/gi)?.length).toBe(2);
     expect(html.match(/<\/style/gi)?.length).toBe(2);
+  });
+});
+
+describe("each bean has its own IRI (owner, 2026-11-29)", () => {
+  const b: BeanPageInput = {
+    id: "x-ab12", title: "A <bean>", status: "todo", type: "task", priority: "high", parent: "x-root",
+    blocking: [], blockedBy: ["x-gone"], body: "Some **text**.\n\n<script>alert(1)</script>",
+    source: "https://example.test/blob/b/x.md",
+  };
+  const title = (id: string) => (id === "x-root" ? "Root" : undefined);
+
+  test("the JSON-LD node names the page's own path, and its neighbours as sibling paths", () => {
+    const n = beanNode(b, title);
+    expect(n["@id"]).toBe("./");
+    expect(n["dcterms:identifier"]).toBe("x-ab12");
+    expect((n["dcterms:isPartOf"] as { "@id": string })["@id"]).toBe("../x-root/");
+  });
+
+  test("the page renders the bean with no script, escapes its title and drops raw HTML from the body", () => {
+    const html = beanPage(b, { boardTitle: "Work plan", harness: HARNESS_ROOT, title, children: [] });
+    expect(html).toContain("<h1>A &lt;bean&gt;</h1>");
+    expect(html).toContain("<strong>text</strong>");
+    expect(html.split(`<section class="bb-body">`)[1]).not.toContain("alert");
+    expect(html).not.toMatch(/<script>alert\(1\)<\/script>/);
+    expect(html).toContain('<a href="../x-root/">Root</a>');
+    expect(html).toContain("x-gone</code> (not in this store)");
+    expect(html).toContain('<script type="application/ld+json">');
   });
 });
