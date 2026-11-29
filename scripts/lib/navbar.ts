@@ -688,6 +688,7 @@ export function navbarCss(): string {
     `.fa-nav-pop-title{padding:4px ${NAV_PAD_PX}px;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.8}`,
     // A bullet is a dot, not a 32px mark: its column is the dot's width.
     `.fa-nav-glyph.fa-nav-bullet{flex-basis:8px}`,
+    `.fa-nav-glyph.fa-nav-long{font-size:11px;letter-spacing:-.02em;white-space:nowrap}`,
     `.fa-nav-glyph.fa-nav-bullet:empty{flex-basis:0;margin-inline-end:-8px}`,
     // THE DRAG EDGE (owner, 2026-11-10, option D): the open bar's right edge
     // widens it; `wireNavResize` sets `--fa-nav-w` and remembers it.
@@ -899,7 +900,9 @@ function mark(i: NavItem, c: Ctx): string {
   const glyph = i.icon ?? i.label.slice(0, 1).toUpperCase();
   // A bullet (or no mark at all) takes a dot's width, not a 32px mark's.
   const bullet = glyph === "\u00b7" || glyph === "" ? " fa-nav-bullet" : "";
-  return `<span class="fa-nav-glyph fa-nav-tone${bullet}"${tone} aria-hidden="true">${esc(glyph)}</span>`;
+  // A number longer than the mark holds at full size (`II.1`, `IV.12`) is set smaller, not cut.
+  const long = glyph.length > 3 ? " fa-nav-long" : "";
+  return `<span class="fa-nav-glyph fa-nav-tone${bullet}${long}"${tone} aria-hidden="true">${esc(glyph)}</span>`;
 }
 
 function itemHtml(i: NavItem, c: Ctx): string {
@@ -1789,6 +1792,10 @@ export const RAIL_SECTION_LABELS = {
  * here and would not be in a validator.
  */
 export function documentIndexOf(html: string, label: string = RAIL_SECTION_LABELS.onThisPage): NavGroup | undefined {
+  // The page's own contents, when it carries one, is the document's whole
+  // shape: parts, chapters, sections (`contentsTreeOf`).
+  const tree = contentsTreeOf(html);
+  if (tree) return { label, icon: "§", items: tree, collapsible: true };
   const flat: NavItem[] = [];
   const re = /<(h2|h3)\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
   for (const m of html.matchAll(re)) {
@@ -1801,7 +1808,13 @@ export function documentIndexOf(html: string, label: string = RAIL_SECTION_LABEL
       .replace(/\s+/g, " ")
       .trim();
     if (!text) continue;
-    const { icon, label: rest } = numberedHeading(text);
+    // A heading the page has numbered itself (`<span class="fa-num">II.1</span>`,
+    // a paper's hierarchical number) gives that number to the mark as it is:
+    // `II.1`, `A`, `II.1.3` (owner, 2026-11-29: "why are chapters not numbers on LHS?").
+    const own = /<span class="fa-num">([^<]+)<\/span>/.exec(m[3])?.[1]?.trim();
+    const { icon, label: rest } = own && text.startsWith(own) && text.slice(own.length).trim()
+      ? { icon: own, label: text.slice(own.length).trim() }
+      : numberedHeading(text);
     flat.push({ href: `#${m[2]}`, label: rest, ...(icon ? { icon } : {}), ...(m[1].toLowerCase() === "h3" ? { depth: 1 } : {}) });
   }
   // SUB-SECTIONS FOLD UNDER THEIR SECTION (bean `r2ld`): an h3 becomes a
@@ -1824,6 +1837,114 @@ export function documentIndexOf(html: string, label: string = RAIL_SECTION_LABEL
   // `§`, not `≡`: at rest the rail shows only this glyph, directly under the
   // avatar, and `≡` there reads as the hamburger #1757 excised.
   return { label, icon: "§", items, collapsible: true };
+}
+
+
+/**
+ * THE DOCUMENT'S WHOLE SHAPE, FOLDED (owner, 2026-11-29: "i wanted to see Vol
+ * hierachy (with chapters, sections etc colllaped intially) on LHS"). A
+ * document page that loads its chapters as the reader reaches them has only
+ * its parts and chapters as headings, so the rail read them as one flat list
+ * with each title's first letter as its mark. Its `<nav class="fa-contents">`
+ * holds the real hierarchy: this reads that nested list into rows, each with
+ * its own rows behind a closed fold, and numbers them as the document does:
+ * a part by its numeral (`II`), a chapter in a part by part and place
+ * (`II.1`), a section below it (`II.1.3`). A number the page gives
+ * (`<span class="fa-num">`) wins; a row outside every part (an introduction,
+ * a preface) has no number and takes a dot rather than a letter.
+ * Undefined when the page has no such list, or one of fewer than two rows.
+ */
+export function contentsTreeOf(html: string): NavItem[] | undefined {
+  const start = html.search(/<nav\b[^>]*\bclass="[^"]*\bfa-contents\b[^"]*"/);
+  if (start < 0) return undefined;
+  const end = html.indexOf("</nav>", start);
+  if (end < 0) return undefined;
+  const body = html.slice(start, end);
+  type Node = { href: string; text: string; num?: string; kids: Node[] };
+  const roots: Node[] = [];
+  // The list being filled at each depth: an `<ol>` opens the rows of the row
+  // just read (or the top level), `</ol>` returns to its parent's.
+  const stack: Node[][] = [];
+  let last: Node | undefined;
+  for (const t of body.matchAll(/<(\/?)ol\b[^>]*>|<a\b[^>]*\bhref="#([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    if (t[2] === undefined) {
+      if (t[1]) {
+        stack.pop();
+        // Only the first list is the document's: what follows it (a list of
+        // tables, of figures) is not its shape.
+        if (stack.length === 0) break;
+      } else stack.push(stack.length === 0 ? roots : last ? last.kids : stack[stack.length - 1]!);
+      continue;
+    }
+    const level = stack[stack.length - 1];
+    if (!level) continue;
+    const inner = t[3] ?? "";
+    const num = /<span class="fa-num">([^<]+)<\/span>/.exec(inner)?.[1]?.trim();
+    const text = decodeText(inner.replace(/<span class="fa-num">[^<]*<\/span>/, ""));
+    if (!text) continue;
+    last = { href: `#${t[2]}`, text, ...(num ? { num } : {}), kids: [] };
+    level.push(last);
+  }
+  const rows = (nodes: Node[], prefix: string | undefined, depth: number): NavItem[] => {
+    let n = 0;
+    return nodes.map((node) => {
+      const part = /^part\s+([IVXLC]+|[0-9]+)\b[.:]?\s*(.*)$/i.exec(node.text);
+      let icon: string | undefined;
+      let label = node.text;
+      let next: string | undefined;
+      if (part && part[2]!.trim()) {
+        icon = part[1]!.toUpperCase();
+        label = part[2]!.trim();
+        next = icon;
+      } else if (prefix !== undefined) {
+        n++;
+        icon = `${prefix}.${n}`;
+        next = icon;
+      }
+      if (node.num) icon = next = node.num;
+      const kids = node.kids.length ? rows(node.kids, next, depth + 1) : [];
+      return {
+        href: node.href,
+        label,
+        icon: icon ?? "\u00b7",
+        ...(depth ? { depth } : {}),
+        ...(kids.length ? { children: kids, fold: foldOf(kids, depth) } : {}),
+      };
+    });
+  };
+  const items = rows(roots, undefined, 0);
+  const count = (xs: readonly NavItem[]): number => xs.reduce((a, x) => a + 1 + count(x.children ?? []), 0);
+  return count(items) < 2 ? undefined : items;
+}
+
+/** A fold's name: what its rows are, by their depth. */
+function foldOf(kids: readonly NavItem[], depth: number): string {
+  const n = kids.length;
+  if (depth === 0 && kids.some((k) => (k.children ?? []).length)) return n === 1 ? "1 chapter" : `${n} chapters`;
+  return subSections(n);
+}
+
+/**
+ * A heading's text without its markup or entities. Plain text for a label
+ * that `esc` escapes again when it is drawn: tags are stripped until none is
+ * left (one pass can join two halves into a new one), and `&amp;` is decoded
+ * last, so `&amp;lt;` reads as `&lt;`, not `<`.
+ */
+function decodeText(s: string): string {
+  let t = s;
+  for (let prev = ""; prev !== t; ) {
+    prev = t;
+    t = t.replace(/<[^<>]*>/g, "");
+  }
+  return t
+    .replace(/[<>]/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /**
