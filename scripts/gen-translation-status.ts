@@ -629,7 +629,7 @@ export function byStem(nodes: readonly TranslationNode[]): Map<string, Translati
 
 /** A string set's path without its locale: what the same strings are called in every locale. */
 function restOf(stem: string, locale: string): string {
-  return stem.slice(locale.length + 1) || stem;
+  return locale === "" ? stem : stem.slice(locale.length + 1) || stem;
 }
 
 /** A locale, named for a reader: `Spanish (es)`, or the bare code when it has no name. */
@@ -778,7 +778,9 @@ export function sourcePages(
   };
   const groups = byStem(nodes);
   // The same strings in every locale: rest → locale → its catalogue.
-  const locales = [...new Set(nodes.map((n) => n.locale))].sort((a, b) => a.localeCompare(b, "en"));
+  // A shared template (locale "") is not a language: it is linked from each
+  // string set's page as its template, not listed among the locales.
+  const locales = [...new Set(nodes.map((n) => n.locale))].filter((l) => l !== "").sort((a, b) => a.localeCompare(b, "en"));
   // The catalogue where there is one; else the template, which has a page
   // too ("template only"). `byRest` holds catalogues alone: it is what the
   // layer's coverage counts.
@@ -798,13 +800,17 @@ export function sourcePages(
   for (const [stem, files] of groups) {
     const first = files.find((f) => !f.template) ?? files[0]!;
     const iri = iriOf(first);
-    rows.push(`<tr><td><a href="${esc(stem)}/"><code>${esc(stem)}</code></a></td><td>${esc(first.locale)}</td><td>${files.map((f) => (f.template ? ".pot" : ".po")).join(" + ")}</td>` +
+    rows.push(`<tr><td><a href="${esc(stem)}/"><code>${esc(stem)}</code></a></td><td>${first.locale === "" ? `<span class="ts-dim">shared template</span>` : esc(first.locale)}</td><td>${files.map((f) => (f.template ? ".pot" : ".po")).join(" + ")}</td>` +
       `<td>${iri ? `<a href="${esc(iri)}">IRI</a> · <a href="${esc(iri)}.jsonld" type="application/ld+json">.jsonld</a>` : ""}</td></tr>`);
     const back = "../".repeat(stem.split("/").length);
     const rest = restOf(stem, first.locale);
     const catalogue = files.find((f) => !f.template);
     const siblings = anyByRest.get(rest) ?? new Map<string, TranslationNode>();
-    const langs = locales.map((l) => {
+    const shared = siblings.get("");
+    const sharedItem = shared === undefined ? [] : [first.locale === ""
+      ? `<li><span class="ts-lang" aria-current="page">Template (<code>.pot</code>)<span class="ts-meta">${entriesOf(shared)?.length ?? "?"} strings</span></span></li>`
+      : `<li><a href="${back}${esc(rest)}/">Template (<code>.pot</code>)<span class="ts-meta">${entriesOf(shared)?.length ?? "?"} strings</span></a></li>`];
+    const langs = [...sharedItem, ...locales.map((l) => {
       const sib = siblings.get(l);
       if (sib === undefined) return `<li><span class="ts-lang ts-absent">${esc(localeLabel(l))}<span class="ts-meta">no catalogue</span></span></li>`;
       const c = sib.template ? undefined : countsOf(sib);
@@ -812,12 +818,12 @@ export function sourcePages(
       return l === first.locale
         ? `<li><span class="ts-lang" aria-current="page">${inner}</span></li>`
         : `<li><a href="${back}${esc(l)}/${esc(rest)}/" hreflang="${esc(l)}">${inner}</a></li>`;
-    });
+    })];
     const c = catalogue === undefined ? undefined : countsOf(catalogue);
     const stat = (k: string, label: string, n: number, of?: number) =>
       `<div class="ts-stat ts-s-${k}"><b>${n}</b>${label}${of === undefined ? "" : ` <span class="ts-dim">${share(n, of) === null ? "" : `${share(n, of)}%`}</span>`}</div>`;
     const stats = c === undefined
-      ? `<p class="ts-sub">${catalogue === undefined ? "Only a template: no catalogue has been started for this locale." : "The catalogue could not be read."}</p>`
+      ? `<p class="ts-sub">${catalogue === undefined ? (first.locale === "" ? "The shared template: the source strings every language translates. Pick a language above to see its translations." : "Only a template: no catalogue has been started for this locale.") : "The catalogue could not be read."}</p>`
       : `<div class="ts-stats">${stat("total", "strings", c.entries)}${stat("translated", "translated", c.translated, c.entries)}${stat("fuzzy", "fuzzy", c.fuzzy, c.entries)}${stat("untranslated", "untranslated", c.untranslated, c.entries)}</div>${stateBar(c)}`;
     const shown = catalogue ?? files[0]!;
     const entries = entriesOf(shown);

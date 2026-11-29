@@ -81,9 +81,12 @@ export function translationNodes(root: string): TranslationNode[] {
     for (const file of walk(dir)) {
       const id = relative(dir, file).split(sep).join("/");
       const stem = id.replace(ENDING, "");
-      const locale = id.split("/")[0]!;
+      // A file directly under the directory belongs to no locale: it is the
+      // shared template every locale translates (`locale` is "").
+      const slash = id.indexOf("/");
+      const locale = slash === -1 ? "" : id.slice(0, slash);
       const template = id.endsWith(".pot");
-      const rest = stem.slice(locale.length + 1) || stem;
+      const rest = locale === "" ? stem : stem.slice(locale.length + 1) || stem;
       out.push({
         id,
         stem,
@@ -91,8 +94,10 @@ export function translationNodes(root: string): TranslationNode[] {
         template,
         file,
         sourcePath: relative(root, file).split(sep).join("/"),
-        title: `${rest} (${locale}${template ? ", template" : ""})`,
-        description: template
+        title: locale === "" ? `${rest} (template)` : `${rest} (${locale}${template ? ", template" : ""})`,
+        description: locale === ""
+          ? `The shared gettext template of the strings ${rest} holds: what every locale can translate.`
+          : template
           ? `The gettext template of the strings ${rest} holds, extracted for the ${locale} locale: what can be translated.`
           : `The ${locale} gettext catalogue of the strings ${rest} holds: what has been translated, and what is fuzzy.`,
       });
