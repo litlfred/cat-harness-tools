@@ -1440,13 +1440,16 @@ function isExemptMetaNarrativePath(mdOrTsPath?: string): boolean {
 }
 
 const AGENT_TO_AUTHOR_DISCUSSION_RE =
-  /\b(?:owner\s+(?:ruling|directive|instruction|decision|relaxation)|author(?:'s)?\s+(?:ruling|directive|decision|instruction)|the\s+author\s+(?:chose|ruled|decided|requested|instructed|prefers)|per\s+(?:the\s+)?(?:owner|author|user\s+prompt|user\s+request)|as\s+requested\s+by\s+the\s+(?:author|user|owner)|left\s+(?:for|to)\s+the\s+author\s+to\s+decide|ask(?:ing)?\s+the\s+author\s+whether)\b/i;
+  /\b(?:owner\s+(?:ruling|directive|instruction|decision|relaxation)|author(?:'s)?\s+(?:ruling|directive|decision|instruction)|the\s+author\s+(?:chose|ruled|decided|requested|instructed|prefers)|per\s+(?:the\s+)?(?:owner|author|user\s+prompt|user\s+request)|as\s+requested\s+by\s+the\s+(?:author|user|owner)|left\s+(?:for|to)\s+the\s+author\s+to\s+decide|ask(?:ing)?\s+the\s+author\s+whether|(?:electron|minimal-level|multiplicative-family)\s+ruling|ruling\s+(?:below|above|forces)|under\s+(?:this|the)\s+ruling|(?:is|are)\s+not\s+ruled(?!\s+out)|the\s+ruled\s+(?:electron|nucleon|muon|tau|hadron|word)|(?:G\d+|structural)\s+directive(?:'s)?|backup\s+(?:trefoil-electron\s+)?(?:model|tower))\b/i;
 
 const AGENT_TO_EDITOR_DISCUSSION_RE =
-  /\b(?:for\s+the\s+(?:editor|reviewer|adjudicator)|editorial\s+(?:pass|split|cleanup|triage|sweep|fix)|moved\s+(?:out\s+of|here\s+from)\s+(?:chapter|section)\b|split\s+(?:out\s+)?from\s+(?:block|the\s+earlier\s+block)\b|(?:promoted|demoted)\s+(?:from|to)\s+(?:a\s+)?(?:remark|conjecture|proposition|theorem|lemma)\b|\bQA\s+(?:sweep|sidecar|gate|checkers?)\b|\bvoice[- ](?:leak|audit)\b|\breviewer\s+entry\s+on\s+the\s+sidecar\b|\bdetangler\s+(?:pass|sweep|audit|gate)\b)/i;
+  /(?:^\s*\*\*Status:\s+[^*]+\*\*|\b(?:for\s+the\s+(?:editor|reviewer|adjudicator)|editorial\s+(?:pass|split|cleanup|triage|sweep|fix)|moved\s+(?:out\s+of|here\s+from)\s+(?:chapter|section)\b|split\s+(?:out\s+)?from\s+(?:block|the\s+earlier\s+block)\b|(?:promoted|demoted)\s+(?:from|to)\s+(?:a\s+)?(?:remark|conjecture|proposition|theorem|lemma)\b|demoted\s+statement|(?:earlier|previous)\s+(?:drafts?|versions?|revisions?|statements?|formulations?|wording|records?)|no\s+tier\s+is\s+changed\s+by\s+this\s+edit|fails\s+the\s+render\s+gate|grepping\s+for|topic\s+grep|options\s+that\s+were\s+considered\s+and\s+not\s+taken|left\s+as\s+a\s+one-token\s+fix|both\s+are\s+migrated|(?:followed|contradicted)\s+by\s+\w+\s*(?:content\s+)?blocks?|\bQA\s+(?:sweep|sidecar|gate|checkers?)\b|\bvoice[- ](?:leak|audit)\b|\breviewer\s+entry\s+on\s+the\s+sidecar\b|\bdetangler\s+(?:pass|sweep|audit|gate)\b))/i;
 
 const AGENT_TO_CODER_DISCUSSION_RE =
-  /\b(?:for\s+the\s+(?:coder|implementer|developer)|producer\s+script|in\s+the\s+test\s+suite|(?:unit|regression)\s+tests?\s+(?:pass|fail|check|cover)|CI\s+(?:gate|pipeline|workflow|runner)|type-?check(?:er|ing)?\s+(?:passes|fails)|JSON\s+sidecars?|\bfloat64\b|\bmp\.dps\b|(?:we|I)\s+(?:refactored|hardcoded|wired\s+up)|CLI\s+flags?\b)/i;
+  /\b(?:for\s+the\s+(?:coder|implementer|developer)|producer\s+script|Python\s+compute\s+scripts?|in\s+the\s+test\s+suite|(?:unit|regression)\s+tests?\s+(?:pass|fail|check|cover)|CI\s+(?:gate|pipeline|workflow|runner)|type-?check(?:er|ing)?\s+(?:passes|fails)|JSON\s+sidecars?|\bfloat64\b|\bmp\.dps\b|unregenerated|hard-coded|not\s+wired|formal\s+module\s+backing\s+this\s+label|classifier(?:'s)?\s+regex|Lean\s+build|(?:we|I)\s+(?:refactored|hardcoded|wired\s+up)|CLI\s+flags?\b)/i;
+
+const AGENT_TO_CODER_RAW_PATH_RE =
+  /(?:schemas\/[\w/-]+\.ts|computations\/[\w./-]+\.witness\.json|generated\s+by\s+`?[\w-]+\.py`?)/i;
 
 function stripProseLineForMetaScan(raw: string): string {
   return raw
@@ -1480,6 +1483,7 @@ export function checkVoiceNoInternalDiscussion(paths: CheckerPaths): CheckerResu
       }
       if (inFence) continue;
       const clean = stripProseLineForMetaScan(raw);
+      const rawNoMath = raw.replace(/\$\$[^$\n]*\$\$/g, " ").replace(/\$[^$\n]*\$/g, " ");
       if (AGENT_TO_AUTHOR_DISCUSSION_RE.test(clean)) {
         hits.push({
           file: paths.md,
@@ -1492,7 +1496,10 @@ export function checkVoiceNoInternalDiscussion(paths: CheckerPaths): CheckerResu
           line: i + 1,
           text: `agent-to-editor: ${raw.trim().slice(0, 200)}`,
         });
-      } else if (!allowCode && AGENT_TO_CODER_DISCUSSION_RE.test(clean)) {
+      } else if (
+        !allowCode &&
+        (AGENT_TO_CODER_DISCUSSION_RE.test(clean) || AGENT_TO_CODER_RAW_PATH_RE.test(rawNoMath))
+      ) {
         hits.push({
           file: paths.md,
           line: i + 1,
@@ -1525,7 +1532,7 @@ export function checkVoiceNoInternalDiscussion(paths: CheckerPaths): CheckerResu
 }
 
 const AGENT_AUDIT_UPDATE_RE =
-  /\b(?:updated\s+(?:after|following|per)\s+(?:the\s+)?audit|audit\s+(?:update|pass|sweep|confirmed|verified)|post-audit|re-audited|verified\s+against\s+(?:the\s+)?(?:witness|producer\s+script)|reconciled\s+(?:with|against)\s+(?:the\s+)?(?:witness|script|audit)|checked\s+against\s+the\s+script|per\s+(?:the\s+)?20\d{2}[-/]\d{2}(?:[-/]\d{2})?\s+audit)\b/i;
+  /(?:^\s*##+\s+Witness\s+scope\b|\b(?:updated\s+(?:after|following|per)\s+(?:the\s+)?audit|audit\s+(?:update|pass|sweep|confirmed|verified)|post-audit|re-audited|verified\s+against\s+(?:the\s+)?(?:witness|producer\s+script)|reconciled\s+(?:with|against)\s+(?:the\s+)?(?:witness|script|audit)|checked\s+against\s+the\s+script|per\s+(?:the\s+)?20\d{2}[-/]\d{2}(?:[-/]\d{2})?\s+audit|measured\s+in\s+exact\s+arithmetic\s+at\s+\d+\s+digits\s*\(\d+\/\d+\s+checks\)|measured\*?\*?\s*\(\d+\s+occurrences\s+across\s+the\s+text\)|a\s+re-measurement\s+should\s+count|corpus\s+claims\s+have\s+been\s+caught|measured\s+rather\s+than\s+inferred)\b)/i;
 
 export function checkVoiceAgentAuditUpdate(paths: CheckerPaths): CheckerResult {
   if (!paths.md || !existsSync(paths.md)) return { result: "pass", hits: [] };
