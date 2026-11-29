@@ -203,9 +203,10 @@ test.describe("landing: every icon in the strip is named on hover and on keyboar
     // row (2026-10-05 dropped processes and kg, bean `82qs`).
     const declared = (JSON.parse(readFileSync(join(HARNESS_ROOT, "cat-harness.json"), "utf-8"))
       .navbarIcons as string[]).filter((i) => i !== "close");
-    // The light/dark switch, the Folio icon (owner, 2026-11-13) and the rail's
-    // own Harnesses icon, which the row carries along.
-    const extra = 2 + (await page.locator(".side-bar > .fa-nav-icons > .fa-nav-harnesses").count());
+    // The light/dark switch, the Folio icon (owner, 2026-11-13), the pin
+    // (cat-harness#1430) and the rail's own Harnesses icon, which the row
+    // carries along.
+    const extra = 3 + (await page.locator(".side-bar > .fa-nav-icons > .fa-nav-harnesses").count());
     expect(n).toBe(declared.length + extra);
     for (let i = 0; i < n; i++) {
       const box = (await icons.nth(i).boundingBox())!;
