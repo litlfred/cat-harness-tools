@@ -96,6 +96,8 @@ describe("a string set's page shows its strings, its stats and its languages", (
   writeFileSync(join(root, "translations", "es", "note.po"), FUZZY);
   writeFileSync(join(root, "translations", "fr", "note.po"), PO);
   writeFileSync(join(root, "translations", "fr", "other.po"), PO);
+  // The shared template sits directly under the directory: no locale.
+  writeFileSync(join(root, "translations", "note.pot"), PO);
   const nodes = translationNodes(root);
   const texts = new Map(nodes.map((n) => [n.id, n.locale === "es" ? FUZZY : PO]));
   const { pages } = sourcePages("acme", nodes, () => undefined, (n) => texts.get(n.id));
@@ -121,6 +123,15 @@ describe("a string set's page shows its strings, its stats and its languages", (
     expect(es).toContain('aria-current="page">Spanish (es)');
     expect(es).toContain('<a href="../../fr/note/" hreflang="fr">French (fr)<span class="ts-meta">50% · 1/2');
     expect(pages.get("fr/other")!).toContain("Spanish (es)<span class=\"ts-meta\">no catalogue");
+  });
+
+  test("a shared template is the string set's template, not a language", () => {
+    expect(nodes.find((n) => n.id === "note.pot")!.locale).toBe("");
+    expect(es).toContain('<a href="../../note/">Template (<code>.pot</code>)');
+    expect(es).not.toContain("note.pot<span");
+    const tpl = pages.get("note")!;
+    expect(tpl).toContain('aria-current="page">Template (<code>.pot</code>)');
+    expect(tpl).toContain('<a href="../es/note/" hreflang="es">Spanish (es)');
   });
 
   test("the layer's page shows each language's coverage and each string set by language", () => {
