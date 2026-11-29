@@ -255,15 +255,19 @@ export function stripFlags(js: string, css: string, rowJs: string): ViewerNavFla
   const body = at < 0 ? "" : js.slice(at, js.indexOf("\n  function ", at + 10));
   // THE ROW'S CONTROLS ARE BUILT IN `navbar-row.js` (beans `lhvt`, `9rq1`);
   // only the light/dark switch is still `docs-ui.js`'s, in `mountNavIconRow`.
-  const built = [...rowJs.matchAll(/el\("(?:a|button|span)",\s*\{([\s\S]*?)\}\)/g)]
-    .map((m) => m[1]!)
-    .filter((o) => /class:\s*"fa-nav-icon\b/.test(o));
+  // A control whose name changes with its state (the pin: "Pin the
+  // navigation open" / "Close the navigation") is tipped by its PAINTER, where
+  // its `aria-label` is written, not at creation; it is accepted only when the
+  // variable it is assigned to has `data-fa-tip` set on it.
+  const built = [...rowJs.matchAll(/(?:var (\w+) = )?el\("(?:a|button|span)",\s*\{([\s\S]*?)\}\)/g)]
+    .map((m) => ({ opts: m[2]!, painted: m[1] !== undefined && rowJs.includes(`${m[1]}.setAttribute("data-fa-tip"`) }))
+    .filter((c) => /class:\s*"fa-nav-icon\b/.test(c.opts));
   // The light/dark switch is NAMED BY A PAINTER (its name changes with the
   // scheme), so its tooltip is written where its `aria-label` is, not at
   // creation. Accepted only when that painter writes both.
   const switchVar = /var (\w+) = el\("button",\s*\{[^}]*fa-nav-scheme/.exec(body)?.[1];
   const paintsTip = switchVar !== undefined && body.includes(`${switchVar}.setAttribute("data-fa-tip"`);
-  const untipped = built.filter((o) => !/"data-fa-tip":/.test(o) && !(/fa-nav-scheme/.test(o) && paintsTip));
+  const untipped = built.filter((c) => !/"data-fa-tip":/.test(c.opts) && !c.painted && !(/fa-nav-scheme/.test(c.opts) && paintsTip));
   // The switch itself is now built in `docs-ui.js` alone, so it is not among
   // `built`; its painter is required to write the tooltip all the same.
   if (at < 0 || built.length === 0 || untipped.length > 0 || !paintsTip || !paintsTips(css, ".side-bar")) {

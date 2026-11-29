@@ -1183,7 +1183,7 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     "html.fa-bp .fa-hot+.fa-sec-actions>.ba-ic" + ON +
     // Its feedback link is the panel's content, not a second icon on the page.
     "html.fa-bp .fa-sec-actions>a{display:none}html.fa-bp .fa-block-panel .fa-sec-actions>a{display:block;margin:.5rem 0;padding:.55rem .7rem;border:1px solid #8885;border-radius:8px;text-decoration:none}" +
-    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean{width:20px;height:20px;border:0;background:none;font-size:13px;opacity:.35;filter:grayscale(1)}" +
+    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean{width:20px;height:20px;border:0;background:none;font-size:13px;opacity:.75;filter:none}" +
     "html.fa-bp .block-actions>.ba-trigger .ba-n{top:-4px;right:-6px;font-size:9px;padding:0 3px}" +
     "html.fa-bp .block-actions:hover>.ba-trigger,html.fa-bp .ba-trigger:focus-visible,html.fa-bp .ba-trigger[aria-expanded=true],html.fa-bp :not(.main-content,.fa-doc,main):hover>.block-actions>.ba-trigger,html.fa-bp p:has(+.fa-blk:hover)>.block-actions>.ba-trigger" + ON +
     // Owner, 2026-11-09: "anchor is only highlighted on the content block it
@@ -1207,7 +1207,15 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     // a tinted tile with an accent ring at all times, hovered or not.
     "html.fa-bp .block-actions>.ba-bookmark[aria-pressed=true]{opacity:1;filter:none;background:color-mix(in srgb,var(--link,#0b5cad) 24%,transparent);box-shadow:inset 0 0 0 1.5px var(--link,#0b5cad)}" +
     "html.fa-bp .block-actions>.ba-bookmark[aria-pressed=true]:hover{background:color-mix(in srgb,var(--link,#0b5cad) 34%,transparent)}" +
-    "html.fa-bp .main-content .anchor-heading svg{visibility:visible;opacity:.35;filter:grayscale(1)}" +
+    // Owner, 2026-11-29: "lost anchors on RHS" and "dont make the icons so
+    // opaqye whn not fovered". At .35 and in grey the 🔗 and 📣 all but
+    // vanished on the dark scheme's backdrop. At rest they are now in their
+    // own colour at .75, and full strength under the pointer as before.
+    "html.fa-bp .main-content .anchor-heading svg{visibility:visible;opacity:.75;filter:none}" +
+    // Pressing a 🔗 copies its address (owner, same day: "need to be able to
+    // copy ancor value"); the tile turns green for two seconds, as the
+    // panel's copy-link button does.
+    "html.fa-bp .main-content .anchor-heading.ba-copied{background:#2e7d32}html.fa-bp .main-content .anchor-heading.ba-copied svg{opacity:1;color:#fff}" +
     // Owner, 2026-11-10: "make RHS grill icons 50% bigger on laptop". From
     // laptop width up, the 🔗, 📣 and 🔖 are half again as big (20px -> 30px
     // tiles, 1rem -> 1.5rem link icon) and the right gutter widens to fit,
@@ -1592,6 +1600,76 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     hot = h;
     if (hot) hot.classList.add("fa-hot");
   });
+  // ── A TITLE IS ITS OWN ANCHOR ───────────────────────────────────────────
+  // Owner, 2026-11-29: a title like "Conjecture Topological mass formula
+  // (Archimedean)", clicked, scrolls its block to just below the top of the
+  // window, clear of the DRAFT band and the top bar, and the address bar
+  // takes the anchored link; "general rule", so for every content block and
+  // node kind, and for section headings too.
+  //
+  // A block is \`<p><a id="X"></a><a class="fa-block-kind">Kind</a>
+  // <strong>Title.</strong> …\`: its title is the first <strong> of a
+  // paragraph that opens with an empty \`a[id]\`. The kind keeps its own link
+  // (every block of that kind). A heading is any h2–h6 with an id.
+  const TITLE_CSS = "html.fa-bp .main-content :is(h2,h3,h4,h5,h6)[id],html.fa-bp .main-content p>a[id]:first-child~strong:first-of-type{cursor:pointer}";
+  const titleTarget = (t) => {
+    if (!t || !t.closest || t.closest("a, button, input, textarea, select, .fa-block-panel, nav, .side-bar")) return null;
+    const h = t.closest(".main-content :is(h2,h3,h4,h5,h6)[id]");
+    if (h) return { id: h.id, el: h };
+    const st = t.closest(".main-content p > strong");
+    if (!st) return null;
+    const p = st.parentElement, a = p.firstElementChild;
+    if (!a || a.tagName !== "A" || !a.id || a.textContent.trim() || p.querySelector(":scope > strong") !== st) return null;
+    return { id: a.id, el: p };
+  };
+  // The bars fixed or stuck to the top of the window, stacked: the DRAFT
+  // band at 0, the site bar under it, and so on down while each starts where
+  // the last ends. A band is wide and is not a full-height layer.
+  const topChrome = () => {
+    const bars = [];
+    for (const e of document.body ? document.body.querySelectorAll("*") : []) {
+      const pos = getComputedStyle(e).position;
+      if (pos !== "fixed" && pos !== "sticky") continue;
+      if (e.closest(".main-content")) continue;
+      const r = e.getBoundingClientRect();
+      if (r.bottom <= 0 || r.height > window.innerHeight * 0.4 || r.width < window.innerWidth * 0.5) continue;
+      bars.push(r);
+    }
+    bars.sort((a, b) => a.top - b.top);
+    let bottom = 0;
+    for (const r of bars) if (r.top <= bottom + 1) bottom = Math.max(bottom, r.bottom);
+    return bottom;
+  };
+  document.addEventListener("click", (e) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (window.getSelection && String(window.getSelection()).length) return; // selecting text, not navigating
+    const hit = titleTarget(e.target);
+    if (!hit) return;
+    const url = location.href.replace(/#.*$/, "") + "#" + encodeURIComponent(hit.id).replace(/%3A/g, ":").replace(/%2F/g, "/");
+    try { history.pushState(null, "", url); } catch { /* the scroll still happens */ }
+    const top = window.scrollY + hit.el.getBoundingClientRect().top - topChrome() - 8;
+    // Instant: a smooth scroll down a long document stops short while lazy
+    // content above it still settles (page-layout.js, dth-hrh).
+    window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+  });
+  // Named on first approach, so a lazily filled page's 🔗 is named too.
+  document.addEventListener("pointerover", (e) => {
+    const a = e.target.closest && e.target.closest(".main-content a.anchor-heading");
+    if (a && !a.title) a.title = "Copy link to this section";
+  });
+  // A heading's 🔗 still jumps to its section, and now also puts the full
+  // address on the clipboard. Its title says which happened.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest(".main-content a.anchor-heading[href^='#']");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const url = location.href.replace(/#.*$/, "") + a.getAttribute("href");
+    const done = (t) => {
+      a.title = t;
+      a.classList.add("ba-copied");
+      setTimeout(() => { a.classList.remove("ba-copied"); a.title = "Copy link to this section"; }, 2000);
+    };
+    try { navigator.clipboard.writeText(url).then(() => done("Link copied"), () => done(url)); } catch { done(url); }
+  });
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest(".ba-ic");
     if (b && b.hasAttribute("data-fa-pin-control")) return;
@@ -1620,7 +1698,7 @@ export const EDIT_LINKS_RUNTIME = `(() => {
   if (typeof document.documentElement === "object" && document.documentElement && document.documentElement.classList) {
     document.documentElement.classList.add("fa-bp");
     if (!document.getElementById("fa-bp-link-css")) {
-      const st = el("style", { id: "fa-bp-link-css", textContent: LINK_CSS });
+      const st = el("style", { id: "fa-bp-link-css", textContent: LINK_CSS + TITLE_CSS });
       (document.head || document.documentElement).append(st);
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { sectionBoxes(); icons(); });
