@@ -172,6 +172,17 @@ describe("build-instance-site — a checkout that only mounts layers (an IG repo
     expect(r.upstreamMisses).toEqual(["sub/b.html: ../StructureDefinition-x.html"]);
   });
 
+  test("an attribute is read as the browser reads it: entities decoded (qou, 2026-11-30)", async () => {
+    // A Lean declaration named V_B' links data/d/V_B'.jsonld, written href="…V_B&#39;.jsonld".
+    const site = mkdtempSync(join(tmpdir(), "bis-entities-"));
+    mkdirSync(join(site, "data"));
+    writeFileSync(join(site, "data", "V_B'.jsonld"), "{}");
+    writeFileSync(join(site, "index.html"), '<a href="data/V_B&#39;.jsonld">a</a><a href="data/V_B&#x27;.jsonld">b</a><a href="data/W&#39;.jsonld">dead</a>');
+    expect(await pageUrls('<a href="x?a=1&amp;b=2">q</a>')).toEqual(["x?a=1&b=2"]);
+    const r = await checkLinks(site, "/repo/", new Set());
+    expect(r.misses).toEqual(["index.html: data/W'.jsonld"]);
+  });
+
   test("an absolute link to the site's own address is checked too (fhir-harness#380)", async () => {
     // smart-trust-demo's journey actors linked the root ActorDefinition-….html, which no build writes.
     const site = mkdtempSync(join(tmpdir(), "self-links-"));

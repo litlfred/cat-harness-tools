@@ -625,7 +625,22 @@ function htmlFiles(dir: string, ext = ".html"): string[] {
   return out;
 }
 
-/** The href/src/action values of one page, read by an HTML parser. */
+/**
+ * An attribute value as the browser reads it. Bun's HTMLRewriter (lol-html)
+ * returns the raw source text, so `href="x&#39;.jsonld"` came back with the
+ * entity still in it and a declaration named `V_B'` (the Lean render's
+ * `data/d/<name>.jsonld`) was reported unresolved although the file is there
+ * (qou, 2026-11-30: 15 such links).
+ */
+export function decodeAttr(v: string): string {
+  if (!v.includes("&")) return v;
+  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+  return v.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z]+));/g, (m, d?: string, h?: string, n?: string) =>
+    d !== undefined ? String.fromCodePoint(Number(d)) : h !== undefined ? String.fromCodePoint(parseInt(h, 16)) : (named[n!] ?? m),
+  );
+}
+
+/** The href/src/action values of one page, read by an HTML parser, entities decoded. */
 export async function pageUrls(html: string): Promise<string[]> {
   const urls: string[] = [];
   await new HTMLRewriter()
@@ -633,7 +648,7 @@ export async function pageUrls(html: string): Promise<string[]> {
       element(el) {
         for (const a of ["href", "src", "action", "xlink:href"]) {
           const v = el.getAttribute(a);
-          if (v) urls.push(v);
+          if (v) urls.push(decodeAttr(v));
         }
       },
     })
@@ -708,7 +723,7 @@ export async function relinkOutOfScope(site: string, base: string, linkRoot: str
           for (const a of ["href", "src"]) {
             const v = el.getAttribute(a);
             if (!v) continue;
-            const t = targetOf(v, rel, base);
+            const t = targetOf(decodeAttr(v), rel, base);
             if (typeof t !== "string" || t === "outside-base" || served(site, t) || !under.some((r) => t.startsWith(r))) continue;
             const hash = v.indexOf("#");
             el.setAttribute(a, `${root}/${t}${hash >= 0 ? v.slice(hash) : ""}`);
