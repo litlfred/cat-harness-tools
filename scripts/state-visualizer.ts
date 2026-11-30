@@ -2629,10 +2629,10 @@ export function qaPageInputsOf(
   declared: readonly { id: string; title?: string; subgraphs?: string; coversKinds?: readonly string[] }[],
   /**
    * The instances a per-instance visualiser draws a page for. A section whose
-   * visualiser draws none for `s` is not linked: qou's QA pages linked
-   * `health/folio-assistant-sci/` and `attestations/cat-harness-tools/`, which
-   * no writer draws because those layers declare no such directory (qou site
-   * build, 2026-11-30). Absent, every section is linked, as before.
+   * visualiser draws none for `s` is not linked: a site's QA pages linked a
+   * `health/<layer>/` or `attestations/<layer>/` page that no writer draws,
+   * because that layer declares no such directory (a site build, 2026-11-30).
+   * Absent, every section is linked, as before.
    */
   drawnFor?: (visualiser: { id: string; coversKinds?: readonly string[] }) => ReadonlySet<string>,
 ): { decl?: QaDeclaration; sections: QaSectionLink[] } {
