@@ -2626,7 +2626,15 @@ export function projectInstanceSubject(s: InstanceSubject, kinds: readonly strin
 export function qaPageInputsOf(
   v: { sections?: readonly string[] },
   s: Pick<InstanceSubject, "name" | "instanceRoot">,
-  declared: readonly { id: string; title?: string; subgraphs?: string }[],
+  declared: readonly { id: string; title?: string; subgraphs?: string; coversKinds?: readonly string[] }[],
+  /**
+   * The instances a per-instance visualiser draws a page for. A section whose
+   * visualiser draws none for `s` is not linked: a site's QA pages linked a
+   * `health/<layer>/` or `attestations/<layer>/` page that no writer draws,
+   * because that layer declares no such directory (a site build, 2026-11-30).
+   * Absent, every section is linked, as before.
+   */
+  drawnFor?: (visualiser: { id: string; coversKinds?: readonly string[] }) => ReadonlySet<string>,
 ): { decl?: QaDeclaration; sections: QaSectionLink[] } {
   let decl: QaDeclaration | undefined;
   try {
@@ -2634,11 +2642,12 @@ export function qaPageInputsOf(
   } catch {
     decl = undefined;
   }
-  const sections = (v.sections ?? []).map((id) => {
+  const sections = (v.sections ?? []).flatMap((id) => {
     const o = declared.find((x) => x.id === id);
+    if (o?.subgraphs === "instance" && drawnFor && !drawnFor(o).has(s.name)) return [];
     // A visualiser drawn per instance has this instance's page; one that is not
     // has its whole-graph page only, which is what the link then names.
-    return { id, title: o?.title ?? id, href: o?.subgraphs === "instance" ? `../../${id}/${s.name}/` : `../../${id}/` };
+    return [{ id, title: o?.title ?? id, href: o?.subgraphs === "instance" ? `../../${id}/${s.name}/` : `../../${id}/` }];
   });
   return { ...(decl ? { decl } : {}), sections };
 }
@@ -3364,6 +3373,16 @@ const perInstance: { v: (typeof mine)[number]; harness: string; hosted: boolean 
   ...mine.filter((x) => x.subgraphs === "instance").map((v) => ({ v, harness: harnessOf(), hosted: false })),
   ...hostedVisualisers(REPO_ROOT, ownName).map((v) => ({ v: v as (typeof mine)[number], harness: v.harness, hosted: true })),
 ];
+/** The instances each per-instance visualiser draws: those declaring a directory of its kinds. */
+const sectionDrawn = new Map<string, ReadonlySet<string>>();
+const sectionDrawnFor = (o: { id: string; coversKinds?: readonly string[] }): ReadonlySet<string> => {
+  let got = sectionDrawn.get(o.id);
+  if (got === undefined) {
+    got = new Set(instanceSubjectsOf(checkoutDirectories(ROOT), o.coversKinds ?? []).map((x) => x.name));
+    sectionDrawn.set(o.id, got);
+  }
+  return got;
+};
 for (const { v, harness: vh, hosted } of perInstance) {
   combinedParts = [];
   const pageDirFor = (vis: string) => (hosted ? visualiserPageDir(SITE, pageParts({ harness: vh, visualiser: vis })) : pageDirOf(vis));
@@ -3391,7 +3410,7 @@ for (const { v, harness: vh, hosted } of perInstance) {
         ? codeSubjectPage(v, s, subjects, codeDirectoriesOf(candidates, s.name, kinds), pinnedBlobBase(REPO_ROOT, s.name))
         : memory
           ? memorySubjectPage(v, s, subjects, pinnedBlobBase(REPO_ROOT, s.name))
-          : instanceSubjectPage(v, s, subjects, undefined, qaLiveSourceOf(s, pinnedMount(REPO_ROOT, s.name)), qaPageInputsOf(v, s, declRead?.visualisers ?? []));
+          : instanceSubjectPage(v, s, subjects, undefined, qaLiveSourceOf(s, pinnedMount(REPO_ROOT, s.name)), qaPageInputsOf(v, s, declRead?.visualisers ?? [], sectionDrawnFor));
     // ANOTHER layer's page depends on which layers the checkout mounts,
     // so it is built at publish wherever this layer is mounted, listed or not:
     // a downstream index adds layers no list here can name (Uganda #15).

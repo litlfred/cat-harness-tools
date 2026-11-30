@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { SCRIPT_NAME, siteFields, buildConfig, DEFAULT_LAYOUT, overrideConfig, ownerRepo, pageUrls, stagingDir, targetOf, keepPinned, checkLinks, selfAddressOf, selfTargetOf, writeLinkReport, LINK_REPORT, missingRequired, isGraphData, writeBuildQa, BUILD_QA_REPORT, readUpstreamPages, stepCommand, writerCommand, pinGeneratedData, publishedRoot, publishedTopLevel, shellFlags, chromeArtefacts, buildChrome, LIBRARY_GATE, gateSteps, NODE_KIND_PAGES, recipeWritesNodeKindPages, linkedDataSteps, softRun, siteIriCheckStep, declaredIriBase, ownDocumentStep } from "../../build-instance-site.ts";
+import { SCRIPT_NAME, siteFields, buildConfig, DEFAULT_LAYOUT, overrideConfig, ownerRepo, pageUrls, pruneUnbuiltQaSections, stagingDir, targetOf, keepPinned, checkLinks, selfAddressOf, selfTargetOf, writeLinkReport, LINK_REPORT, missingRequired, isGraphData, writeBuildQa, BUILD_QA_REPORT, readUpstreamPages, stepCommand, writerCommand, pinGeneratedData, publishedRoot, publishedTopLevel, shellFlags, chromeArtefacts, buildChrome, LIBRARY_GATE, gateSteps, NODE_KIND_PAGES, recipeWritesNodeKindPages, linkedDataSteps, softRun, siteIriCheckStep, declaredIriBase, ownDocumentStep } from "../../build-instance-site.ts";
 import type { DeclaredArtefact } from "../../derive-at-publish.ts";
 
 describe("build-instance-site — the agent-run site recipe (bean n3h9)", () => {
@@ -170,6 +170,30 @@ describe("build-instance-site — a checkout that only mounts layers (an IG repo
     const r = await checkLinks(site, "/repo/", new Set(["sub/b.html"]));
     expect(r.misses).toEqual(["index.html: gone.html"]);
     expect(r.upstreamMisses).toEqual(["sub/b.html: ../StructureDefinition-x.html"]);
+  });
+
+  test("an attribute is read as the browser reads it: entities decoded (qou, 2026-11-30)", async () => {
+    // A Lean declaration named V_B' links data/d/V_B'.jsonld, written href="…V_B&#39;.jsonld".
+    const site = mkdtempSync(join(tmpdir(), "bis-entities-"));
+    mkdirSync(join(site, "data"));
+    writeFileSync(join(site, "data", "V_B'.jsonld"), "{}");
+    writeFileSync(join(site, "index.html"), '<a href="data/V_B&#39;.jsonld">a</a><a href="data/V_B&#x27;.jsonld">b</a><a href="data/W&#39;.jsonld">dead</a>');
+    expect(await pageUrls('<a href="x?a=1&amp;b=2">q</a>')).toEqual(["x?a=1&b=2"]);
+    const r = await checkLinks(site, "/repo/", new Set());
+    expect(r.misses).toEqual(["index.html: data/W'.jsonld"]);
+  });
+
+  test("the QA page links only the further-QA sections the site builds (owner ruling 2026-11-30, 1A)", () => {
+    const site = mkdtempSync(join(tmpdir(), "bis-qa-sections-"));
+    for (const d of ["en/cat-harness/qa/sci", "en/cat-harness/qa/core", "en/cat-harness/health/core"]) mkdirSync(join(site, d), { recursive: true });
+    writeFileSync(join(site, "en/cat-harness/health/core/index.html"), "ok");
+    const list = (who: string) => `<h2>Further QA of this instance</h2><ul class="sv-qa-links"><li><a href="../../health/${who}/">health</a></li><li><a href="../../lsi/">Indexing evidence</a></li><li><a href="https://x.org/">x</a></li></ul>`;
+    writeFileSync(join(site, "en/cat-harness/qa/core/index.html"), list("core"));
+    writeFileSync(join(site, "en/cat-harness/qa/sci/index.html"), `<ul class="sv-qa-links"><li><a href="../../lsi/">Indexing evidence</a></li></ul>`);
+    expect(pruneUnbuiltQaSections(site, "/repo/")).toEqual({ links: 2, pages: 2 });
+    expect(readFileSync(join(site, "en/cat-harness/qa/core/index.html"), "utf-8")).toContain('<ul class="sv-qa-links"><li><a href="../../health/core/">health</a></li><li><a href="https://x.org/">x</a></li></ul>');
+    expect(readFileSync(join(site, "en/cat-harness/qa/sci/index.html"), "utf-8")).not.toContain("sv-qa-links");
+    expect(pruneUnbuiltQaSections(site, "/repo/")).toEqual({ links: 0, pages: 0 });
   });
 
   test("an absolute link to the site's own address is checked too (fhir-harness#380)", async () => {

@@ -625,7 +625,22 @@ function htmlFiles(dir: string, ext = ".html"): string[] {
   return out;
 }
 
-/** The href/src/action values of one page, read by an HTML parser. */
+/**
+ * An attribute value as the browser reads it. Bun's HTMLRewriter (lol-html)
+ * returns the raw source text, so `href="x&#39;.jsonld"` came back with the
+ * entity still in it and a declaration named `V_B'` (the Lean render's
+ * `data/d/<name>.jsonld`) was reported unresolved although the file is there
+ * (qou, 2026-11-30: 15 such links).
+ */
+export function decodeAttr(v: string): string {
+  if (!v.includes("&")) return v;
+  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+  return v.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z]+));/g, (m, d?: string, h?: string, n?: string) =>
+    d !== undefined ? String.fromCodePoint(Number(d)) : h !== undefined ? String.fromCodePoint(parseInt(h, 16)) : (named[n!] ?? m),
+  );
+}
+
+/** The href/src/action values of one page, read by an HTML parser, entities decoded. */
 export async function pageUrls(html: string): Promise<string[]> {
   const urls: string[] = [];
   await new HTMLRewriter()
@@ -633,7 +648,7 @@ export async function pageUrls(html: string): Promise<string[]> {
       element(el) {
         for (const a of ["href", "src", "action", "xlink:href"]) {
           const v = el.getAttribute(a);
-          if (v) urls.push(v);
+          if (v) urls.push(decodeAttr(v));
         }
       },
     })
@@ -708,7 +723,7 @@ export async function relinkOutOfScope(site: string, base: string, linkRoot: str
           for (const a of ["href", "src"]) {
             const v = el.getAttribute(a);
             if (!v) continue;
-            const t = targetOf(v, rel, base);
+            const t = targetOf(decodeAttr(v), rel, base);
             if (typeof t !== "string" || t === "outside-base" || served(site, t) || !under.some((r) => t.startsWith(r))) continue;
             const hash = v.indexOf("#");
             el.setAttribute(a, `${root}/${t}${hash >= 0 ? v.slice(hash) : ""}`);
@@ -718,6 +733,40 @@ export async function relinkOutOfScope(site: string, base: string, linkRoot: str
       })
       .transform(new Response(html))
       .text();
+    if (n === 0) continue;
+    writeFileSync(page, out);
+    links += n;
+    pages++;
+  }
+  return { links, pages };
+}
+
+/**
+ * The QA page's "Further QA of this instance" list (`ul.sv-qa-links`,
+ * `qa-page.ts`) keeps only the sections this site serves. The QA page is
+ * drawn before the other visualisers' writers run, so it cannot know which of
+ * them a recipe builds: qou's site linked `../../lsi/` (Indexing evidence),
+ * which its recipe does not build (owner ruling 2026-11-30, "1A Hide lsi
+ * link"). A list left empty says so instead. Returns the links dropped.
+ */
+export function pruneUnbuiltQaSections(site: string, base: string): { links: number; pages: number } {
+  let links = 0;
+  let pages = 0;
+  for (const page of htmlFiles(site)) {
+    const html = readFileSync(page, "utf-8");
+    if (!html.includes('class="sv-qa-links"')) continue;
+    const rel = relative(site, page).split(sep).join("/");
+    let n = 0;
+    const out = html.replace(/<ul class="sv-qa-links">([\s\S]*?)<\/ul>/g, (_m, items: string) => {
+      const kept = [...items.matchAll(/<li>[\s\S]*?<\/li>/g)].map((x) => x[0]).filter((li) => {
+        const href = /href="([^"]*)"/.exec(li)?.[1];
+        const t = href === undefined ? undefined : targetOf(decodeAttr(href), rel, base);
+        if (typeof t !== "string" || t === "outside-base" || served(site, t)) return true;
+        n++;
+        return false;
+      });
+      return kept.length ? `<ul class="sv-qa-links">${kept.join("")}</ul>` : `<p class="sv-sub">This site builds no further QA pages for this instance.</p>`;
+    });
     if (n === 0) continue;
     writeFileSync(page, out);
     links += n;
@@ -1615,6 +1664,8 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     const r = await relinkOutOfScope(site, `${baseurl}/`, o.linkRoot, expectedPages(root, { staging: Boolean(staging) }).map((p) => p.route));
     console.log(`scope ${o.scope.join(", ")}: ${r.links} link(s) on ${r.pages} page(s) point at another layer's pages on ${o.linkRoot}`);
   }
+  const qaPruned = pruneUnbuiltQaSections(site, `${baseurl}/`);
+  if (qaPruned.links) console.log(`qa: ${qaPruned.links} further-QA link(s) to pages this site does not build left out, on ${qaPruned.pages} page(s)`);
   const upstream = readUpstreamPages(upstreamFile);
   const links = await checkLinks(site, `${baseurl}/`, upstream, selfAddressOf(gh.owner, gh.repo));
   console.log(`links: ${links.pages} html pages, ${links.misses.length} unresolved; ${links.files} files`);
