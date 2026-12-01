@@ -68,9 +68,12 @@
  * `cat-harness/test/results/block-qa`). When the swept root is not one of the
  * run's own layers and none of the run's own layers holds a block, no verdict
  * this run could be asked about exists: exit 78. Fetching the mount's verdicts
- * would judge another layer's corpus on this layer's PR. An own layer that
- * holds blocks keeps the refusal: its verdicts are this run's question, and
- * the sweep did not read them.
+ * would judge another layer's corpus on this layer's PR. The same holds when an
+ * own layer holds blocks but no block-QA verdict tree (a layer such as
+ * smart-base, whose blocks no `qa-sweep` of its own judges, WHO smart-base#340):
+ * no producer writes a verdict there, so none can be orphaned. An own layer
+ * WITH a verdict tree keeps the refusal: its verdicts are this run's question,
+ * and the sweep did not read them.
  *
  * @module pipeline/orphan-verdict-sweep
  * @covers qa
@@ -173,10 +176,11 @@ export interface SweepRootFacts {
   /**
    * The run names its own layers (`CAT_GATE_OWN_PATHS`) and the swept root is
    * not one of them: `swept` is its path relative to the run's root, and
-   * `ownWithBlocks` lists the run's own layer paths that hold a block. Absent
+   * `ownWithBlocks` lists the run's own layer paths that hold a block, and
+   * `ownWithVerdicts` those of them with a block-QA verdict tree. Absent
    * when the run names no own layer, or the swept root is its own.
    */
-  foreignInScopedRun?: { swept: string; own: readonly string[]; ownWithBlocks: readonly string[] };
+  foreignInScopedRun?: { swept: string; own: readonly string[]; ownWithBlocks: readonly string[]; ownWithVerdicts: readonly string[] };
 }
 
 /**
@@ -193,6 +197,9 @@ export function notApplicableReason(sweep: Pick<OrphanSweep, "examined">, facts:
   const foreign = facts.foreignInScopedRun;
   if (foreign && foreign.ownWithBlocks.length === 0) {
     return `the sweep landed on ${foreign.swept}, a layer this run mounts but does not judge (its block verdicts are its own CI's subject), and this run's own layer(s) ${foreign.own.join(", ")} hold no block manifest, so no verdict here could be orphaned`;
+  }
+  if (foreign && foreign.ownWithVerdicts.length === 0) {
+    return `the sweep landed on ${foreign.swept}, a layer this run mounts but does not judge (its block verdicts are its own CI's subject), and this run's own layer(s) ${foreign.ownWithBlocks.join(", ")} hold blocks but no ${BLOCK_QA_RESULTS_DIR} tree, so no block-QA producer writes a verdict there that could be orphaned`;
   }
   if (facts.harnessFallbackInContentRoot) {
     return `this content root declares no folio, so the sweep fell back to the harness layer at ${root}, whose block verdicts only the harness index's \`qa:refresh\` (\`qa-sweep:docs\`) produces; this root has no block-QA producer`;
@@ -225,11 +232,13 @@ export function scopedRunFacts(
   hasBlocks: (dir: string) => boolean,
   // input-site: env CAT_GATE_OWN_PATHS,CAT_GATE_FOREIGN_PATHS #949cc29c — passed to gateOwnsFile and read for the own layer directories; the values are the whole of what they contribute
   env: Readonly<Record<string, string | undefined>> = process.env,
+  hasVerdicts: (dir: string) => boolean = (d) => existsSync(join(d, BLOCK_QA_RESULTS_DIR)),
 ): SweepRootFacts["foreignInScopedRun"] {
   const swept = relative(runRoot, root) || ".";
   if (gateOwnsFile(swept, env) !== false) return undefined;
   const own = (env[GATE_OWN_PATHS_ENV] ?? "").split(",").map((x) => x.trim().replace(/^\.\/+/, "").replace(/\/+$/, "") || ".").filter(Boolean);
-  return { swept, own, ownWithBlocks: own.filter((d) => hasBlocks(join(runRoot, d))) };
+  const ownWithBlocks = own.filter((d) => hasBlocks(join(runRoot, d)));
+  return { swept, own, ownWithBlocks, ownWithVerdicts: ownWithBlocks.filter((d) => hasVerdicts(join(runRoot, d))) };
 }
 
 if (import.meta.main) {
