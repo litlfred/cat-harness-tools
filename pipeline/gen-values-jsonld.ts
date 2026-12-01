@@ -28,8 +28,14 @@ import { findContentRepoRoot } from "./repo-root";
 
 export const VALUES_CONTEXT = { "@vocab": "https://litlfred.github.io/folio-assistant/ns/values#" } as const;
 
+/**
+ * A value node carries no `@id`: it is a blank node, identified by `key` and
+ * `reference`, which is how its one reader (the ✍ suggest editor,
+ * `src/core/edit-links.ts`) finds it. The `values/<reference>` IRI it used to
+ * mint was served by no site (check-site-iris on qou, 2026-12-01: 110 unserved;
+ * owner ruling "1B": emit the nodes without @id).
+ */
 export interface ValueNode {
-  "@id": string;
   key: string;
   /** The reference as written, filters included: what a page prints differs by filter. */
   reference: string;
@@ -69,7 +75,7 @@ export function valuesGraph(repoRoot: string, scope: ValueScope = buildValueScop
       }
       const r = resolveKey(key, scope);
       if (r.state === "not-ours") continue; // `page.*` and other foreign names are Jekyll's own
-      const node: ValueNode = { "@id": `values/${encodeURIComponent(reference)}`, key, reference, state: "unresolved", usedIn: [rel] };
+      const node: ValueNode = { key, reference, state: "unresolved", usedIn: [rel] };
       if (r.state === "pass-through") node.state = "pass-through";
       else if (r.state === "unresolved") node.reason = r.reason;
       else {
