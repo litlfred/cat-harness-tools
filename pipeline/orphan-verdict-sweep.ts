@@ -69,8 +69,8 @@
  * run's own layers and none of the run's own layers holds a block, no verdict
  * this run could be asked about exists: exit 78. Fetching the mount's verdicts
  * would judge another layer's corpus on this layer's PR. The same holds when an
- * own layer holds blocks but no block-QA verdict tree (a layer such as
- * smart-base, whose blocks no `qa-sweep` of its own judges, WHO smart-base#340):
+ * own layer holds blocks but no block-QA verdict tree (a layer whose blocks
+ * no `qa-sweep` of its own judges, such as a DAK layer):
  * no producer writes a verdict there, so none can be orphaned. An own layer
  * WITH a verdict tree keeps the refusal: its verdicts are this run's question,
  * and the sweep did not read them.

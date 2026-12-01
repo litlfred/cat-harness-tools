@@ -197,7 +197,7 @@ describe("a run that names its own layers (CAT_GATE_OWN_PATHS)", () => {
     expect(why).toContain("the-caller");
   });
 
-  it("an own layer holds blocks but no verdict tree (WHO smart-base#340): not applicable — no producer writes there", () => {
+  it("an own layer holds blocks but no verdict tree (a DAK layer in layer mode): not applicable — no producer writes there", () => {
     const facts = scopedRunFacts("/fa/cat-harness", "/fa", (d) => d === "/fa/the-caller", env, () => false);
     expect(facts).toEqual({ swept: "cat-harness", own: ["the-caller"], ownWithBlocks: ["the-caller"], ownWithVerdicts: [] });
     const why = notApplicableReason({ examined: 0 }, { hasBlocks: true, harnessFallbackInContentRoot: false, foreignInScopedRun: facts }, "/fa/cat-harness");
