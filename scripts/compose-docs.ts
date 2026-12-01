@@ -906,6 +906,16 @@ export interface ComposeOptions {
 }
 
 /** Is `rel` part of the site's chrome — Jekyll machinery or a static asset — rather than a page? */
+/**
+ * The host's provenance logs, `assets/prov/<id>.prov.jsonld` (`prov-qaqc.ts`):
+ * PROV traces of the host's own work, not chrome. A shell carried them onto
+ * every site it framed, where their `@base` (the old shared
+ * `https://litlfred.github.io/folio/`) minted IRIs that site does not own
+ * (check-site-iris on qou, 2026-12-01: 149 `foreign-base`; owner ruling "2B":
+ * stop publishing them there). They stay on the host's own, whole-site build.
+ */
+export const isHostProvenance = (rel: string): boolean => /^assets[\\/]prov[\\/]/.test(rel);
+
 export const isChrome = (rel: string): boolean => {
   const first = rel.split(/[\\/]/)[0]!;
   return first.startsWith("_") || first === "assets";
@@ -932,7 +942,7 @@ export function compose(out: string, repo = REPO, opts: ComposeOptions = {}): Co
 
   for (const [i, layer] of layers.entries()) {
     for (const rel of filesUnder(layer.dir)) {
-      if (opts.shell && !isChrome(rel)) continue;
+      if (opts.shell && (!isChrome(rel) || isHostProvenance(rel))) continue;
       const isOverlay = i > 0;
       // Withheld BEFORE anything else touches `rel`, so a staging-only page
       // cannot be recorded as supplied, overridden or added. A report that

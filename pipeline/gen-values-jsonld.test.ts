@@ -53,6 +53,12 @@ describe("values.jsonld", () => {
     expect(by["demo.computations.masses.data.m"]!.usedIn).toEqual(["folio/paper/ch1/b.md"]);
   });
 
+  test("a value node mints no IRI: it is a blank node, found by its key (owner ruling 2026-12-01, 1B)", () => {
+    const g = valuesGraph(repo, buildValueScope(repo))["@graph"];
+    expect(g.length).toBeGreaterThan(0);
+    for (const n of g) expect(n).not.toHaveProperty("@id");
+  });
+
   test("an unresolved reference is a node with its reason, a pass-through one awaits its pipeline, a foreign one is not ours", () => {
     const g = valuesGraph(repo, buildValueScope(repo))["@graph"];
     const nope = g.find((n) => n.key.endsWith(".nope"))!;

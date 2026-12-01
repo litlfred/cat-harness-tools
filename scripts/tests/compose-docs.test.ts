@@ -40,6 +40,7 @@ import {
   docsLayers,
   instanceStub,
   isChrome,
+  isHostProvenance,
   isWithheld,
   mergeConfig,
   OUTPUT_LAYER_SUFFIX,
@@ -702,6 +703,9 @@ describe("--shell: the chrome only", () => {
       const gen = paths.filter((p) => /^_includes[\\/]generated[\\/]/.test(p));
       expect(gen.length).toBeGreaterThan(0);
       for (const g of gen) expect(readFileSync(join(out, g), "utf-8")).toBe("");
+      // The host's provenance logs are not chrome (owner ruling 2026-12-01, 2B).
+      expect(paths.filter(isHostProvenance)).toEqual([]);
+      expect(existsSync(join(out, "assets", "prov"))).toBe(false);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
