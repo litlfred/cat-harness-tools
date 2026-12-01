@@ -191,15 +191,23 @@ describe("a run that names its own layers (CAT_GATE_OWN_PATHS)", () => {
 
   it("swept a mounted layer and the own layer holds no block: not applicable, naming both", () => {
     const facts = scopedRunFacts("/fa/cat-harness", "/fa", noBlocks, env);
-    expect(facts).toEqual({ swept: "cat-harness", own: ["the-caller"], ownWithBlocks: [] });
+    expect(facts).toEqual({ swept: "cat-harness", own: ["the-caller"], ownWithBlocks: [], ownWithVerdicts: [] });
     const why = notApplicableReason({ examined: 0 }, { hasBlocks: true, harnessFallbackInContentRoot: false, foreignInScopedRun: facts }, "/fa/cat-harness");
     expect(why).toContain("cat-harness");
     expect(why).toContain("the-caller");
   });
 
-  it("an own layer holds blocks: NOT excused — its verdicts are this run's question and were not read", () => {
-    const facts = scopedRunFacts("/fa/cat-harness", "/fa", (d) => d === "/fa/the-caller", env);
-    expect(facts?.ownWithBlocks).toEqual(["the-caller"]);
+  it("an own layer holds blocks but no verdict tree (a DAK layer in layer mode): not applicable — no producer writes there", () => {
+    const facts = scopedRunFacts("/fa/cat-harness", "/fa", (d) => d === "/fa/the-caller", env, () => false);
+    expect(facts).toEqual({ swept: "cat-harness", own: ["the-caller"], ownWithBlocks: ["the-caller"], ownWithVerdicts: [] });
+    const why = notApplicableReason({ examined: 0 }, { hasBlocks: true, harnessFallbackInContentRoot: false, foreignInScopedRun: facts }, "/fa/cat-harness");
+    expect(why).toContain("the-caller");
+    expect(why).toContain("no block-QA producer");
+  });
+
+  it("an own layer holds blocks and a verdict tree: NOT excused — its verdicts are this run's question and were not read", () => {
+    const facts = scopedRunFacts("/fa/cat-harness", "/fa", (d) => d === "/fa/the-caller", env, (d) => d === "/fa/the-caller");
+    expect(facts?.ownWithVerdicts).toEqual(["the-caller"]);
     expect(notApplicableReason({ examined: 0 }, { hasBlocks: true, harnessFallbackInContentRoot: false, foreignInScopedRun: facts }, "/fa/cat-harness")).toBeUndefined();
   });
 
