@@ -17,16 +17,17 @@ type CompleteOptions = NonNullable<Parameters<typeof complete>[3]>;
 /** One step: the node, and the outcome a gateway takes. */
 export type WalkStep = readonly [node: string, outcome?: string];
 
-/** Process_BeanOpen on a new bean: checked, created, claimed. */
+/** Process_BeanOpen on a new bean: checked, created, claimed, its branch pushed. */
 export const OPEN_NEW_BEAN: readonly WalkStep[] = [
   ["Open_CheckExists"],
   ["Open_Exists", "no"],
   ["Open_Create"],
   ["Open_Claim"],
+  ["Open_PushBranch"],
 ];
 
-/** Process_BeanClose on finished work: completed, then archived. */
-export const CLOSE_DONE: readonly WalkStep[] = [["Close_Outcome", "done"], ["Close_Complete"], ["Close_Archive"]];
+/** Process_BeanClose on finished work: the outcome PR opened, completed, then archived. */
+export const CLOSE_DONE: readonly WalkStep[] = [["Close_OutcomePR"], ["Close_Outcome", "done"], ["Close_Complete"], ["Close_Archive"]];
 
 /** Complete each step in order; returns the state the engine hands back. */
 export function walkSteps(

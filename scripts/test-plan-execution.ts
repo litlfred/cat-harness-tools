@@ -163,6 +163,7 @@ export function openTrackedBean(
   if (opts.exists) complete(model, state, "Open_Owner", { ...by, outcome: "mine / unclaimed" });
   else complete(model, state, "Open_Create", by);
   complete(model, state, "Open_Claim", by);
+  complete(model, state, "Open_PushBranch", by);
   return complete(model, state, "GW_BeanYours", { ...by, outcome: "claimed" });
 }
 
