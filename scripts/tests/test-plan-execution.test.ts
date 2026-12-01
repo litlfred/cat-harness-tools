@@ -218,7 +218,7 @@ describe("test-plan-execution.bpmn runs end to end on a fixture plan", () => {
     expect(at(s)).toEqual(["A_FileCertification"]);
     complete(model, s, "A_FileCertification");
     // bean-close.bpmn: an end named for success closes the bean as `done`.
-    expect(at(s)).toEqual(["Close_Outcome"]);
+    expect(at(s)).toEqual(["Close_OutcomePR"]);
     drainSubprocess(model, s, "Call_BeanClose", { Close_Outcome: "done" });
     complete(model, s, "GW_BeanClosedHow", { outcome: "certified" });
     expect(s.status).toBe("completed");

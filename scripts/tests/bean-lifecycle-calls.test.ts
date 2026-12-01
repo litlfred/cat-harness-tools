@@ -88,8 +88,10 @@ describe("Process_BeanLifecycle runs OPEN → work → CLOSE through the engine"
     complete(model, state, "Open_Exists", { outcome: "no" });
     complete(model, state, "Open_Create");
     complete(model, state, "Open_Claim");
+    complete(model, state, "Open_PushBranch");
     complete(model, state, "GW_Yours", { outcome: "claimed" });
     complete(model, state, "Task_Work");
+    complete(model, state, "Close_OutcomePR");
     complete(model, state, "Close_Outcome", { outcome: "done" });
     complete(model, state, "Close_Complete");
     // The engine's `resolve` fires when only archive steps are left.
