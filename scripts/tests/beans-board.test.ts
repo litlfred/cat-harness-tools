@@ -90,4 +90,58 @@ describe("each bean has its own IRI (owner, 2026-11-29)", () => {
     expect(html).toContain("x-gone</code> (not in this store)");
     expect(html).toContain('<script type="application/ld+json">');
   });
+
+  test("styles per-bean pages with workplan panels, status/type/priority pills, child progress, 4-row collapse, and collapsible progress logs", () => {
+    const childMeta: Record<string, { title: string; status: string; type: string; priority: string }> = {
+      "x-root": { title: "Root milestone", status: "in-progress", type: "milestone", priority: "high" },
+      "x-c1": { title: "Child 1", status: "completed", type: "task", priority: "normal" },
+      "x-c2": { title: "Child 2", status: "completed", type: "task", priority: "normal" },
+      "x-c3": { title: "Child 3", status: "in-progress", type: "feature", priority: "high" },
+      "x-c4": { title: "Child 4", status: "todo", type: "task", priority: "normal" },
+      "x-c5": { title: "Child 5", status: "todo", type: "bug", priority: "high" },
+      "x-c6": { title: "Child 6", status: "draft", type: "task", priority: "low" },
+    };
+    const epic: BeanPageInput = {
+      id: "x-ep01",
+      title: "Isolate module boundary",
+      status: "in-progress",
+      type: "epic",
+      priority: "high",
+      parent: "x-root",
+      blocking: [],
+      blockedBy: [],
+      createdAt: "2026-11-27T12:00:00Z",
+      updatedAt: "2026-12-01T20:43:00Z",
+      body: [
+        "Core specification with `src/boundary/`.",
+        "Progress update (post-merge, 1): batch 1.",
+        "Progress update (post-merge, 2): batch 2.",
+        "Handover update (2026-12-01, 3): batch 3.",
+        "Progress update (post-merge, 4): batch 4.",
+        "Progress update (post-merge, 5): batch 5 <img src=x onerror=\"evil()\"> <script>evil()</script>.",
+      ].join("\n\n"),
+      source: "https://example.test/blob/b/beans/defs/x-ep01.md",
+      edit: "https://example.test/edit/b/beans/defs/x-ep01.md",
+    };
+    const html = beanPage(epic, {
+      boardTitle: "Work plan",
+      harness: HARNESS_ROOT,
+      title: (id) => childMeta[id]?.title,
+      lookup: (id) => childMeta[id],
+      children: ["x-c1", "x-c2", "x-c3", "x-c4", "x-c5", "x-c6"],
+    });
+    expect(html).toContain('class="fa-workplan bb-bean-view"');
+    expect(html).toContain('class="bb-pill is-type is-epic">epic<');
+    expect(html).toContain('class="bb-pill is-status is-in-progress">in progress<');
+    expect(html).toContain('class="bb-pill is-priority is-prio-high">priority: high<');
+    expect(html).toContain("2 of 6 closed · 1 in progress · 3 open");
+    expect(html).toContain("33%");
+    expect(html).toContain("Show all 6 (+2 more)");
+    expect(html).toContain("Progress &amp; handover log (5)");
+    expect(html).toContain("Show all 5 log entries (+1 more)");
+    const renderedBody = html.split(`<section class="bb-body">`)[1];
+    expect(renderedBody).not.toContain("<script");
+    expect(renderedBody).not.toContain("onerror");
+    expect(html.split("</head>")[1]).not.toContain("<script");
+  });
 });

@@ -98,6 +98,61 @@ function tokenBlock(harness: string): string {
   return m[0];
 }
 
+/**
+ * Shared standalone page ground tokens so both `/beans/` and `/beans/<id>/`
+ * render on the same dark/light surface system (`data-fa-scheme` and
+ * `prefers-color-scheme`) with >= 4.5:1 text contrast in both schemes.
+ */
+const STANDALONE_SHELL_CSS = `
+:root {
+  --bb-ground: #121211;
+  --bb-ink: #ffffff;
+  --bb-ink-2: #c3c2b7;
+  --bb-muted: #9a9890;
+}
+:root[data-fa-scheme="light"] {
+  --bb-ground: #f4f4f0;
+  --bb-ink: #0b0b0b;
+  --bb-ink-2: #4a4946;
+  --bb-muted: #64635e;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-fa-scheme="dark"]) {
+    --bb-ground: #f4f4f0;
+    --bb-ink: #0b0b0b;
+    --bb-ink-2: #4a4946;
+    --bb-muted: #64635e;
+  }
+}
+body {
+  margin: 0;
+  padding: 1.25rem 1.5rem 3.5rem;
+  font-family: var(--fa-font-sans);
+  background: var(--bb-ground);
+  color: var(--bb-ink);
+}
+.bb-shell {
+  max-width: 72rem;
+  margin: 0 auto;
+}
+.bb-head h1 {
+  font-size: var(--fa-text-xl);
+  line-height: 1.25;
+  margin: 0.45rem 0 0.35rem;
+  color: var(--bb-ink);
+}
+.bb-head p {
+  font-size: var(--fa-text-sm);
+  margin: 0 0 1rem;
+  color: var(--bb-ink-2);
+}
+.bb-head a {
+  color: var(--bb-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+`;
+
 /** The page. Everything it runs is inlined; only the data is fetched. */
 export function boardPage(opts: { title: string; repoWeb: string; harness: string }): string {
   const asset = (p: string) => readFileSync(join(opts.harness, siteDirFor(opts.harness), "assets", p), "utf8");
@@ -110,23 +165,23 @@ export function boardPage(opts: { title: string; repoWeb: string; harness: strin
 <meta name="fa-beans-src" content="index.json">
 <style>
 ${inlineSafe(tokenBlock(opts.harness), "style")}
-body { margin: 0; padding: 1rem 1.5rem 3rem; font-family: var(--fa-font-sans); background: Canvas; color: CanvasText; }
-.bb-head h1 { font-size: var(--fa-text-xl); margin: 0.5rem 0 0.25rem; }
-.bb-head p { font-size: var(--fa-text-sm); margin: 0 0 1rem; opacity: 0.8; }
+${STANDALONE_SHELL_CSS}
 </style>
 <style>
 ${inlineSafe(asset("css/work-plan.css"), "style")}
 </style>
 </head>
 <body>
+<div class="bb-shell">
 <header class="bb-head">
 <h1>${esc(opts.title)}</h1>
 <p>The bean work plan of <a href="${esc(opts.repoWeb)}">${esc(opts.repoWeb.replace(/^https:\/\/github\.com\//, ""))}</a>.
-Each bean links to its file on the branch that keeps the store.</p>
+Each bean links to its own page and its file on the branch that keeps the store.</p>
 </header>
 <div class="fa-workplan" data-fa-workplan data-fa-workplan-only="beans">
   <p class="fa-workplan-fallback">This view needs JavaScript. The data is
   <a href="index.json">a plain JSON file</a>.</p>
+</div>
 </div>
 <script>
 ${inlineSafe(asset("js/kg-render.js"), "script")}
@@ -156,6 +211,14 @@ export interface BeanPageInput {
   /** Where the bean's file is on the forge, or undefined. */
   source?: string;
   edit?: string;
+}
+
+/** Summary metadata of a neighbour bean (parent, child, blocker, or blocked). */
+export interface BeanSummaryMeta {
+  title: string;
+  status?: string;
+  type?: string;
+  priority?: string;
 }
 
 /** The DCMI and schema.org terms a bean node uses. Standard terms only. */
@@ -189,31 +252,505 @@ export function beanNode(b: BeanPageInput, title: (id: string) => string | undef
   };
 }
 
+const PREVIEW_LIMIT = 4;
+const TYPE_DISPLAY: Record<string, string> = { task: "story", plan: "work plan" };
+const STATUS_RANK: Record<string, number> = { "in-progress": 0, todo: 1, draft: 2, completed: 3, scrapped: 4 };
+const TYPE_RANK: Record<string, number> = { milestone: 0, epic: 1, feature: 2, task: 3, bug: 3 };
+
+function displayType(t: string): string {
+  return TYPE_DISPLAY[t] ?? (t || "item");
+}
+
+function displayStatus(s: string): string {
+  return s === "in-progress" ? "in progress" : (s || "unknown");
+}
+
+function formatStamp(iso: string | undefined): string {
+  if (!iso) return "—";
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
+  return m ? `<time datetime="${esc(iso)}">${esc(m[1])} ${esc(m[2])} UTC</time>` : esc(iso);
+}
+
+const LOG_PARA_RE = /^(?:\*\*(?:Progress|Handover|Status)\s+update\b|(?:Progress|Handover|Status)\s+update\s*\(|-\s+\*\*\d{4}-\d{2}-\d{2}T)/i;
+
+/**
+ * Separate trailing append-only progress/handover paragraphs from the authored
+ * specification body so a long epic's prose stays scannable while every log
+ * entry remains accessible right below it.
+ */
+function splitTrailingLogs(raw: string): { mainMd: string; logsMd: string[] } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { mainMd: "", logsMd: [] };
+  const blocks = trimmed.split(/\n{2,}/);
+  let cut = blocks.length;
+  while (cut > 0) {
+    const cand = blocks[cut - 1]!.trim();
+    if (!cand || cand.startsWith("#") || cand.startsWith("```") || !LOG_PARA_RE.test(cand)) break;
+    cut--;
+  }
+  return {
+    mainMd: blocks.slice(0, cut).join("\n\n"),
+    logsMd: blocks.slice(cut),
+  };
+}
+
+function renderMarkdown(md: string): string {
+  if (!md.trim()) return "";
+  return String(remark().use(remarkGfm).use(remarkHtml, { sanitize: true }).processSync(md));
+}
+
+const BEAN_PAGE_CSS = `
+.bb-bean-view.fa-workplan {
+  margin: 0;
+}
+.bb-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--fa-text-xs);
+  color: var(--fa-wp-ink-2);
+  margin: 0 0 0.75rem;
+}
+.bb-breadcrumb a {
+  color: var(--fa-wp-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+.bb-breadcrumb-sep {
+  color: var(--fa-wp-muted);
+}
+.bb-hero {
+  margin-bottom: 1rem;
+}
+.bb-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.55rem;
+}
+.bb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--fa-wp-border);
+  background: var(--fa-wp-track);
+  color: var(--fa-wp-ink);
+  font-size: var(--fa-text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+}
+.bb-pill.is-id {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--fa-font-mono, ui-monospace, monospace);
+  font-weight: 500;
+  background: transparent;
+  color: var(--fa-wp-ink-2);
+}
+.bb-pill.is-status.is-in-progress {
+  color: var(--fa-wp-series-text);
+  border-color: var(--fa-wp-series);
+  background: transparent;
+}
+.bb-pill.is-status.is-completed {
+  color: var(--fa-wp-good-text);
+  border-color: var(--fa-wp-good-text);
+  background: transparent;
+}
+.bb-pill.is-priority.is-prio-critical {
+  color: var(--fa-wp-critical-text);
+  border-color: var(--fa-wp-critical-text);
+  background: transparent;
+}
+.bb-pill.is-priority.is-prio-high {
+  color: var(--fa-wp-warning-text);
+  border-color: var(--fa-wp-warning-text);
+  background: transparent;
+}
+.bb-hero h1 {
+  font-size: var(--fa-text-xl);
+  line-height: 1.3;
+  margin: 0 0 0.65rem;
+  color: var(--fa-wp-ink);
+  overflow-wrap: anywhere;
+}
+.bb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--fa-wp-border);
+  font-size: var(--fa-text-xs);
+  color: var(--fa-wp-ink-2);
+}
+.bb-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+}
+.bb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.bb-actions .fa-workplan-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0.15rem 0.6rem;
+}
+.bb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.bb-meta {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fa-text-sm);
+}
+.bb-meta tr + tr th,
+.bb-meta tr + tr td {
+  border-top: 1px solid var(--fa-wp-border);
+}
+.bb-meta th {
+  text-align: left;
+  padding: 0.42rem 0.9rem 0.42rem 0;
+  vertical-align: top;
+  font-weight: 600;
+  font-size: var(--fa-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--fa-wp-muted);
+  white-space: nowrap;
+  width: 6.5rem;
+}
+.bb-meta td {
+  padding: 0.42rem 0;
+  color: var(--fa-wp-ink);
+  overflow-wrap: anywhere;
+}
+.bb-meta a,
+.bb-rel-list a {
+  color: var(--fa-wp-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.bb-meta code,
+.bb-rel-list code {
+  font-family: var(--fa-font-mono, ui-monospace, monospace);
+  font-size: var(--fa-text-xs);
+  color: var(--fa-wp-ink-2);
+}
+.bb-rel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.bb-rel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.5rem;
+  padding: 0.2rem 0;
+  font-size: var(--fa-text-sm);
+  min-height: 24px;
+}
+.bb-rel-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+.bb-progress-wrap {
+  margin: 0.6rem 0 0.85rem;
+}
+.bb-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.3rem;
+  font-size: var(--fa-text-xs);
+  color: var(--fa-wp-ink-2);
+}
+/* Pure-CSS accessible "Show all N (+M more)" / "Show less" disclosure (zero JS). */
+details.bb-more {
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.25rem;
+}
+details.bb-more > summary.bb-more-btn {
+  order: 2;
+  align-self: flex-start;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  margin-top: 0.45rem;
+  padding: 0.2rem 0.65rem;
+}
+details.bb-more > summary.bb-more-btn::-webkit-details-marker {
+  display: none;
+}
+details.bb-more[open] > summary.bb-more-btn .bb-more-closed {
+  display: none;
+}
+details.bb-more:not([open]) > summary.bb-more-btn .bb-more-open {
+  display: none;
+}
+details.bb-more > .bb-rel-list,
+details.bb-more > .bb-log-list {
+  order: 1;
+}
+.bb-body {
+  line-height: 1.6;
+  font-size: var(--fa-text-sm);
+  color: var(--fa-wp-ink);
+  overflow-wrap: anywhere;
+}
+.bb-body > :first-child { margin-top: 0; }
+.bb-body > :last-child { margin-bottom: 0; }
+.bb-body h1, .bb-body h2, .bb-body h3, .bb-body h4 {
+  color: var(--fa-wp-ink);
+  line-height: 1.3;
+  margin: 1.35rem 0 0.5rem;
+}
+.bb-body h2 {
+  font-size: var(--fa-text-base, 1rem);
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--fa-wp-border);
+}
+.bb-body h3 { font-size: var(--fa-text-sm); }
+.bb-body p, .bb-body ul, .bb-body ol, .bb-body blockquote, .bb-body pre, .bb-body table {
+  margin: 0 0 0.85rem;
+}
+.bb-body ul, .bb-body ol { padding-left: 1.35rem; }
+.bb-body li + li { margin-top: 0.25rem; }
+.bb-body a {
+  color: var(--fa-wp-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.bb-body code {
+  font-family: var(--fa-font-mono, ui-monospace, monospace);
+  font-size: 0.9em;
+  background: var(--fa-wp-track);
+  padding: 0.1rem 0.32rem;
+  border-radius: 4px;
+}
+.bb-body pre {
+  background: var(--fa-wp-track);
+  border: 1px solid var(--fa-wp-border);
+  border-radius: 6px;
+  padding: 0.75rem 0.9rem;
+  overflow-x: auto;
+}
+.bb-body pre code {
+  background: none;
+  padding: 0;
+}
+.bb-body blockquote {
+  border-left: 3px solid var(--fa-wp-series);
+  padding: 0.15rem 0 0.15rem 0.85rem;
+  color: var(--fa-wp-ink-2);
+}
+.bb-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fa-text-xs);
+}
+.bb-body th, .bb-body td {
+  border: 1px solid var(--fa-wp-border);
+  padding: 0.38rem 0.6rem;
+  text-align: left;
+}
+.bb-body th {
+  background: var(--fa-wp-track);
+  font-weight: 600;
+}
+.bb-logs {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--fa-wp-border);
+}
+.bb-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.bb-log-item {
+  border-left: 2px solid var(--fa-wp-border);
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  color: var(--fa-wp-ink-2);
+  font-size: var(--fa-text-xs);
+}
+.bb-log-item > :first-child { margin-top: 0; }
+.bb-log-item > :last-child { margin-bottom: 0; }
+`;
+
 /** One bean's page: rendered with no script, and its JSON-LD node embedded. */
 export function beanPage(
   b: BeanPageInput,
-  opts: { boardTitle: string; harness: string; title: (id: string) => string | undefined; children: string[] },
+  opts: {
+    boardTitle: string;
+    harness: string;
+    title: (id: string) => string | undefined;
+    children: string[];
+    lookup?: (id: string) => BeanSummaryMeta | undefined;
+  },
 ): string {
-  const link = (id: string) => {
+  const asset = (p: string) => readFileSync(join(opts.harness, siteDirFor(opts.harness), "assets", p), "utf8");
+  const metaOf = (id: string): BeanSummaryMeta | undefined => {
+    if (opts.lookup) return opts.lookup(id);
     const t = opts.title(id);
-    return t === undefined
-      ? `<code>${esc(id)}</code> (not in this store)`
-      : `<a href="../${encodeURIComponent(id)}/">${esc(t)}</a> <code>${esc(id)}</code>`;
+    return t === undefined ? undefined : { title: t };
   };
-  const list = (ids: string[]) => (ids.length ? `<ul>${ids.map((i) => `<li>${link(i)}</li>`).join("")}</ul>` : "none");
-  const body = String(remark().use(remarkGfm).use(remarkHtml, { sanitize: true }).processSync(b.body));
-  const rows: [string, string][] = [
+
+  const linkInline = (id: string) => {
+    const m = metaOf(id);
+    return m === undefined
+      ? `<code>${esc(id)}</code> (not in this store)`
+      : `<a href="../${encodeURIComponent(id)}/">${esc(m.title)}</a> <code>${esc(id)}</code>`;
+  };
+
+  const relRow = (id: string, showType = false) => {
+    const m = metaOf(id);
+    if (m === undefined) {
+      return `<li class="bb-rel-row"><code>${esc(id)}</code> (not in this store)</li>`;
+    }
+    const st = m.status
+      ? `<span class="fa-workplan-bean-status is-${esc(m.status)}">${esc(displayStatus(m.status))}</span>`
+      : "";
+    const tp = showType && m.type
+      ? `<span class="fa-workplan-tree-type is-${esc(m.type)}">${esc(displayType(m.type))}</span>`
+      : "";
+    return `<li class="bb-rel-row">${tp}${st}<a href="../${encodeURIComponent(id)}/">${esc(m.title)}</a> <code>${esc(id)}</code></li>`;
+  };
+
+  const collapsibleRelList = (ids: string[], showType = false) => {
+    if (ids.length === 0) return `<span class="fa-workplan-bean-empty">None</span>`;
+    const head = ids.slice(0, PREVIEW_LIMIT).map((id) => relRow(id, showType)).join("");
+    const tail = ids.slice(PREVIEW_LIMIT).map((id) => relRow(id, showType)).join("");
+    if (!tail) return `<ul class="bb-rel-list">${head}</ul>`;
+    const extra = ids.length - PREVIEW_LIMIT;
+    return (
+      `<ul class="bb-rel-list">${head}</ul>` +
+      `<details class="bb-more">` +
+      `<summary class="fa-workplan-action bb-more-btn">` +
+      `<span class="bb-more-closed">Show all ${ids.length} (+${extra} more)</span>` +
+      `<span class="bb-more-open">Show less</span>` +
+      `</summary>` +
+      `<ul class="bb-rel-list">${tail}</ul>` +
+      `</details>`
+    );
+  };
+
+  const sortedChildren = [...opts.children].sort((a, c) => {
+    const ma = metaOf(a);
+    const mc = metaOf(c);
+    const sa = ma?.status !== undefined ? (STATUS_RANK[ma.status] ?? 5) : 5;
+    const sc = mc?.status !== undefined ? (STATUS_RANK[mc.status] ?? 5) : 5;
+    if (sa !== sc) return sa - sc;
+    const ta = ma?.type !== undefined ? (TYPE_RANK[ma.type] ?? 4) : 4;
+    const tc = mc?.type !== undefined ? (TYPE_RANK[mc.type] ?? 4) : 4;
+    if (ta !== tc) return ta - tc;
+    return a.localeCompare(c);
+  });
+
+  let childProgressHtml = "";
+  if (sortedChildren.length > 0) {
+    let closed = 0;
+    let inProg = 0;
+    let todo = 0;
+    let knownStatus = 0;
+    for (const cid of sortedChildren) {
+      const st = metaOf(cid)?.status;
+      if (!st) continue;
+      knownStatus++;
+      if (st === "completed" || st === "scrapped") closed++;
+      else if (st === "in-progress") inProg++;
+      else todo++;
+    }
+    if (knownStatus > 0) {
+      const pct = Math.round((closed / sortedChildren.length) * 100);
+      childProgressHtml =
+        `<div class="bb-progress-wrap">` +
+        `<div class="bb-progress-head">` +
+        `<span>${closed} of ${sortedChildren.length} closed · ${inProg} in progress · ${todo} open</span>` +
+        `<strong>${pct}%</strong>` +
+        `</div>` +
+        `<div class="fa-workplan-bar-track"><span class="fa-workplan-bar-fill" style="width:${Math.max(2, pct)}%"></span></div>` +
+        `</div>`;
+    }
+  }
+
+  const { mainMd, logsMd } = splitTrailingLogs(b.body);
+  const mainBodyHtml = renderMarkdown(mainMd);
+  let logsHtml = "";
+  if (logsMd.length > 0) {
+    const newestFirst = [...logsMd].reverse();
+    const visibleLogs = newestFirst.slice(0, PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m)}</li>`).join("");
+    const olderLogs = newestFirst.slice(PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m)}</li>`).join("");
+    const extraLogs = newestFirst.length - PREVIEW_LIMIT;
+    logsHtml =
+      `<div class="bb-logs">` +
+      `<h2 class="fa-workplan-panel-title">Progress &amp; handover log (${newestFirst.length})</h2>` +
+      `<ul class="bb-log-list">${visibleLogs}</ul>` +
+      (olderLogs
+        ? `<details class="bb-more">` +
+          `<summary class="fa-workplan-action bb-more-btn">` +
+          `<span class="bb-more-closed">Show all ${newestFirst.length} log entries (+${extraLogs} more)</span>` +
+          `<span class="bb-more-open">Show less</span>` +
+          `</summary>` +
+          `<ul class="bb-log-list">${olderLogs}</ul>` +
+          `</details>`
+        : "") +
+      `</div>`;
+  }
+
+  const metaRows: [string, string][] = [
     ["Id", `<code>${esc(b.id)}</code>`],
-    ["Status", esc(b.status)],
-    ["Type", esc(b.type)],
+    ["Status", esc(displayStatus(b.status))],
+    ["Type", esc(displayType(b.type))],
     ["Priority", esc(b.priority || "—")],
-    ["Part of", b.parent ? link(b.parent) : "—"],
-    ["Blocked by", list(b.blockedBy)],
-    ["Blocks", list(b.blocking)],
-    ["Contains", list(opts.children)],
-    ["Created", esc(b.createdAt ?? "—")],
-    ["Updated", esc(b.updatedAt ?? "—")],
+    ["Part of", b.parent ? linkInline(b.parent) : "—"],
+    ["Created", formatStamp(b.createdAt)],
+    ["Updated", formatStamp(b.updatedAt)],
   ];
+
+  const hasDeps = b.blockedBy.length > 0 || b.blocking.length > 0;
+  const depRows: [string, string][] = [
+    ["Blocked by", collapsibleRelList(b.blockedBy)],
+    ["Blocks", collapsibleRelList(b.blocking)],
+  ];
+
+  const actions = [
+    b.source ? `<a class="fa-workplan-action" href="${esc(b.source)}">Source</a>` : "",
+    b.edit ? `<a class="fa-workplan-action" href="${esc(b.edit)}">Edit</a>` : "",
+    `<a class="fa-workplan-action" href="index.jsonld">JSON-LD</a>`,
+  ].filter(Boolean).join("");
+
+  const parentCrumb = b.parent
+    ? `<span class="bb-breadcrumb-sep" aria-hidden="true">/</span> <span>${linkInline(b.parent)}</span>`
+    : "";
+
   const node = JSON.stringify(beanNode(b, opts.title), null, 2);
   return `<!doctype html>
 <html lang="en">
@@ -227,27 +764,63 @@ ${inlineSafe(node, "script")}
 </script>
 <style>
 ${inlineSafe(tokenBlock(opts.harness), "style")}
-body { margin: 0; padding: 1rem 1.5rem 3rem; font-family: var(--fa-font-sans); background: Canvas; color: CanvasText; max-width: 60rem; }
-.bb-head h1 { font-size: var(--fa-text-xl); margin: 0.5rem 0 0.25rem; }
-.bb-head p, .bb-meta { font-size: var(--fa-text-sm); }
-.bb-meta th { text-align: left; padding: 0.2rem 1rem 0.2rem 0; vertical-align: top; font-weight: 600; }
-.bb-meta td { padding: 0.2rem 0; }
-.bb-meta ul { margin: 0; padding-left: 1.1rem; }
-.bb-body { margin-top: 1.5rem; }
+${STANDALONE_SHELL_CSS}
+</style>
+<style>
+${inlineSafe(asset("css/work-plan.css"), "style")}
+${BEAN_PAGE_CSS}
 </style>
 </head>
 <body>
-<header class="bb-head">
-<p><a href="../">${esc(opts.boardTitle)}</a></p>
-<h1>${esc(b.title)}</h1>
-<p>${[b.source ? `<a href="${esc(b.source)}">source</a>` : "", b.edit ? `<a href="${esc(b.edit)}">edit</a>` : "", `<a href="index.jsonld">JSON-LD</a>`].filter(Boolean).join(" · ")}</p>
+<div class="bb-shell">
+<main class="fa-workplan bb-bean-view">
+<nav class="bb-breadcrumb" aria-label="Breadcrumb">
+  <a href="../">${esc(opts.boardTitle)}</a>
+  ${parentCrumb}
+</nav>
+<header class="fa-workplan-panel bb-hero">
+  <div class="bb-badges">
+    <span class="bb-pill is-id">${esc(b.id)}</span>
+    <span class="bb-pill is-type is-${esc(b.type)}">${esc(displayType(b.type))}</span>
+    <span class="bb-pill is-status is-${esc(b.status)}">${esc(displayStatus(b.status))}</span>
+    ${b.priority ? `<span class="bb-pill is-priority is-prio-${esc(b.priority)}">priority: ${esc(b.priority)}</span>` : ""}
+  </div>
+  <h1>${esc(b.title)}</h1>
+  <div class="bb-toolbar">
+    <div class="bb-stamps">
+      <span>Created ${formatStamp(b.createdAt)}</span>
+      <span>Updated ${formatStamp(b.updatedAt)}</span>
+    </div>
+    <div class="bb-actions">${actions}</div>
+  </div>
 </header>
-<table class="bb-meta"><tbody>
-${rows.map(([k, v]) => `<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join("\n")}
-</tbody></table>
+<div class="bb-grid">
+  <section class="fa-workplan-panel" aria-label="Metadata">
+    <h2 class="fa-workplan-panel-title">Details</h2>
+    <table class="bb-meta"><tbody>
+${metaRows.map(([k, v]) => `      <tr><th scope="row">${k}</th><td>${v}</td></tr>`).join("\n")}
+    </tbody></table>
+  </section>
+  <section class="fa-workplan-panel" aria-label="Dependencies">
+    <h2 class="fa-workplan-panel-title">Dependencies${hasDeps ? ` (${b.blockedBy.length + b.blocking.length})` : ""}</h2>
+    <table class="bb-meta"><tbody>
+${depRows.map(([k, v]) => `      <tr><th scope="row">${k}</th><td>${v}</td></tr>`).join("\n")}
+    </tbody></table>
+  </section>
+</div>
+${sortedChildren.length > 0 ? `<section class="fa-workplan-panel bb-hero" aria-label="Child work items">
+  <h2 class="fa-workplan-panel-title">Contains — ${sortedChildren.length} work ${sortedChildren.length === 1 ? "item" : "items"}</h2>
+  ${childProgressHtml}
+  ${collapsibleRelList(sortedChildren, true)}
+</section>` : ""}
+<div class="fa-workplan-panel">
 <section class="bb-body">
-${body}
+${mainBodyHtml || (!logsHtml ? `<p class="fa-workplan-empty">No description recorded.</p>` : "")}
+${logsHtml}
 </section>
+</div>
+</main>
+</div>
 </body>
 </html>
 `;
@@ -286,6 +859,9 @@ function main(): void {
   writeFileSync(join(out, "index.json"), JSON.stringify(index.document, null, 2) + "\n");
   writeFileSync(join(out, "index.html"), boardPage({ title: boardTitle, repoWeb, harness }));
   const titles = new Map(doc.items.map((i) => [i.id, i.title]));
+  const summaries = new Map<string, BeanSummaryMeta>(
+    doc.items.map((i) => [i.id, { title: i.title, status: i.status, type: i.type, priority: i.priority }]),
+  );
   const bodies = new Map(index.beans.map((b) => [b.id, b.body]));
   const children = new Map<string, string[]>();
   for (const i of doc.items) if (i.parent) children.set(i.parent, [...(children.get(i.parent) ?? []), i.id]);
@@ -300,7 +876,16 @@ function main(): void {
     };
     const dir = join(out, it.id);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "index.html"), beanPage(b, { boardTitle, harness, title: (id) => titles.get(id), children: children.get(it.id) ?? [] }));
+    writeFileSync(
+      join(dir, "index.html"),
+      beanPage(b, {
+        boardTitle,
+        harness,
+        title: (id) => titles.get(id),
+        lookup: (id) => summaries.get(id),
+        children: children.get(it.id) ?? [],
+      }),
+    );
     writeFileSync(join(dir, "index.jsonld"), JSON.stringify(beanNode(b, (id) => titles.get(id)), null, 2) + "\n");
   }
   const open = beans.filter((b) => b.status === "todo" || b.status === "in-progress" || b.status === "draft").length;
