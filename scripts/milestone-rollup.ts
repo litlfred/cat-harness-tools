@@ -53,6 +53,14 @@ import { MilestonePlanSchema, MilestoneRollupSchema } from "../schemas/sdlc/bean
 export const MILESTONE_TYPE = "milestone";
 
 /**
+ * Statuses in which a `type: milestone` bean has been abandoned or superseded
+ * rather than pursued or completed, so it does not appear as a declared
+ * milestone card on `/beans/` or `milestone:status` and does not cover open
+ * descendants.
+ */
+export const DISCARDED_MILESTONE_STATUSES: ReadonlySet<string> = new Set(["scrapped", "cancelled"]);
+
+/**
  * One milestone and the state of everything beneath it.
  *
  * INFERRED from the Zod schema in `schemas/ui/site-indexes.ts`, which is where the
@@ -99,7 +107,7 @@ export function milestoneRollup(input: readonly BeanNode[]): MilestoneReport {
   const beans = [...byId.values()];
 
   const kids = childrenOf(beans);
-  const roots = beans.filter((b) => b.type === MILESTONE_TYPE);
+  const roots = beans.filter((b) => b.type === MILESTONE_TYPE && !DISCARDED_MILESTONE_STATUSES.has(b.status));
 
   // Ordered by TITLE, numerically ("GOAL 2" before "GOAL 10"), then by id —
   // not by share or count, since a report that reorders between runs looks

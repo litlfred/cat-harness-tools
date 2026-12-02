@@ -179,4 +179,20 @@ describe("milestoneRollup", () => {
     expect(r.orphanOpen).toBe(2);
     expect(r.coveredOpen).toBe(0);
   });
+
+  it("omits scrapped and cancelled milestones from declared milestones and leaves open children under them as orphans", () => {
+    const r = milestoneRollup([
+      bean("m-live", "milestone", "in-progress"),
+      bean("e-live", "epic", "in-progress", "m-live"),
+      bean("t-done", "task", "completed", "e-live"),
+      bean("m-scrapped", "milestone", "scrapped"),
+      bean("t-stranded", "task", "todo", "m-scrapped"),
+      bean("m-cancelled", "milestone", "cancelled"),
+      bean("m-completed", "milestone", "completed"),
+    ]);
+    expect(r.milestones.map((m) => m.id)).toEqual(["m-completed", "m-live"]);
+    expect(r.coveredOpen).toBe(1);
+    expect(r.orphanOpen).toBe(1);
+    expect(r.openTotal).toBe(3);
+  });
 });

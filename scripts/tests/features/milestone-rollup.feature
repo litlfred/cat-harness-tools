@@ -60,3 +60,9 @@ Feature: Rolling beans up to their milestones
     Given an epic and its task with no milestone
     When the beans are rolled up
     Then there are no milestones, 2 open orphans and none covered
+
+  @test:scripts/tests/milestone-rollup.test.ts::milestoneRollup::omits_scrapped_and_cancelled_milestones_from_declared_milestones_and_leaves_open_children_under_them_as_orphans
+  Scenario: Scrapped and cancelled milestones are omitted from declared milestones
+    Given a live milestone, a completed milestone, a scrapped milestone with a todo child, and a cancelled milestone
+    When the beans are rolled up
+    Then only the completed and live milestones are listed, and the todo child under the scrapped milestone counts as an open orphan
