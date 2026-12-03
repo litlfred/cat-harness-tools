@@ -17,6 +17,7 @@ import {
   commandText,
   isGenerated,
   isMountedInstance,
+  optInSkillUpstream,
   packagesFor,
   pointerTarget,
   reconcile,
@@ -24,6 +25,7 @@ import {
   write,
 } from "../gen-skill-commands.ts";
 import { userInvocableSkills } from "../../src/tools/skill-prompts.ts";
+import { writeDeclaration } from "../../test/support/instance-fixture.js";
 
 const made: string[] = [];
 afterAll(() => {
@@ -328,6 +330,45 @@ describe("a mount that leaves out an opt-in sub-graph (cat-harness-tools#1754)",
     expect(write(root, pkgs)).toEqual([join(".claude", "commands", "watch.md")]);
     expect(existsSync(cmd)).toBe(false);
     expect(reconcile(root, pkgs).findings).toEqual([]);
+  });
+});
+
+describe("a skill in an opt-in sub-graph", () => {
+  /** A layer declaring an always-on `skills/` and an opt-in `sdlc/`, each with one invocable skill. */
+  function optInLayer(): string {
+    const root = mkdtempSync(join(tmpdir(), "skill-cmds-optin-"));
+    made.push(root);
+    writeDeclaration(root, {
+      name: "fixture",
+      repository: "example/fixture",
+      directories: [
+        { id: "skills", path: "skills/", graphTypologies: ["docs"] },
+        { id: "sdlc", path: "sdlc/", optIn: true, graphTypologies: ["docs"] },
+      ],
+    });
+    for (const d of ["skills", "sdlc/skills"]) mkdirSync(join(root, d), { recursive: true });
+    writeFileSync(join(root, "skills", "a.md"), skill("a", true));
+    writeFileSync(join(root, "sdlc", "skills", "b.md"), skill("b", true));
+    return root;
+  }
+
+  test("its command names the skill upstream, so a layer that leaves the group out can still reach it", () => {
+    const root = optInLayer();
+    expect(optInSkillUpstream(join(root, "sdlc", "skills", "b.md"), root)).toEqual({
+      group: "fixture.sdlc",
+      url: "https://github.com/example/fixture/blob/main/sdlc/skills/b.md",
+    });
+    const text = commandText({ name: "b", path: join(root, "sdlc", "skills", "b.md") } as never, root);
+    expect(text).toContain("https://github.com/example/fixture/blob/main/sdlc/skills/b.md");
+    // The relative link stays: `pointerTarget` and the not-mounted handling read it.
+    expect(pointerTarget(text)).toBe("sdlc/skills/b.md");
+  });
+
+  test("an always-on skill's command is unchanged", () => {
+    const root = optInLayer();
+    expect(optInSkillUpstream(join(root, "skills", "a.md"), root)).toBeUndefined();
+    const text = commandText({ name: "a", path: join(root, "skills", "a.md") } as never, root);
+    expect(text).not.toContain("https://github.com/");
   });
 });
 

@@ -39,10 +39,11 @@
  * @module cat-harness/scripts/gen-skill-commands
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 
 import { checkoutRootFor, findDeclarationFile, layerRootsIn, readDeclaration } from "../schemas/kg/cat-harness.js";
 import { lockedMountPaths } from "../schemas/kg/index-config.js";
+import { groupOf, optInRootsOf } from "../schemas/kg/opt-in-roots.js";
 import { mountChoiceOf, mountScopeFor } from "../schemas/kg/remote-mount.js";
 import { userInvocableSkills, type InvocableSkill } from "./invocable-skills.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
@@ -76,9 +77,28 @@ function menuLine(summary: string | undefined, name: string): string {
   return JSON.stringify(first);
 }
 
+/**
+ * Where to read a skill that lies in an opt-in sub-graph of `repo`, for a
+ * layer that mounts `repo` with that group switched off; else `undefined`.
+ *
+ * Such a layer does not lay the group down, so the command's relative link
+ * names a file that is not on disk there (owner, 2026-11-11: an always-on
+ * page must not link into a switched-off group). The command is always on,
+ * so it also names the skill upstream, on the repository the declaration
+ * names. Found with `swarm-monitor`, whose skill is under `sdlc/`.
+ */
+export function optInSkillUpstream(skillPath: string, repo: string): { group: string; url: string } | undefined {
+  const group = groupOf(resolve(skillPath), optInRootsOf(repo));
+  const repository = readDeclaration(repo)?.repository;
+  if (group === undefined || !repository) return undefined;
+  const rel = relative(repo, skillPath).split(sep).join("/");
+  return { group: group.id, url: `https://github.com/${repository}/blob/main/${rel}` };
+}
+
 /** The text of the command for one skill. */
 export function commandText(skill: InvocableSkill, repo: string): string {
   const rel = relative(repo, skill.path);
+  const upstream = optInSkillUpstream(skill.path, repo);
   return [
     "---",
     `description: ${menuLine(skill.summary, skill.name)}`,
@@ -90,6 +110,13 @@ export function commandText(skill: InvocableSkill, repo: string): string {
     "",
     `Run the \`${skill.name}\` skill. Read [\`${rel}\`](../../${rel}) and follow it.`,
     "",
+    ...(upstream
+      ? [
+          `That file is in the opt-in \`${upstream.group}\` sub-graph, which a layer that mounts this one`,
+          `leaves out unless it switches the group on. There, read it upstream: ${upstream.url}`,
+          "",
+        ]
+      : []),
     `This command is a pointer, generated from that skill's \`user_invocable: true\`; the`,
     `instructions live in the skill and nowhere else. The same skill is also served as the`,
     `MCP prompt \`${skill.name}\` by the folio-assistant server.`,
