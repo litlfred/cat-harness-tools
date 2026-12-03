@@ -897,7 +897,11 @@ function mark(i: NavItem, c: Ctx): string {
       `stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
     );
   }
-  const glyph = i.icon ?? i.label.slice(0, 1).toUpperCase();
+  // No bullet beside a fold's ▸: the triangle already marks the row (owner,
+  // 2026-12-01, on the qou paper's "On this page": "dont need bullets when
+  // have triangles/arrows"). A numbered mark (`I.1`) stays; only the dot goes.
+  const folds = (i.children?.length ?? 0) > 0;
+  const glyph = folds && i.icon === "\u00b7" ? "" : (i.icon ?? i.label.slice(0, 1).toUpperCase());
   // A bullet (or no mark at all) takes a dot's width, not a 32px mark's.
   const bullet = glyph === "\u00b7" || glyph === "" ? " fa-nav-bullet" : "";
   // A number longer than the mark holds at full size (`II.1`, `IV.12`) is set smaller, not cut.

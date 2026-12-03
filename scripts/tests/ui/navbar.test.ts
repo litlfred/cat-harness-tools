@@ -188,6 +188,27 @@ describe("three regions, and only the middle one scrolls", () => {
     expect(kept[2]!.children!.map((i) => i.label)).toEqual(["kid"]);
   });
 
+  it("a folding row shows its ▸ and no bullet beside it; a leaf keeps its bullet (owner, 2026-12-01)", () => {
+    // "dont need bukllets when have triangles/arrows" — the qou paper's
+    // "On this page" drew "▸ · Vol 1 Foundations".
+    const html = navbarHtml({
+      instance: "x",
+      graphs: { label: "Folders", items: [] },
+      documentIndex: {
+        label: "On this page",
+        collapsible: true,
+        items: [
+          { href: "#v1", label: "Vol 1", icon: "\u00b7", children: [{ href: "#c1", label: "Chapter", icon: "I.1" }] },
+          { href: "#v2", label: "Vol 2", icon: "\u00b7" },
+        ],
+      },
+    });
+    const row = (label: string) => html.slice(html.indexOf(`title="${label}"`), html.indexOf(`title="${label}"`) + 200);
+    expect(row("Vol 1")).toContain('fa-nav-bullet" aria-hidden="true"></span>');
+    expect(row("Vol 2")).toContain('fa-nav-bullet" aria-hidden="true">·</span>');
+    expect(row("Chapter")).toContain(">I.1</span>");
+  });
+
   it("a Folders group whose every row is inert is not drawn at all", () => {
     const html = navbarRegionsHtml({ instance: "x", graphs: { label: "Folders", items: [{ label: "qa", note: "no viewer yet" }] } });
     expect(html).not.toContain("fa-nav-graphs");
