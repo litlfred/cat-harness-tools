@@ -33,6 +33,7 @@ import type { Block, Paper, Chapter, Section, ValidationIssue, ValidationResult 
 import { resolveRenderTarget } from "./render-discovery";
 import { readDeclaredFolioProfile } from "./profile-check";
 import { validateDefterms } from "./validate-defterm";
+import { externallyLinkedTerms } from "./external-term-links";
 import { validateValueDirectives } from "./validate-value";
 import { validateSimulatorAssets } from "./validate-simulator";
 import { findContentRepoRoot, findPapers, folioLabelIndex } from "./repo-root";
@@ -1013,6 +1014,7 @@ export async function validateObjects(
     ...validateDefterms(defBlocks, {
       strict: opts.strict,
       readingOrder: manifestKind === "chapter" || manifestKind === "paper",
+      forwardRefExemptTerms: externallyLinkedTerms(objectsDir),
     }),
   );
 

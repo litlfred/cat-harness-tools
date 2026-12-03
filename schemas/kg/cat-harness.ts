@@ -3809,6 +3809,36 @@ const catHarnessDeclarationShape = {
    */
   enableSubgraphs: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*\.[^\s]+$/, "`<instance>.<directory id>`, e.g. `cat-harness.sdlc`")).optional(),
   /**
+   * Knowledge graphs OUTSIDE the harness stack that this layer's nodes refer
+   * into, such as a Lean library a paper's glossary links to. `needs` names
+   * layers that have a declaration and are mounted; an external graph has
+   * neither, so it is declared here by repository instead.
+   *
+   * `termLinks` says which glossary terms are linked into the graph: each
+   * entry is a JSON file, relative to this declaration, of the form
+   * `{ links: { <term slug>: { source, decl } } }`, and `sources` lists the
+   * `source` values that mean this graph. A term whose link has a `decl` is
+   * defined by the external graph, so `defterm-forward-ref` does not warn on
+   * a use before the paper's own glossary entry for it (owner, qou thread,
+   * 2026-12-03: *"the qou knowledge graph depends on the little Fred fork
+   * mathlib4 knowledge graph. Then that general rule applies for anytime"*).
+   */
+  externalGraphs: z
+    .array(
+      z
+        .object({
+          name: z.string().min(1),
+          repository: z.string().min(1),
+          /** Graphs this one contains, e.g. the upstream a fork is built on. */
+          includes: z.array(z.string().min(1)).optional(),
+          termLinks: z
+            .array(z.object({ path: z.string().min(1), sources: z.array(z.string().min(1)).min(1) }).strict())
+            .optional(),
+        })
+        .strict(),
+    )
+    .optional(),
+  /**
    * Paths this layer moved, each still answered for at its old place until
    * `until` (sdlc skill `two-phase-move`). A link from any layer into `from`
    * resolves as the same path under `to`, so the layers that link here can

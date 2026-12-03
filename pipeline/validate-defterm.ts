@@ -114,6 +114,12 @@ export interface DeftermValidationOptions {
    * green on main", option "Narrow the check").
    */
   forwardRefExemptKinds?: string[];
+  /**
+   * Term slugs exempt from `defterm-forward-ref` because an external
+   * knowledge graph the layer declares (`externalGraphs`) defines them. See
+   * `externallyLinkedTerms` in `external-term-links.ts`.
+   */
+  forwardRefExemptTerms?: ReadonlySet<string>;
 }
 
 /** Shortest phrase `defterm-forward-ref` will look for in bare prose. */
@@ -295,6 +301,7 @@ function forwardRefIssues(
   const issues: ValidationIssue[] = [];
   const exempt = new Set(opts.forwardRefExemptDirs ?? ["glossary"]);
   const exemptKinds = new Set(opts.forwardRefExemptKinds ?? ["prose"]);
+  const exemptTerms = opts.forwardRefExemptTerms ?? new Set<string>();
   const order = [...blocks.keys()];
   const pos = new Map(order.map((n, i) => [n, i]));
 
@@ -308,6 +315,7 @@ function forwardRefIssues(
 
   const escape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const [slug, def] of firstDef) {
+    if (exemptTerms.has(slug)) continue;
     if (exempt.has(lastPathSegment(blocks.get(def.name)!.dir) ?? "")) continue;
     // The visible label is the term as the author wrote it; the slug is an
     // identifier. Match the slug only when there is no label, so
