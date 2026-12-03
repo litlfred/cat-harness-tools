@@ -80,17 +80,17 @@ describe("pagesNav — the theme's tree and order, as rail rows", () => {
   });
 });
 
-describe("the rail carries Pages, from shared data too", () => {
+describe("the rail carries the pages, from shared data too", () => {
   const PAGE = `<!doctype html><html><head><title>t</title></head><body><h1>T</h1></body></html>`;
   const pages = pagesNav(jekyllNavPages(site(SITE)), { prefix: "@root@" }).items;
-  test("server-rendered and browser-drawn rails both show Pages, between the page's section and Folders", () => {
+  test("server-rendered and browser-drawn rails both show the pages, inside Folders (owner, 2026-12-03)", () => {
     const files = new Map<string, string>();
     const opts = { instance: "x", toRoot: "..", links: [{ href: "../library/", label: "Library" }], pages: pages.map((p) => JSON.parse(JSON.stringify(p).split("@root@").join(".."))) };
     const server = injectRail(PAGE, opts)!;
     const shared = expandRail(injectRail(PAGE, { ...opts, emitRailData: (f, b) => void files.set(f, b) })!, (n) => railDataJson(files.get(`assets/navbar/${n}.js`)!));
     for (const html of [server, shared]) {
       const labels = [...html.matchAll(/<details class="fa-nav-group"[^>]*><summary>[\s\S]*?<span class="fa-nav-label">([^<]*)</g)].map((m) => m[1]);
-      expect(labels).toEqual([RAIL_SECTION_LABELS.pages, RAIL_SECTION_LABELS.folders]);
+      expect(labels).toEqual([RAIL_SECTION_LABELS.folders]);
       expect(html).toContain('href="../guide/install.html"');
     }
   });

@@ -16,6 +16,12 @@
  * their docs/KGs, etc. landing page and navbar should align (execpt user can
  * override landing page, so dont worry then)."*
  *
+ * Owner, 2026-12-03, refining it: the top level is **Documents, Folders,
+ * Processes**, on the landing and in the navbar alike. Visualisers and the
+ * folder hierarchy are views of the one knowledge graph, so the views are
+ * listed inside Folders (grouped by type, `byType`); the harnesses are tooling
+ * and go to a footer line, as they sit in the navbar's fixed bottom.
+ *
  * ## Where the rows come from: the navbar's own data
  *
  * The page's rail data (`assets/navbar/rail-<hash>.js`, written by the rail
@@ -264,11 +270,6 @@ export function landingSections(o: {
   const links = o.rail.links ?? [];
   const live = links.filter((r) => r.href).map(strip);
   const dead = links.filter((r) => !r.href).map(strip);
-  const folders = liveThenAll(
-    live.map((r) => rowLi(r)),
-    [...dead.map((r) => rowLi(r, r.note ?? "no page on this site")), ...o.dependencyFolders],
-    o.dependencies.length ? "Show all, including the folders of the harnesses it is built on" : "Show all declared folders",
-  );
   const proc: string[] = [];
   if (o.processes) proc.push(`<li><a href="${esc(o.processes)}">Processes</a> — this layer's BPMN processes, and those of the harnesses it is built on, each with the skills its steps run</li>`);
   if (o.tools) proc.push(`<li><a href="${esc(o.tools)}">Tools</a> — the tools this layer declares</li>`);
@@ -280,7 +281,13 @@ export function landingSections(o: {
     const t = allPages.find((r) => isTools(r) && /\/tools\/[^/]+\/?$/.test(fromRoot(r.href!))) ?? allPages.find(isTools);
     if (t) proc.push(`<li><a href="${esc(fromRoot(t.href!))}">Tools</a> — the tools this layer and the harnesses it is built on declare</li>`);
   }
-  const pages = allPages.filter((r) => !isTools(r));
+  // A process page (`…/processes/…`) is listed under Processes, not with the views.
+  const isProcesses = (r: RailRow) => r.href !== undefined && /(^|\/)processes\//.test(fromRoot(r.href));
+  if (!o.processes) {
+    const p = allPages.find(isProcesses);
+    if (p) proc.unshift(`<li><a href="${esc(fromRoot(p.href!))}">Processes</a> — the processes for managing this site's content, each with the skills its steps run</li>`);
+  }
+  const pages = allPages.filter((r) => !isTools(r) && !isProcesses(r));
   const vLive = byType(
     byLanguage([...o.visualisers, ...pages.filter((r) => r.href).map((r) => rowLi({ ...r, children: [] }))], new Set(o.locales ?? []), o.documentPages),
     new Set(o.locales ?? []),
@@ -292,13 +299,22 @@ export function landingSections(o: {
     const kg = href && o.harnessJsonld(href) ? ` · <a href="${esc(href.replace(/\/?$/, "/"))}index.jsonld">KG (JSON-LD)</a>` : "";
     return `<li>${href ? `<a href="${esc(href)}">${esc(h.label)}</a>` : esc(h.label)}${kg}${h.description ? ` <span class="fa-landing-desc">— ${esc(h.description)}</span>` : ""}</li>`;
   });
+  // Folders hold the views too: a visualiser, a dashboard and the folder
+  // hierarchy are each a view of the one knowledge graph (owner, 2026-12-03),
+  // so the landing has the navbar's three sections, Documents, Folders and
+  // Processes, and the harnesses, which are tooling, go to a footer line.
+  const folders = liveThenAll(
+    [...live.map((r) => rowLi(r)), ...vLive],
+    [...dead.map((r) => rowLi(r, r.note ?? "no page on this site")), ...vDead, ...o.dependencyFolders],
+    o.dependencies.length ? "Show all, including the folders of the harnesses it is built on" : "Show all declared folders",
+  );
   const rest = [
     `<h2 id="folders">Folders</h2>`,
     folders,
     ...(proc.length ? [`<h2 id="processes">Processes</h2>`, `<ul>${proc.join("")}</ul>`] : []),
-    `<h2 id="visualizers">Visualizers</h2>`,
-    liveThenAll(vLive, vDead, "Show all"),
-    ...(harnesses.length ? [`<h2 id="harnesses">Harnesses</h2>`, `<p>The harnesses this site is built on${o.dependencies.length ? ", nearest first" : ""}.</p>`, `<ul>${harnesses.join("")}</ul>`] : []),
+    ...(harnesses.length
+      ? [`<p class="fa-landing-harnesses" id="harnesses">Built on${o.dependencies.length ? " (nearest first)" : ""}: ${harnesses.map((h) => h.replace(/^<li>|<\/li>$/g, "").replace(/ <span class="fa-landing-desc">[\s\S]*<\/span>$/, "")).join(" · ")}</p>`]
+      : []),
   ].join("\n");
   return { intro, rest };
 }
@@ -320,7 +336,7 @@ export function withDocumentKgLinks(html: string, has: (path: string) => boolean
   });
 }
 
-const STYLE = `<style>.fa-landing-desc{opacity:.75;font-size:.92em}.fa-landing-note{opacity:.7;font-size:.9em}.fa-landing-all{margin:.25rem 0 1rem}.fa-landing-all summary{cursor:pointer}.fa-landing-about{font-size:.92em}.fa-landing-type{display:inline}.fa-landing-type summary{cursor:pointer;opacity:.75;font-size:.92em;display:inline}.fa-landing-type[open]{display:block}</style>`;
+const STYLE = `<style>.fa-landing-desc{opacity:.75;font-size:.92em}.fa-landing-note{opacity:.7;font-size:.9em}.fa-landing-all{margin:.25rem 0 1rem}.fa-landing-all summary{cursor:pointer}.fa-landing-about{font-size:.92em}.fa-landing-harnesses{margin-top:2rem;font-size:.85em;opacity:.8}.fa-landing-type{display:inline}.fa-landing-type summary{cursor:pointer;opacity:.75;font-size:.92em;display:inline}.fa-landing-type[open]{display:block}</style>`;
 
 /** Rewrite the root landing in `site` for `instance`; returns what it did. */
 export function writeLandingSections(site: string, repo: string, instance: string): string {

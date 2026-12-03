@@ -59,6 +59,8 @@ export const MENU_CATALOGUE = "menu/menu";
 /** The rail's own words, each with the note a translator sees. */
 export const RAIL_CHROME_STRINGS: readonly { msgid: string; note: string }[] = [
   { msgid: RAIL_SECTION_LABELS.pages, note: "Navbar section heading: the site's pages." },
+  { msgid: RAIL_SECTION_LABELS.documents, note: "Navbar section heading: the folio's authored documents." },
+  { msgid: RAIL_SECTION_LABELS.processes, note: "Navbar section heading: the processes (and their tools) for managing the repository's content." },
   { msgid: RAIL_SECTION_LABELS.onThisPage, note: "Navbar section heading: the headings of the page being read." },
   { msgid: RAIL_SECTION_LABELS.folders, note: "Navbar section heading: the site's folders (its graphs)." },
   { msgid: RAIL_SECTION_LABELS.harnesses, note: "Navbar section heading: the harnesses (layers) the site is built on." },
