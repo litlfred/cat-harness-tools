@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { alsoItems, byLanguage, landingSections, liveThenAll, withDocumentKgLinks, writeLandingSections } from "../gen-landing-sections.js";
+import { alsoItems, byLanguage, byType, landingSections, liveThenAll, withDocumentKgLinks, writeLandingSections } from "../gen-landing-sections.js";
 
 const base = {
   instance: "x",
@@ -164,5 +164,32 @@ describe("a visualiser in several languages is listed once — owner, 2026-11-28
 
   it("leaves a two-letter folder that is not a locale alone", () => {
     expect(byLanguage([`<li><a href="qa/">QA</a></li>`, `<li><a href="kg/">KG</a></li>`], LOCALES)).toHaveLength(2);
+  });
+});
+
+describe("visualisers by type", () => {
+  it("collapse pages of one type into one row, named by its index page, the pages one level down", () => {
+    const rows = [
+      '<li><a href="en/simulations/double-slit/">Double-slit</a></li>',
+      '<li><a href="en/simulations/photon/">Photon</a></li>',
+      '<li><a href="en/accuracy/">Accuracy</a></li>',
+      '<li><a href="en/lean/">Lean (by package)</a></li>',
+      '<li><a href="en/lean/qou/">Lean: QOU</a></li>',
+      '<li><a href="en/lean/ugb/">Lean: UGB</a></li>',
+    ];
+    const out = byType(rows, new Set(["en", "fr"]));
+    expect(out).toHaveLength(3);
+    expect(out[0]).toStartWith("<li>Simulations <details");
+    expect(out[0]).toContain("2 pages");
+    expect(out[0]).toContain('href="en/simulations/photon/"');
+    expect(out[1]).toBe('<li><a href="en/accuracy/">Accuracy</a></li>');
+    expect(out[2]).toStartWith('<li><a href="en/lean/">Lean (by package)</a> <details');
+    expect(out[2]).toContain("2 pages");
+    expect(out[2]).not.toContain('<ul><li><a href="en/lean/">');
+  });
+
+  it("read a page under a layer's name by the segment after it", () => {
+    const rows = ['<li><a href="en/cat-harness/methodologies/">Methodologies</a></li>', '<li><a href="en/cat-harness/external-schemas/">External schemas</a></li>'];
+    expect(byType(rows, new Set(["en"]), new Set(["cat-harness"]))).toEqual(rows);
   });
 });
