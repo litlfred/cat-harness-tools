@@ -86,7 +86,7 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     (Array.from(d.querySelectorAll(".bp-tab")).find((t) => t.textContent!.includes("Refs")) as unknown as HTMLElement).click();
     const det = d.querySelector(".bp-ref") as unknown as HTMLDetailsElement;
     det.open = true;
-    det.dispatchEvent(new w.Event("toggle"));
+    det.dispatchEvent(new w.Event("toggle") as unknown as Event);
     await settle(w as never);
     expect(seen).toContain("https://example.test/assets/library/realisations/k1-lib.json");
     const body = det.querySelector(".bp-ref-body")!;
