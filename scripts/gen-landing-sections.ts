@@ -138,6 +138,59 @@ export function byLanguage(rows: readonly string[], locales: ReadonlySet<string>
   });
 }
 
+/**
+ * The visualiser rows as TYPES of visualiser, each page one level down (owner,
+ * 2026-12-03: *"process and tools and just types of visualizers"*). A type is
+ * the first path segment after the locale and after a layer's own name
+ * (`en/lean/qou/` is a `lean` page, `en/simulations/double-slit/` a
+ * `simulations` one, `en/cat-harness/methodologies/` a `methodologies` one). A type with one page stays
+ * that page's row. A type with several becomes one row: named by its own index
+ * page when one is among them (`en/lean/`), else by the segment, with the pages
+ * behind a `<details>` toggle.
+ */
+export function byType(rows: readonly string[], locales: ReadonlySet<string>, layers: ReadonlySet<string> = new Set()): string[] {
+  // The path of a row's page below its locale and below the layer that wrote it
+  // (`en/cat-harness/methodologies/` is a `methodologies` page, not a `cat-harness` one).
+  const pathOf = (li: string): string[] | undefined => {
+    const href = /<a href="([^"]*)"/.exec(li)?.[1];
+    if (!href || /^[a-z]+:/i.test(href)) return undefined;
+    const parts = fromRoot(href).split(/[?#]/)[0]!.split("/").filter((x) => x && x !== "index.html");
+    if (parts.length && locales.has(parts[0]!)) parts.shift();
+    if (parts.length > 1 && layers.has(parts[0]!)) parts.shift();
+    return parts;
+  };
+  const typeOf = (li: string) => pathOf(li)?.[0];
+  const isRoot = (li: string, t: string) => {
+    const parts = pathOf(li) ?? [];
+    return parts.length === 1 && parts[0] === t;
+  };
+  const groups = new Map<string, string[]>();
+  const order: (string | { key: string })[] = [];
+  for (const li of rows) {
+    const t = typeOf(li);
+    if (!t) {
+      order.push(li);
+      continue;
+    }
+    let g = groups.get(t);
+    if (!g) {
+      groups.set(t, (g = []));
+      order.push({ key: t });
+    }
+    g.push(li);
+  }
+  return order.map((x) => {
+    if (typeof x === "string") return x;
+    const g = groups.get(x.key)!;
+    if (g.length === 1) return g[0]!;
+    const root = g.find((li) => isRoot(li, x.key));
+    const members = g.filter((li) => li !== root);
+    const name = x.key.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
+    const head = root ? root.replace(/^<li>|<\/li>$/g, "") : esc(name);
+    return `<li>${head} <details class="fa-landing-type"><summary>${members.length} page${members.length === 1 ? "" : "s"}</summary><ul>${members.join("")}</ul></details></li>`;
+  });
+}
+
 /** A list with the rows that open first and the others behind a toggle. */
 export function liveThenAll(live: readonly string[], rest: readonly string[], restLabel: string): string {
   const head = live.length ? `<ul>${live.join("")}</ul>` : `<p><em>None on this site yet.</em></p>`;
@@ -228,7 +281,11 @@ export function landingSections(o: {
     if (t) proc.push(`<li><a href="${esc(fromRoot(t.href!))}">Tools</a> — the tools this layer and the harnesses it is built on declare</li>`);
   }
   const pages = allPages.filter((r) => !isTools(r));
-  const vLive = byLanguage([...o.visualisers, ...pages.filter((r) => r.href).map((r) => rowLi({ ...r, children: [] }))], new Set(o.locales ?? []), o.documentPages);
+  const vLive = byType(
+    byLanguage([...o.visualisers, ...pages.filter((r) => r.href).map((r) => rowLi({ ...r, children: [] }))], new Set(o.locales ?? []), o.documentPages),
+    new Set(o.locales ?? []),
+    new Set([o.instance, ...o.dependencies]),
+  );
   const vDead = pages.filter((r) => !r.href && !(r.children ?? []).some((c) => c.href)).map((r) => rowLi(r, r.note ?? "not built on this site"));
   const harnesses = (o.rail.harnesses ?? []).map((h) => {
     const href = h.href ? fromRoot(h.href) : undefined;
@@ -263,7 +320,7 @@ export function withDocumentKgLinks(html: string, has: (path: string) => boolean
   });
 }
 
-const STYLE = `<style>.fa-landing-desc{opacity:.75;font-size:.92em}.fa-landing-note{opacity:.7;font-size:.9em}.fa-landing-all{margin:.25rem 0 1rem}.fa-landing-all summary{cursor:pointer}.fa-landing-about{font-size:.92em}</style>`;
+const STYLE = `<style>.fa-landing-desc{opacity:.75;font-size:.92em}.fa-landing-note{opacity:.7;font-size:.9em}.fa-landing-all{margin:.25rem 0 1rem}.fa-landing-all summary{cursor:pointer}.fa-landing-about{font-size:.92em}.fa-landing-type{display:inline}.fa-landing-type summary{cursor:pointer;opacity:.75;font-size:.92em;display:inline}.fa-landing-type[open]{display:block}</style>`;
 
 /** Rewrite the root landing in `site` for `instance`; returns what it did. */
 export function writeLandingSections(site: string, repo: string, instance: string): string {
