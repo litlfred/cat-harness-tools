@@ -61,12 +61,14 @@ describe.skipIf(!HD)("∀ Lean icon: the runtime, in happy-dom", () => {
     expect(box.querySelector(".ba-lean")).toBeNull();
   });
 
-  test("the ∀ opens a panel with the declaration, its status and both links, and nothing else", () => {
+  test("the ∀ opens the panel on its Lean pane, with the declaration, its status and both links, and nothing else", () => {
     const { d, box } = page({ decl: "A.b", status: "compiled", source: "https://x/y.lean#L3", docs: "../lean/A.html#A.b" });
     (box.querySelector(".ba-lean") as unknown as HTMLElement).click();
     const panel = d.querySelector(".fa-block-panel")!;
     expect(panel.classList.contains("open")).toBe(true);
-    expect(panel.querySelector("h3")!.textContent).toContain("Lean formalisation");
+    // One panel with a tray (qou#11022): the ∀ opens it on the Lean pane.
+    expect(panel.querySelector('.bp-tab[aria-selected="true"]')!.textContent).toContain("Lean");
+    expect(panel.querySelector(".bp-where")!.textContent).toContain("Lean formalisation");
     expect(panel.querySelector(".bp-lean-decl")!.textContent).toBe("A.b");
     expect(panel.querySelector(".bp-lean-status")!.textContent).toContain("Compiled");
     const hrefs = Array.from(panel.querySelectorAll("a.bp-lean-link")).map((a) => a.getAttribute("href"));
