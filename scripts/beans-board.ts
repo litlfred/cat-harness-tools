@@ -53,6 +53,7 @@
  *
  * @module scripts/beans-board
  */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { remark } from "remark";
 import remarkGfm from "remark-gfm";
@@ -294,9 +295,140 @@ function splitTrailingLogs(raw: string): { mainMd: string; logsMd: string[] } {
   };
 }
 
-function renderMarkdown(md: string): string {
+/**
+ * What a bean body may link to, so a reference written as plain text or code
+ * (`qou-ijm3`, `PR #10843`, `bef0fa0fc2de`, `QOU/Foo/Bar.lean`) is a link on
+ * the rendered page. Owner, 2026-12-04: *"links to bean should be clickable"*.
+ */
+export interface BodyLinkContext {
+  /** The page of a bean in this store, relative to the page being drawn, or undefined. */
+  bean: (id: string) => string | undefined;
+  /** The forge address of the repository the beans are about (`https://github.com/<o>/<r>`). */
+  repoWeb?: string;
+  /** A repository path (exact, or a unique suffix) resolved to its forge address, or undefined. */
+  file?: (path: string) => string | undefined;
+}
+
+/** A bean id's shape. Only ids the store holds are linked, so a citation key never is. */
+const BEAN_ID_RE = /\b[a-z][a-z0-9]*-[a-z0-9]{3,8}\b/g;
+/**
+ * A pull-request or issue reference: `PR #12`, `PR 1234`, `issue #12`, `#12`, `o/r#12`.
+ * Two digits at least for a bare `#n`, so a heading-like `#1` is left alone.
+ */
+const FORGE_REF_RE =
+  /\b([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)#(\d+)\b|\b(PRs?|[Pp]ull request|[Ii]ssues?|[Cc]loses|[Ff]ixes|[Rr]esolves)\s+#?(\d{2,})\b|(?<![\w/&#])#(\d{2,})\b/g;
+const SHA_RE = /^[0-9a-f]{7,40}$/;
+const PATH_RE = /^\.?\/?([\w.@+-]+(?:\/[\w.@+-]+)*?)\/?(?::(\d+)(?:-\d+)?)?$/;
+
+type MdNode = { type: string; value?: string; url?: string; title?: null; children?: MdNode[] };
+
+/** The URL one whole reference resolves to, or undefined. */
+function refUrl(text: string, ctx: BodyLinkContext, code: boolean): string | undefined {
+  const t = text.trim();
+  const page = ctx.bean(t);
+  if (page) return page;
+  if (ctx.repoWeb) {
+    FORGE_REF_RE.lastIndex = 0;
+    const m = FORGE_REF_RE.exec(t);
+    if (m && m.index === 0 && m[0].length === t.length) return forgeUrl(m, ctx.repoWeb);
+    if (code && SHA_RE.test(t) && /\d/.test(t) && /[a-f]/.test(t)) return `${ctx.repoWeb}/commit/${t}`;
+  }
+  if (code && ctx.file) {
+    const p = PATH_RE.exec(t);
+    // A bare name (`ACCURACY.md`) resolves only as an exact root path, never by suffix.
+    if (p && (p[1]!.includes("/") || /\.[A-Za-z0-9]+$/.test(p[1]!))) {
+      const u = ctx.file(p[1]!);
+      if (u) return p[2] ? `${u}#L${p[2]}` : u;
+    }
+  }
+  return undefined;
+}
+
+function forgeUrl(m: RegExpExecArray, repoWeb: string): string {
+  if (m[1]) return `https://github.com/${m[1]}/issues/${m[2]}`;
+  if (m[4]) return `${repoWeb}/${/^p/i.test(m[3]!) ? "pull" : "issues"}/${m[4]}`;
+  return `${repoWeb}/issues/${m[5]}`;
+}
+
+/** A text node split into text and links at every bean id and forge reference. */
+function linkText(value: string, ctx: BodyLinkContext): MdNode[] {
+  const hits: { start: number; end: number; url: string }[] = [];
+  for (const m of value.matchAll(BEAN_ID_RE)) {
+    const page = ctx.bean(m[0]);
+    if (page) hits.push({ start: m.index!, end: m.index! + m[0].length, url: page });
+  }
+  if (ctx.repoWeb) {
+    for (const m of value.matchAll(FORGE_REF_RE)) {
+      hits.push({ start: m.index!, end: m.index! + m[0].length, url: forgeUrl(m as RegExpExecArray, ctx.repoWeb) });
+    }
+  }
+  if (hits.length === 0) return [{ type: "text", value }];
+  hits.sort((a, b) => a.start - b.start || b.end - a.end);
+  const out: MdNode[] = [];
+  let at = 0;
+  for (const h of hits) {
+    if (h.start < at) continue;
+    if (h.start > at) out.push({ type: "text", value: value.slice(at, h.start) });
+    out.push({ type: "link", url: h.url, title: null, children: [{ type: "text", value: value.slice(h.start, h.end) }] });
+    at = h.end;
+  }
+  if (at < value.length) out.push({ type: "text", value: value.slice(at) });
+  return out;
+}
+
+/** The remark transform: link references in text and inline code, never inside a link. */
+function linkReferences(ctx: BodyLinkContext) {
+  const walk = (node: MdNode): void => {
+    if (!node.children || node.type === "link" || node.type === "linkReference") return;
+    const next: MdNode[] = [];
+    for (const c of node.children) {
+      if (c.type === "text") next.push(...linkText(c.value ?? "", ctx));
+      else if (c.type === "inlineCode") {
+        const url = refUrl(c.value ?? "", ctx, true);
+        next.push(url ? { type: "link", url, title: null, children: [c] } : c);
+      } else {
+        walk(c);
+        next.push(c);
+      }
+    }
+    node.children = next;
+  };
+  return () => (tree: MdNode) => walk(tree);
+}
+
+function renderMarkdown(md: string, links?: BodyLinkContext): string {
   if (!md.trim()) return "";
-  return String(remark().use(remarkGfm).use(remarkHtml, { sanitize: true }).processSync(md));
+  let p = remark().use(remarkGfm);
+  if (links) p = p.use(linkReferences(links));
+  return String(p.use(remarkHtml, { sanitize: true }).processSync(md));
+}
+
+/**
+ * A resolver from a repository path to its forge address, over the files git
+ * tracks in `repo`. An exact path wins; otherwise a path is resolved only when
+ * exactly one tracked file ends with it (`QOU/Foo.lean` under a Lake root).
+ */
+export function fileResolver(repo: string, repoWeb: string): ((path: string) => string | undefined) | undefined {
+  const r = spawnSync("git", ["-C", repo, "ls-files", "-z"], { encoding: "utf8", maxBuffer: 1 << 28 });
+  if (r.status !== 0 || !r.stdout) return undefined;
+  const files = r.stdout.split("\0").filter(Boolean);
+  const exact = new Set(files);
+  const dirs = new Set<string>();
+  const byBase = new Map<string, string[]>();
+  for (const f of files) {
+    const base = f.slice(f.lastIndexOf("/") + 1);
+    byBase.set(base, [...(byBase.get(base) ?? []), f]);
+    for (let i = f.indexOf("/"); i > 0; i = f.indexOf("/", i + 1)) dirs.add(f.slice(0, i));
+  }
+  const url = (kind: string, p: string) => `${repoWeb}/${kind}/HEAD/${p.split("/").map(encodeURIComponent).join("/")}`;
+  return (raw: string) => {
+    const p = raw.replace(/\/$/, "");
+    if (exact.has(p)) return url("blob", p);
+    if (dirs.has(p)) return url("tree", p);
+    if (!p.includes("/")) return undefined;
+    const cands = (byBase.get(p.slice(p.lastIndexOf("/") + 1)) ?? []).filter((f) => f.endsWith(`/${p}`));
+    return cands.length === 1 ? url("blob", cands[0]!) : undefined;
+  };
 }
 
 const BEAN_PAGE_CSS = `
@@ -614,6 +746,10 @@ export function beanPage(
     title: (id: string) => string | undefined;
     children: string[];
     lookup?: (id: string) => BeanSummaryMeta | undefined;
+    /** The forge address, for `PR #n`, `#n` and commit links in the body. */
+    repoWeb?: string;
+    /** Resolves a repository path in the body to its forge address. */
+    file?: (path: string) => string | undefined;
   },
 ): string {
   const asset = (p: string) => readFileSync(join(opts.harness, siteDirFor(opts.harness), "assets", p), "utf8");
@@ -627,7 +763,7 @@ export function beanPage(
     const m = metaOf(id);
     return m === undefined
       ? `<code>${esc(id)}</code> (not in this store)`
-      : `<a href="../${encodeURIComponent(id)}/">${esc(m.title)}</a> <code>${esc(id)}</code>`;
+      : `<a href="../${encodeURIComponent(id)}/">${esc(m.title)}</a> <a href="../${encodeURIComponent(id)}/"><code>${esc(id)}</code></a>`;
   };
 
   const relRow = (id: string, showType = false) => {
@@ -641,7 +777,8 @@ export function beanPage(
     const tp = showType && m.type
       ? `<span class="fa-workplan-tree-type is-${esc(m.type)}">${esc(displayType(m.type))}</span>`
       : "";
-    return `<li class="bb-rel-row">${tp}${st}<a href="../${encodeURIComponent(id)}/">${esc(m.title)}</a> <code>${esc(id)}</code></li>`;
+    const href = `../${encodeURIComponent(id)}/`;
+    return `<li class="bb-rel-row">${tp}${st}<a href="${href}">${esc(m.title)}</a> <a href="${href}"><code>${esc(id)}</code></a></li>`;
   };
 
   const collapsibleRelList = (ids: string[], showType = false) => {
@@ -701,13 +838,18 @@ export function beanPage(
     }
   }
 
+  const links: BodyLinkContext = {
+    bean: (id) => (id === b.id ? "./" : metaOf(id) ? `../${encodeURIComponent(id)}/` : undefined),
+    repoWeb: opts.repoWeb,
+    file: opts.file,
+  };
   const { mainMd, logsMd } = splitTrailingLogs(b.body);
-  const mainBodyHtml = renderMarkdown(mainMd);
+  const mainBodyHtml = renderMarkdown(mainMd, links);
   let logsHtml = "";
   if (logsMd.length > 0) {
     const newestFirst = [...logsMd].reverse();
-    const visibleLogs = newestFirst.slice(0, PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m)}</li>`).join("");
-    const olderLogs = newestFirst.slice(PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m)}</li>`).join("");
+    const visibleLogs = newestFirst.slice(0, PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m, links)}</li>`).join("");
+    const olderLogs = newestFirst.slice(PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m, links)}</li>`).join("");
     const extraLogs = newestFirst.length - PREVIEW_LIMIT;
     logsHtml =
       `<div class="bb-logs">` +
@@ -867,6 +1009,9 @@ function main(): void {
   for (const i of doc.items) if (i.parent) children.set(i.parent, [...(children.get(i.parent) ?? []), i.id]);
   const forge = (verb: string, file: string) =>
     `${doc.fileWeb}/${verb}/${encodeURI(doc.fileRef)}/${file.split("/").map(encodeURIComponent).join("/")}`;
+  // The repository the beans are about, for PR, issue, commit and path links.
+  const repoWebBase = repoWeb.replace(/\.git$/, "").replace(/\/$/, "");
+  const files = fileResolver(repo, repoWebBase);
   for (const it of doc.items) {
     const b: BeanPageInput = {
       ...it,
@@ -884,6 +1029,8 @@ function main(): void {
         title: (id) => titles.get(id),
         lookup: (id) => summaries.get(id),
         children: children.get(it.id) ?? [],
+        repoWeb: repoWebBase,
+        file: files,
       }),
     );
     writeFileSync(join(dir, "index.jsonld"), JSON.stringify(beanNode(b, (id) => titles.get(id)), null, 2) + "\n");

@@ -908,6 +908,24 @@ describe("the document index — `documentIndexOf`", () => {
     const headed = injectRailOnce(page(`<h2 id="a">A</h2><h2 id="b">B</h2>`), emit)!;
     expect(railPageOf(headed)!.documentIndex).toBeDefined();
   });
+
+  it("two documents whose declared contents open alike get their OWN shared file (mathlib4, 2026-12-04)", () => {
+    // Every volume of a many-document folio opens on "Front matter". Named by
+    // label and first entry alone, all of them shared one file and the last
+    // volume built overwrote the rest: Data's rail listed Topology's chapters.
+    const decl = (chap: string) =>
+      `<script type="application/json" data-fa-visualiser-nav>` +
+      `[{"label":"Front matter","href":"#chap:front-matter"},{"label":"${chap}","href":"#chap:01-${chap}"}]</script>`;
+    const files = new Map<string, string>();
+    const emit = { instance: "cat-harness", toRoot: "..", links: [], emitRailData: (f: string, b: string) => void files.set(f, b) };
+    const data = injectRailOnce(page(`${decl("sets")}<h2 id="a">A</h2>`), { ...emit, here: "/en/mathlib-data/index.html" })!;
+    const topo = injectRailOnce(page(`${decl("spaces")}<h2 id="a">A</h2>`), { ...emit, here: "/en/mathlib-topology/index.html" })!;
+    expect(railPageOf(data)!.data).not.toBe(railPageOf(topo)!.data);
+    expect(files.size).toBe(2);
+    const read = (n: string) => railDataJson(files.get(`assets/navbar/${n}.js`)!);
+    expect(region(expandRail(data, read), "fa-nav-graphs")).toContain('href="#chap:01-sets"');
+    expect(region(expandRail(data, read), "fa-nav-graphs")).not.toContain('href="#chap:01-spaces"');
+  });
 });
 
 describe("a declared avatar region crops the mark — `603s`", () => {

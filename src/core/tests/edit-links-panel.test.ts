@@ -64,6 +64,23 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     expect(Array.from(plain.d.querySelectorAll(".bp-tab")).some((t) => t.textContent!.includes("Refs"))).toBe(false);
   });
 
+  test("a block that cites nothing still links the bibliography when the page has one, and lists the page's other languages", () => {
+    const { d, box } = page(`<p>No citations.</p></div><div class="fa-block">${CITE}`);
+    const alt = d.createElement("link");
+    alt.setAttribute("rel", "alternate");
+    alt.setAttribute("hreflang", "fr");
+    alt.setAttribute("href", "https://example.test/fr/doc/");
+    d.head.append(alt);
+    d.documentElement.setAttribute("lang", "en");
+    (box.querySelector(".ba-trigger") as unknown as HTMLElement).click();
+    const tabs = Array.from(d.querySelectorAll(".bp-tab")) as unknown as HTMLElement[];
+    tabs.find((t) => t.textContent!.includes("Refs"))!.click();
+    expect(d.querySelector(".bp-body")!.textContent).toContain("This block cites no source.");
+    expect(d.querySelector("a.bp-ref-all")!.getAttribute("href")).toBe("https://example.test/en/bib/");
+    (Array.from(d.querySelectorAll(".bp-tab")) as unknown as HTMLElement[]).find((t) => t.textContent!.includes("Languages"))!.click();
+    expect(d.querySelector(".bp-translations a")!.getAttribute("href")).toBe("https://example.test/fr/doc/#def%3Ax");
+  });
+
   test("References lists each cited key once, and says which have no bibliography page", () => {
     const { d, box } = page(CITE + `<p><span class="cite" data-keys="k1">[<a href="../bib/references/k1/">Author 2000</a>]</span></p>`);
     (box.querySelector(".ba-trigger") as unknown as HTMLElement).click();

@@ -922,6 +922,15 @@ const OWN_STEP_EXEMPTIONS: StepExemption[] = [
       "fallbacks — are covered by `staging-rotate.test.ts` in `bun test`",
   },
   {
+    match: "staging-index.ts",
+    kind: "ci-only",
+    reason:
+      "writes `branches/index.jsonld` and `branches/index.html`, the feature-builds list, from the live " +
+      "previews' records in a `gh-pages` checkout at deploy time (cat-harness-tools#2621); that checkout " +
+      "exists only in CI. Its rules — live records only, newest first, a corrupt record reported and left " +
+      "out, the page readable without script — are covered by `staging-index.test.ts` in `bun test`",
+  },
+  {
     match: "staging-push-gate.ts",
     kind: "ci-only",
     reason:

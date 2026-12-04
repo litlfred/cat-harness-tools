@@ -14,6 +14,7 @@
  * |---|---|
  * | `index.lock.json` or `index.config.json` | `lock:coherence:check` (agreement and freshness) and `mount:remote:check` |
  * | anything under `.github/workflows/` | `check:workflow-pins` |
+ * | a library entry's `referenced.json`, `licence.json`, `structure.json` or `manifest.jsonld` | `gen:library-jsonld:check --doc <entry>` for each entry touched: a recorded source cannot leave without its generated sibling |
  * | a `.ts` / `.tsx` / `.mts` / `.cts` file | `tsc --noEmit -p tsconfig.json`, with the checkout's own `tsc` |
  * | a `.py` file | `ruff check --config <this layer>/ruff.toml` on the changed `.py` files (the must-pass set) — ADVISORY |
  * | a `.sh` file | `shellcheck -S error` on the changed `.sh` files — ADVISORY |
@@ -86,6 +87,19 @@ const ZERO = /^0+$/;
 const TS = /\.(?:ts|tsx|mts|cts)$/;
 const LOCK = /(?:^|\/)index\.(?:lock|config)\.json$/;
 const WORKFLOWS = /^\.github\/workflows\//;
+/** A library entry's own record files; the entry is the directory holding them. */
+const LIBRARY_ENTRY = /(?:^|\/)library\/(?:.*\/)?([^/]+)\/(?:referenced|licence|structure)\.json$|(?:^|\/)library\/(?:.*\/)?([^/]+)\/manifest\.jsonld$/;
+
+/** The library entries (doc ids) whose record files `paths` changes, each once, in order. */
+export function libraryEntriesOf(paths: readonly string[]): string[] {
+  const ids: string[] = [];
+  for (const p of paths) {
+    const m = LIBRARY_ENTRY.exec(p);
+    const id = m?.[1] ?? m?.[2];
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
 
 /** The checks a push changing `paths` owes, in order; none when it owes none. */
 export function planFor(paths: readonly string[], opts: { tsc?: string } = {}): Check[] {
@@ -98,6 +112,12 @@ export function planFor(paths: readonly string[], opts: { tsc?: string } = {}): 
   }
   const wf = paths.filter((p) => WORKFLOWS.test(p));
   if (wf.length) plan.push({ name: "check:workflow-pins", argv: ["bun", "run", "cat", "check:workflow-pins"], why: `changes ${wf.length} file(s) under .github/workflows` });
+  // A recorded source written by hand (not through ingest-document, which runs
+  // the generator's --entry arm) once landed with stale siblings and turned the
+  // index's ".jsonld siblings in sync" gate red for every repin after it
+  // (cat-harness#1462, 2026-12-04). The per-entry check takes about a second.
+  for (const id of libraryEntriesOf(paths))
+    plan.push({ name: `gen:library-jsonld:check ${id}`, argv: ["bun", "run", "cat", "gen:library-jsonld:check", "--doc", id], why: `changes library entry ${id}` });
   const ts = paths.filter((p) => TS.test(p));
   if (ts.length && opts.tsc !== undefined) plan.push({ name: "typecheck", argv: [opts.tsc, "--noEmit", "-p", "tsconfig.json"], why: `changes ${ts.length} TypeScript file(s)` });
   return plan;

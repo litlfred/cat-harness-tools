@@ -1227,15 +1227,21 @@ ${REALISATION_VIEW_JS}
     icon: "📚",
     title: "References",
     short: "Refs",
-    has: (box) => refsOf(box).length > 0,
+    // Every block has the pane when the document has a bibliography, cited
+    // or not (owner, 2026-12-04: "missing other panel functions (translations,
+    // bib)"): a block with no citation shows the link to the bibliography.
+    has: (box) => refsOf(box).length > 0 || !!bibliographyHref(),
     page: (label, box) => {
       const rs = refsOf(box).filter((r) => r.href);
-      if (!rs.length) return "";
+      if (!rs.length) return bibliographyHref();
       return rs.length === 1 ? rs[0].href : new URL("../../", rs[0].href).href;
     },
     render: (label, body, box) => {
       if (!document.getElementById("fa-bp-refs-css")) document.head.append(el("style", { id: "fa-bp-refs-css", textContent: faReal.css.split("\\n").map((l) => (l.startsWith(".") ? ".bp-ref " + l : l)).join("\\n") }));
       const rs = refsOf(box);
+      const bib = bibliographyHref();
+      const all = () => { if (bib) body.append(el("p", {}, [el("a", { className: "bp-ref-all", href: bib, textContent: "\ud83d\udcd6 Every work this document cites" })])); };
+      if (!rs.length) { body.append(el("p", { className: "bp-sub", textContent: "This block cites no source." })); all(); return; }
       body.append(el("p", { className: "bp-sub", textContent: rs.length === 1 ? "The source this block cites." : "The " + rs.length + " sources this block cites. Open one to see its entry and the results the folio uses from it." }));
       for (const r of rs) {
         const det = el("details", { className: "bp-ref" }), holder = el("div", { className: "bp-ref-body" });
@@ -1247,6 +1253,25 @@ ${REALISATION_VIEW_JS}
         body.append(det);
         if (rs.length === 1 && r.href) det.open = true;
       }
+      all();
+    },
+  };
+  // The block in the page's other languages, at the same anchor. A page whose
+  // translation review mounts its own 🌐 pane on the block keeps that one.
+  panes.languages = {
+    icon: "\ud83c\udf10",
+    title: "Translations",
+    short: "Languages",
+    has: (box) => !box.querySelector(':scope > .ba-ic[data-pane="translation"]') && blockTranslations(box.dataset.block || "").length > 0,
+    render: (label, body) => {
+      const ul = el("ul", { className: "bp-translations" });
+      for (const tr of blockTranslations(label)) {
+        const a = el("a", { href: tr.href, textContent: tr.name });
+        a.setAttribute("hreflang", tr.lang);
+        a.setAttribute("lang", tr.lang);
+        ul.append(el("li", {}, [a]));
+      }
+      body.append(el("p", { className: "bp-sub", textContent: "This block in the document's other languages." }), ul);
     },
   };
   // Owner, 2026-11-19: a ∀ beside the 📣 for a block a Lean declaration
@@ -1475,7 +1500,7 @@ ${REALISATION_VIEW_JS}
   // to the whole window and ⤡ brings it back. The ∀ no longer opens its own
   // panel: it is the Lean pane, and the 🔖 and 🔗 are tray buttons.
   // Panes after "edit", in this order, when the block has them.
-  const TAIL = ["refs", "qa", "lean"];
+  const TAIL = ["refs", "languages", "qa", "lean"];
   let panel = null, home = null, moved = null, state = null, full = false;
   const titleOf = (box) => {
     if (box.dataset.sec) return box.dataset.sec;
@@ -1615,6 +1640,31 @@ ${REALISATION_VIEW_JS}
     panel.classList.add("open");
     panel.focus({ preventScroll: true });
   };
+  // The block in each other language the page declares (link rel=alternate
+  // hreflang), at the same anchor. The page's own language is left out.
+  const blockTranslations = (label) => {
+    const here = (document.documentElement.getAttribute("lang") || "").toLowerCase();
+    const names = typeof Intl === "object" && Intl.DisplayNames ? new Intl.DisplayNames([here || "en"], { type: "language" }) : null;
+    const out = [], seen = new Set();
+    for (const l of document.querySelectorAll('link[rel="alternate"][hreflang]')) {
+      const lang = (l.getAttribute("hreflang") || "").toLowerCase();
+      if (!lang || lang === "x-default" || lang === here || seen.has(lang) || !l.href) continue;
+      seen.add(lang);
+      let name = lang;
+      try { name = (names && names.of(lang)) || lang; } catch (e) {}
+      out.push({ lang: lang, name: name, href: l.href.split("#")[0] + (label ? "#" + encodeURIComponent(label) : "") });
+    }
+    return out;
+  };
+  // The document's bibliography: the directory above the references/ entry
+  // any citation on the page links to. A page that cites nothing has none.
+  const bibliographyHref = () => {
+    for (const a of document.querySelectorAll("span.cite a[href]")) {
+      const h = a.href || "", i = h.lastIndexOf("/references/");
+      if (i > 0) return h.slice(0, i + 1);
+    }
+    return "";
+  };
   const icon = (box, id, count) => {
     if (box.querySelector('.ba-ic[data-pane="' + id + '"]')) return;
     const p = panes[id] || {};
@@ -1632,7 +1682,17 @@ ${REALISATION_VIEW_JS}
   // own icon. The 📣 carries the count of the other panes (public comments).
   const retrigger = (box) => {
     const ics = Array.from(box.querySelectorAll(":scope > .ba-ic:not(.ba-link):not(.ba-bookmark):not(.ba-lean)"));
-    if (!ics.length) return;
+    // Owner, 2026-12-04: "all RHS icons going into single icon w/ complex
+    // panel ... should be condensed". The ∀ and 🔖 no longer show beside the
+    // block; the one trigger opens a panel holding them. A block with a Lean
+    // declaration and nothing else keeps its ∀ as that one trigger.
+    if (!ics.length) {
+      const lean = box.querySelector(":scope > .ba-lean");
+      if (lean) lean.classList.add("ba-trigger");
+      return;
+    }
+    const lone = box.querySelector(":scope > .ba-lean.ba-trigger");
+    if (lone) lone.classList.remove("ba-trigger");
     const t = box.querySelector(':scope > .ba-ic[data-pane="edit"]') || ics[0];
     for (const b of ics) b.classList.toggle("ba-trigger", b === t);
     // The one icon shows ⋮ whatever pane it opens first (qou#11022).
@@ -1675,6 +1735,7 @@ ${REALISATION_VIEW_JS}
     b.setAttribute("aria-label", t);
     b.append(el("span", { textContent: "\u2200" }));
     box.insertBefore(b, box.querySelector(":scope > .ba-bookmark"));
+    retrigger(box);
   };
   const copyLink = (b) => {
     const url = location.href.replace(/#.*$/, "") + "#" + encodeURIComponent(b.dataset.anchor).replace(/%3A/g, ":").replace(/%2F/g, "/");

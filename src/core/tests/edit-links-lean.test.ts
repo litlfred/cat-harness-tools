@@ -43,7 +43,7 @@ describe("∀ Lean icon in the block gutter (owner, 2026-11-19)", () => {
 });
 
 describe.skipIf(!HD)("∀ Lean icon: the runtime, in happy-dom", () => {
-  test("a block with a declaration gets a ∀ beside the 📣, which is not folded into it", () => {
+  test("a block with a declaration gets a ∀ in its box; the 📣 stays the one trigger", () => {
     const { box } = page({ decl: "A.b", status: "drafted", source: "https://x/y.lean#L3" });
     const lean = box.querySelector(":scope > .ba-lean") as unknown as HTMLElement;
     expect(lean).not.toBeNull();
@@ -61,20 +61,21 @@ describe.skipIf(!HD)("∀ Lean icon: the runtime, in happy-dom", () => {
     expect(box.querySelector(".ba-lean")).toBeNull();
   });
 
-  test("the ∀ opens the panel on its Lean pane, with the declaration, its status and both links, and nothing else", () => {
+  test("the one 📣 panel holds the Lean section: declaration, status and both links (owner, 2026-12-04)", () => {
     const { d, box } = page({ decl: "A.b", status: "compiled", source: "https://x/y.lean#L3", docs: "../lean/A.html#A.b" });
-    (box.querySelector(".ba-lean") as unknown as HTMLElement).click();
+    // Only the trigger shows beside the block: the ∀ is condensed into it.
+    expect((box.querySelector(":scope > .ba-lean") as unknown as HTMLElement).classList.contains("ba-trigger")).toBe(false);
+    (box.querySelector(":scope > .ba-trigger") as unknown as HTMLElement).click();
     const panel = d.querySelector(".fa-block-panel")!;
     expect(panel.classList.contains("open")).toBe(true);
-    // One panel with a tray (qou#11022): the ∀ opens it on the Lean pane.
+    // One panel with a tray (qou#11022): the Lean formalisation is its ∀ tab.
+    (Array.from(panel.querySelectorAll(".bp-tab")).find((t) => t.textContent!.includes("Lean")) as unknown as HTMLElement).click();
     expect(panel.querySelector('.bp-tab[aria-selected="true"]')!.textContent).toContain("Lean");
     expect(panel.querySelector(".bp-where")!.textContent).toContain("Lean formalisation");
     expect(panel.querySelector(".bp-lean-decl")!.textContent).toBe("A.b");
     expect(panel.querySelector(".bp-lean-status")!.textContent).toContain("Compiled");
     const hrefs = Array.from(panel.querySelectorAll("a.bp-lean-link")).map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["../lean/A.html#A.b", "https://x/y.lean#L3"]);
-    // Not the 📣's links: the box stays where it was.
-    expect(panel.querySelector("a[data-fa-link]")).toBeNull();
   });
 
   test("with a KG node, the ∀ panel draws the rendered declaration through the render's own script", () => {

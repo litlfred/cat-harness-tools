@@ -93,6 +93,31 @@ export function stripThemeSidebar(html: string): string {
   return out.replace(NAV_ACTIVATION, "");
 }
 
+/**
+ * The title of the document a page renders, or undefined when the page is not
+ * one document's page. A document page is one that declares its own contents
+ * (`<nav class="fa-contents">`, written by `build-document-site.ts`); its
+ * title is its first `<h1>`, tags stripped.
+ */
+export function documentTitleOf(html: string): string | undefined {
+  if (!/<nav\b[^>]*\bclass="[^"]*\bfa-contents\b/.test(html)) return undefined;
+  const h1 = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
+  // Strip tags until none remain, then decode entities in ONE pass, so an
+  // "&amp;lt;" decodes to "&lt;" and never further. The result is plain text;
+  // withSiteBar escapes it again on output.
+  let raw = h1?.[1] ?? "";
+  for (let prev = ""; prev !== raw; ) {
+    prev = raw;
+    raw = raw.replace(/<[^>]*>?/g, "");
+  }
+  const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+  const text = raw
+    .replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ENT[e]!)
+    .replace(/\s+/g, " ")
+    .trim();
+  return text ? text : undefined;
+}
+
 /** Does the page already hold a top bar of its own? */
 export function hasPageBar(html: string): boolean {
   return new RegExp(`class="[^"]*\\b(?:${PAGE_BAR_CLASS}|ig-topbar)\\b`).test(html);
@@ -114,6 +139,13 @@ export interface SiteBarOptions {
   /** The site's name, the bar's home link. */
   title: string;
   /**
+   * The document this page renders, shown after the site's name as
+   * "mathlib4: Ring Theory" (owner, 2026-12-04, on a many-volume folio: the
+   * bar read "mathlib4" on every volume). Absent on a page that is not one
+   * document's page. See {@link documentTitleOf}.
+   */
+  document?: string;
+  /**
    * The theme's search scripts, site-relative, when the site publishes them
    * (`assets/js/vendor/lunr.min.js`, `assets/js/just-the-docs.js`). Given,
    * a page without the theme gets the box and the scripts; absent, the bar
@@ -134,7 +166,9 @@ export interface SiteBarOptions {
  */
 export function withSiteBar(html: string, o: SiteBarOptions): string {
   if (hasPageBar(html)) return html;
-  const home = `<a class="fa-page-bar-home" href="${esc(o.toRoot)}/">${esc(o.title)}</a>`;
+  const home =
+    `<a class="fa-page-bar-home" href="${esc(o.toRoot)}/">${esc(o.title)}</a>` +
+    (o.document ? `<span class="fa-page-bar-doc"><span aria-hidden="true">: </span>${esc(o.document)}</span>` : "");
   let out = html;
   const theme = /<div id="main-header" class="main-header"[^>]*>/.exec(out);
   if (theme) {

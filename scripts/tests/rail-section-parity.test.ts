@@ -82,12 +82,20 @@ describe("the rail's sections are named alike on both paths (bean 9rq1)", () => 
   });
 
   /**
-   * "Pages" on Path B: the server-built page tree (`lib/jekyll-pages-nav.ts`),
-   * given when the site has one. Drawn between the page's own section and
-   * Folders — the order the theme sidebar uses.
+   * The page tree on Path B (`lib/jekyll-pages-nav.ts`) is drawn as the
+   * site's three sections, Documents, Folders, Processes (owner, 2026-12-03):
+   * a view page joins Folders, a process page goes to Processes, and the
+   * Documents row leads.
    */
-  test("Pages: Path B draws it when the site has a page tree, in Path A's order", () => {
-    const html = injectRail(PAGE, { ...OPTS, pages: [{ href: "../guide/", label: "Guide" }] })!;
-    expect(summaries(html)).toEqual([RAIL_SECTION_LABELS.onThisPage, RAIL_SECTION_LABELS.pages, RAIL_SECTION_LABELS.folders]);
+  test("pages: Path B draws them as Documents, Folders, Processes", () => {
+    const html = injectRail(PAGE, {
+      ...OPTS,
+      pages: [
+        { href: "../guide/", label: "Guide" },
+        { label: RAIL_SECTION_LABELS.documents, children: [{ href: "../en/paper/", label: "Paper" }] },
+        { href: "../en/cat-harness/processes/x/", label: "Processes" },
+      ],
+    })!;
+    expect(summaries(html)).toEqual([RAIL_SECTION_LABELS.onThisPage, RAIL_SECTION_LABELS.documents, RAIL_SECTION_LABELS.folders, RAIL_SECTION_LABELS.processes]);
   });
 });

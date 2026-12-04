@@ -75,3 +75,7 @@ body .fa-page-bar .search-result-previews,body .fa-page-bar .search-result-rel-u
 body .fa-page-bar .search-no-result{padding:.3rem .75rem;color:var(--fa-pl-muted)}
 body .fa-page-bar .search-overlay{display:none}
 .fa-page-bar-locale:empty{display:none}
+/* The document's title after the site's name ("mathlib4: Ring Theory"), and the language picker at the bar's far end (owner, 2026-12-04: "locale to right"). After the search box the box's own auto margin already pushes it there. */
+.fa-page-bar-doc{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50vw;margin-inline-start:-1rem}
+.fa-page-bar-locale{margin-inline-start:auto}
+.fa-page-bar :is(.search,.fa-bar-search)~.fa-page-bar-locale{margin-inline-start:0}

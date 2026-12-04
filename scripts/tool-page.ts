@@ -253,7 +253,8 @@ export function toolPage(d: ToolPageData, generatedFm: string): string {
     const others = (d.siblings.get(s) ?? []).filter((x) => x !== t.id);
     if (others.length) b.push(`Also satisfied by: ${others.map((x) => link(code(x), d.toolHref(x))).join(", ")}.`, "");
     if (info.io.length === 0) {
-      b.push("The skill declares no I/O contract (`schemas/skills/" + s + "/{input,output}.schema.json`).", "");
+      // A defect since 2026-12-04, failed by kg-audit's `skill-contract-declared`.
+      b.push("**The skill declares no I/O contract** — a defect (`skill-contract-declared`): its front matter must name `input:` and `output:`, at least the shared markdown message contract.", "");
     }
     if (info.io.length) {
       // The contracts as one class diagram (bean `cat-tools-4xq6`): the skill

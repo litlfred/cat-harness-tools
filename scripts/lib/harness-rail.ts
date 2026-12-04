@@ -588,6 +588,11 @@ export function railSharedJson(o: RailOptions, root: string, documentIndex?: Nav
   return o.toRoot === root ? json : json.split(`"${o.toRoot}/`).join(`"${RAIL_TO_ROOT}/`);
 }
 
+/** Every link of an index, depth first: what tells one document's index from another's. */
+function indexHrefs(items: readonly NavItem[]): string[] {
+  return items.flatMap((item) => [item.href ?? "", ...(item.children ? indexHrefs(item.children) : [])]);
+}
+
 /**
  * The shared data file's name and its script body.
  *
@@ -609,6 +614,15 @@ export function railDataAsset(json: string): { name: string; file: string; body:
             label: s.documentIndex.label,
             first: s.documentIndex.items[0]?.label,
             current: s.documentIndex.items.findIndex((item) => !item.href),
+            // WHICH index, not just how it opens. Every volume of a
+            // many-document folio (litlfred/mathlib4, 25 volumes) opens on
+            // "Front matter", so label + first + current named all 25 shared
+            // files alike and the last volume built overwrote the rest: the
+            // Data volume's rail listed Topology's chapters (owner,
+            // 2026-12-04, "LHS navbar don't align on TOC"). The anchors
+            // differ per document and are the same on every page of one
+            // guide, so pages of one guide still share one file.
+            hrefs: contentHash(indexHrefs(s.documentIndex.items).join("\n")),
           },
         }
       : {}),
