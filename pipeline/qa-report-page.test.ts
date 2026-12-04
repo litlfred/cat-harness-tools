@@ -23,7 +23,8 @@ describe("renderQaReportPage", () => {
   test("status line counts by severity", () => {
     expect(html).toContain("✗ Not passing");
     expect(html).toContain("8 failures");
-    expect(html).toContain("1 suggestions");
+    expect(html).toContain("1 suggestion");
+    expect(html).not.toContain("1 suggestions");
   });
   test("messages are shown in full, never cut", () => {
     expect(html).toContain("A29 (line 30)");
@@ -37,6 +38,16 @@ describe("renderQaReportPage", () => {
     expect(html).toContain("By check");
     expect(html).toContain("function detailHtml");
     expect(html).not.toContain("</script><script>alert");
+  });
+  test("offers filters by severity, group, check and text", () => {
+    expect(html).toContain('name="sev" value="fail"');
+    expect(html).toContain("All groups");
+    expect(html).toContain('<option value="no-source">no source</option>');
+    expect(html).toContain('type="search"');
+  });
+  test("links other views of the same results", () => {
+    const h = renderQaReportPage({ ...page, links: [{ label: "FHIR QA page", href: "qa.html" }] });
+    expect(h).toContain('<a href="qa.html">FHIR QA page</a>');
   });
   test("escapes content", () => {
     const h = renderQaReportPage({ ...page, findings: [{ check: "no-source", where: "<x>", detail: "</script><b>" }] });

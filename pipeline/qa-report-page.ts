@@ -17,6 +17,7 @@
  *   · suggestion), never by colour alone;
  * - a switch between two views, "by <axis>" (chapter, file, locale…) and
  *   "by check";
+ * - filters by severity, group and check, and a text search over where and message;
  * - long lists show five rows and a "Show N more" button;
  * - each finding expands, on demand, into a panel linking the source content,
  *   the test that produced it, the QA report entry, and where the fix is made
@@ -90,6 +91,8 @@ export interface QaPage {
   rawHref?: string;
   /** The I/O contract the findings follow. */
   contract?: { label: string; href?: string };
+  /** Other views of the same results, such as a tool's own report page, linked beside the raw report. */
+  links?: { label: string; href: string }[];
 }
 
 const PAGE_SIZE = 5;
@@ -135,7 +138,7 @@ function detailHtml(page: QaPage, i: number): string {
     ["What failed", `${sym} ${esc(sev)} · <b>${esc(c?.title ?? f.check)}</b>${c?.what ? ` — ${esc(c.what)}` : ""}<br>${esc(f.detail)}`],
     ["Source content", `${esc(f.where)}${ct.path ? `<br><code>${esc(ct.path)}</code>` : ""}<br>${join([a(ct.rendered, "Open rendered"), a(ct.view, "View source"), a(ct.edit, "Edit")]) || "no link recorded"}`],
     ["Test", join([`<code>${esc(f.check)}</code>`, c?.tool ? `tool <code>${esc(c.tool)}</code>` : "", c?.skill ? `skill ${esc(c.skill)}` : ""])],
-    ["QA report", join([run.report ? `<code>${esc(run.report)}</code>` : "", esc(join([run.commit ?? "", run.at ?? ""])), a(run.log, "run log"), page.contract ? (page.contract.href ? `contract ${a(page.contract.href, page.contract.label)}` : `contract ${esc(page.contract.label)}`) : ""]) || "not recorded"],
+    ["QA report", join([run.report ? `<a href="${esc(run.report)}"><code>${esc(run.report)}</code></a>` : "", esc(join([run.commit ?? "", run.at ?? ""])), a(run.log, "run log"), page.contract ? (page.contract.href ? `contract ${a(page.contract.href, page.contract.label)}` : `contract ${esc(page.contract.label)}`) : ""]) || "not recorded"],
     ["Fix in", join([fix.process ? `process ${esc(fix.process)}` : "", fix.skill ? `skill ${esc(fix.skill)}` : ""]) || "not recorded"],
     ["How to fix", esc(fix.hint ?? "—")],
     ["History", esc(f.history ?? "first seen this run")],
@@ -153,7 +156,7 @@ function rowsHtml(page: QaPage, idx: number[], shown: number): string {
   let h = "";
   for (const i of sorted.slice(0, shown)) {
     const f = page.findings[i]!;
-    h += `<details class="qa-row" data-i="${i}"><summary><span class="qa-sev" title="${sev(i)}">${sym[sev(i)]}</span> <span class="qa-where">${esc(f.where)}</span><span class="qa-msg">${esc(f.detail)}</span></summary><div class="qa-body"></div></details>`;
+    h += `<details class="qa-row" data-i="${i}"><summary title="Show full details"><span class="qa-sev" title="${sev(i)}">${sym[sev(i)]}</span> <span class="qa-where">${esc(f.where)}</span><span class="qa-msg">${esc(f.detail)}</span><span class="qa-open">Details ▸</span></summary><div class="qa-body"></div></details>`;
   }
   if (sorted.length > shown) {
     const more = Math.min(25, sorted.length - shown);
@@ -196,17 +199,24 @@ const CSS = `
 .qa-mute{color:var(--qa-mute,#5f5f5f)}.qa code{font-size:13px}
 .qa-groups{border-collapse:collapse;width:100%}.qa-groups td{padding:4px 6px;vertical-align:middle}
 .qa-bar{display:inline-block;height:10px;background:currentColor;vertical-align:middle;margin:0 6px}
+.qa-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.qa-filters label{display:inline-flex;align-items:center;gap:4px;min-height:44px}
+.qa-filters select,.qa-filters input[type=search]{min-height:40px;font:inherit;padding:4px 8px}
+.qa-filters input[type=search]{min-width:14em}
 .qa-seg{display:inline-flex;border:1px solid currentColor;margin:12px 0 4px}
 .qa-seg button{min-height:44px;padding:10px 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .qa-seg button[aria-pressed=true]{background:var(--qa-ink,#1b1b1b);color:var(--qa-bg,#fff)}
 .qa details{border:1px solid var(--qa-line,#d0d0d0);margin:6px 0}.qa summary{padding:10px;cursor:pointer;min-height:24px}
-.qa details>div{padding:0 12px 12px}.qa-row summary{display:grid;grid-template-columns:2em minmax(10em,30%) 1fr;gap:8px}
+.qa details>div{padding:0 12px 12px}.qa-row summary{display:grid;grid-template-columns:2em minmax(10em,30%) 1fr auto;gap:8px;cursor:pointer}.qa-row summary:hover{background:var(--qa-hover,#f3f6fb)}
+.qa-open{color:var(--qa-link,#1a56b0);white-space:nowrap;font-size:13px}.qa-row[open] .qa-open{visibility:hidden}
 .qa-msg{overflow-wrap:anywhere}.qa-body{background:var(--qa-fill,#f4f4f4)}
 .qa-det th{width:120px;text-align:left;vertical-align:top;color:var(--qa-mute,#5f5f5f);padding:4px}.qa-det td{padding:4px;overflow-wrap:anywhere}
 .qa button.qa-more,.qa button.qa-more-buckets{min-height:44px;padding:8px 14px}
-@media(max-width:700px){.qa-row summary{grid-template-columns:2em 1fr}.qa-msg{grid-column:2}}
+@media(max-width:700px){.qa-row summary{grid-template-columns:2em 1fr}.qa-msg,.qa-open{grid-column:2}}
 @media(prefers-color-scheme:dark){.qa{--qa-ink:#eaeaea;--qa-bg:#161616;--qa-mute:#a8a8a8;--qa-line:#3a3a3a;--qa-fill:#222}}
 `;
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** Render one QA report page. `view` picks the view shown first. */
 export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "check"): string {
@@ -223,17 +233,18 @@ export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "ch
   const axes = [...page.axes.filter((a) => a.key !== "check"), { key: "check", label: "check" }];
   const status = [
     blocking ? "<b>✗ Not passing</b>" : "<b>✓ Passing</b>",
-    `${n("fail")} failures`,
-    `${n("warn")} warnings`,
-    `${n("advisory")} suggestions`,
+    plural(n("fail"), "failure"),
+    plural(n("warn"), "warning"),
+    plural(n("advisory"), "suggestion"),
     page.delta ? esc(page.delta) : "",
     page.run ? esc(page.run) : "",
     page.rawHref ? `<a href="${esc(page.rawHref)}">raw report</a>` : "",
+    ...(page.links ?? []).map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`),
   ].filter(Boolean).join(" · ");
   const groups = perGroup
-    .map((x) => `<tr><td style="width:38%"><b>${esc(x.g)}</b> <span class="qa-mute">· ${x.nChecks} checks</span></td><td><span class="qa-bar" style="width:${Math.round((260 * x.blocking) / mx)}px"></span>${x.blocking ? x.blocking : "✓ 0"}${x.advisory ? ` <span class="qa-mute">· ${x.advisory} suggestions</span>` : ""}</td></tr>`)
+    .map((x) => `<tr><td style="width:38%"><b>${esc(x.g)}</b> <span class="qa-mute">· ${plural(x.nChecks, "check")}</span></td><td><span class="qa-bar" style="width:${Math.round((260 * x.blocking) / mx)}px"></span>${x.blocking ? x.blocking : "✓ 0"}${x.advisory ? ` <span class="qa-mute">· ${plural(x.advisory, "suggestion")}</span>` : ""}</td></tr>`)
     .join("");
-  const manual = page.manual?.length ? `<tr><td><b>Checked by hand</b> <span class="qa-mute">· ${page.manual.length} items</span></td><td>☐ ${page.manual.length} to confirm</td></tr>` : "";
+  const manual = page.manual?.length ? `<tr><td><b>Checked by hand</b> <span class="qa-mute">· ${plural(page.manual.length, "item")}</span></td><td>☐ ${page.manual.length} to confirm</td></tr>` : "";
   const seg = axes.map((a) => `<button type="button" data-view="${esc(a.key)}" aria-pressed="${a.key === view}">By ${esc(a.label)}</button>`).join("");
   const label = axes.find((a) => a.key === view)?.label ?? view;
   const data = JSON.stringify(page).replace(/</g, "\\u003c");
@@ -243,6 +254,15 @@ export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "ch
 <p class="qa-mute">QA reports${page.crumb ? ` › ${esc(page.crumb)}` : ""}</p><h1>${esc(page.title)}</h1>
 <p>${status}</p>
 <table class="qa-groups">${groups}${manual}</table>
+<form class="qa-filters" id="qa-filters" role="search" aria-label="Filter problems" onsubmit="return false">
+<label><input type="checkbox" name="sev" value="fail" checked> ✗ failures</label>
+<label><input type="checkbox" name="sev" value="warn" checked> ! warnings</label>
+<label><input type="checkbox" name="sev" value="advisory" checked> · suggestions</label>
+<select name="group" aria-label="Group"><option value="">All groups</option>${page.groups.map((g) => `<option>${esc(g)}</option>`).join("")}</select>
+<select name="check" aria-label="Check"><option value="">All checks</option>${page.checks.filter((c) => page.findings.some((f) => f.check === c.id)).map((c) => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join("")}</select>
+<input type="search" name="q" placeholder="Search where or message" aria-label="Search">
+<span class="qa-mute" id="qa-count" aria-live="polite"></span>
+</form>
 <div class="qa-seg" role="group" aria-label="Group by">${seg}</div>
 <h2 id="qa-heading">Problems by ${esc(label)}</h2>
 <div id="qa-buckets">${bucketsHtml(page, view, BUCKETS_SHOWN, PAGE_SIZE)}</div>
@@ -251,9 +271,31 @@ ${page.manual?.length ? `<h2>Checked by hand</h2><ul>${page.manual.map((m) => `<
 <script>
 ${script}
 (function () {
-  var page = JSON.parse(document.getElementById("qa-data").textContent);
+  var full = JSON.parse(document.getElementById("qa-data").textContent), page = full;
   var root = document.getElementById("qa-buckets"), view = ${JSON.stringify(view)};
+  var form = document.getElementById("qa-filters"), last = "fail,warn,advisory|||";
   function draw(n) { root.innerHTML = bucketsHtml(page, view, n, ${PAGE_SIZE}); }
+  // Filters narrow the findings, then the same functions redraw the view.
+  function filter() {
+    var sev = Array.prototype.filter.call(form.querySelectorAll("input[name=sev]"), function (x) { return x.checked; }).map(function (x) { return x.value; });
+    var g = form.group.value, c = form.check.value, q = form.q.value.trim().toLowerCase();
+    // "change" also fires when the search box loses focus: redraw only on a
+    // real change, or a click on a row would close it again.
+    var key = [sev.join(), g, c, q].join("|");
+    if (key === last) return;
+    last = key;
+    var ck = {}; full.checks.forEach(function (x) { ck[x.id] = x; });
+    var fs = full.findings.filter(function (f) {
+      var s = f.severity || (ck[f.check] && ck[f.check].severity) || "warn";
+      return sev.indexOf(s) >= 0 && (!g || (ck[f.check] && ck[f.check].group) === g) && (!c || f.check === c) &&
+        (!q || (f.where + " " + f.detail + " " + f.check).toLowerCase().indexOf(q) >= 0);
+    });
+    page = Object.assign({}, full, { findings: fs });
+    document.getElementById("qa-count").textContent = fs.length === full.findings.length ? "" : fs.length + " of " + full.findings.length + " shown";
+    draw(${BUCKETS_SHOWN});
+  }
+  form.addEventListener("input", filter);
+  form.addEventListener("change", filter);
   document.querySelectorAll(".qa-seg button").forEach(function (b) {
     b.addEventListener("click", function () {
       view = b.dataset.view;
