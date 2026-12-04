@@ -134,6 +134,10 @@ function harness(meta: object, scheme: "light" | "dark"): string {
 async function serve(page: Page, opts: { scheme?: "light" | "dark"; meta?: object; review?: { code: number; body?: unknown }; candidates?: boolean; strings?: unknown } = {}) {
   const rv = opts.review ?? { code: 200, body: review() };
   await page.addInitScript(() => {
+    // Each test opens a block's panel from its ⋮; on a wide window the panel
+    // would otherwise dock on the first block at load (owner, 2026-12-04), so
+    // the visit starts undocked, as after ✕.
+    try { sessionStorage.setItem("fa-bp-undocked", "1"); } catch { /* the tests below fail visibly */ }
     (window as unknown as { __opened: string[] }).__opened = [];
     window.open = ((u: string) => { (window as unknown as { __opened: string[] }).__opened.push(u); return null; }) as typeof window.open;
   });
@@ -159,6 +163,9 @@ async function serve(page: Page, opts: { scheme?: "light" | "dark"; meta?: objec
 const openPanel = async (page: Page, id: string) => {
   await page.locator(`.block-actions[data-block="${id}"] > .ba-trigger`).click();
   await expect(page.locator(".fa-block-panel.open")).toBeVisible();
+  // The panel opens on its 📣 pane; the 🌐 pane is a tab in its tray (owner,
+  // 2026-12-03, qou#11022: one icon beside a block, the rest in the panel).
+  await page.locator('.fa-block-panel.open .bp-tab[data-pane="translation"]').click();
   return page.locator(".fa-block-panel .fa-trf");
 };
 
