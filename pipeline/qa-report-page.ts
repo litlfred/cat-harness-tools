@@ -45,6 +45,11 @@ export interface QaPageCheck {
   group: string;
   /** Path or URL of the tool that runs the check. */
   tool?: string;
+  /** URL of the tool's source, opened from the test's drop-down. */
+  toolHref?: string;
+  /** URL of the skill, and of the process, that the check and its fix follow. */
+  skillHref?: string;
+  fixHref?: string;
   /** Skill that defines the check. */
   skill?: string;
   /** Process in which a finding of this check is fixed. */
@@ -65,7 +70,12 @@ export interface QaPageFinding {
   detail: string;
   /** Bucket value per axis key, e.g. `{ chapter: "Groups" }`. */
   axes?: Record<string, string>;
-  content?: { path?: string; rendered?: string; view?: string; edit?: string };
+  /**
+   * Where the content is. `raw` is a URL the page may fetch for the source
+   * text, and `line` the line the finding is at, so the source drop-down can
+   * show the lines around it.
+   */
+  content?: { path?: string; rendered?: string; view?: string; edit?: string; raw?: string; line?: number };
   run?: { report?: string; commit?: string; at?: string; log?: string };
   fix?: { hint?: string; process?: string; skill?: string };
   history?: string;
@@ -123,7 +133,7 @@ function bucketsFor(page: QaPage, view: string): [string, number[]][] {
   return view === "check" ? list : list.sort((a, b) => b[1].length - a[1].length);
 }
 
-function detailHtml(page: QaPage, i: number): string {
+export function detailHtml(page: QaPage, i: number): string {
   const f = page.findings[i]!;
   let c: QaPageCheck | undefined;
   for (const x of page.checks) if (x.id === f.check) c = x;
@@ -134,16 +144,70 @@ function detailHtml(page: QaPage, i: number): string {
   const ct = f.content ?? {};
   const run = f.run ?? {};
   const fix = { hint: f.fix?.hint ?? c?.fixHint, process: f.fix?.process ?? c?.fixProcess, skill: f.fix?.skill ?? c?.fixSkill };
-  const rows: [string, string][] = [
-    ["What failed", `${sym} ${esc(sev)} · <b>${esc(c?.title ?? f.check)}</b>${c?.what ? ` — ${esc(c.what)}` : ""}<br>${esc(f.detail)}`],
-    ["Source content", `${esc(f.where)}${ct.path ? `<br><code>${esc(ct.path)}</code>` : ""}<br>${join([a(ct.rendered, "Open rendered"), a(ct.view, "View source"), a(ct.edit, "Edit")]) || "no link recorded"}`],
-    ["Test", join([`<code>${esc(f.check)}</code>`, c?.tool ? `tool <code>${esc(c.tool)}</code>` : "", c?.skill ? `skill ${esc(c.skill)}` : ""])],
-    ["QA report", join([run.report ? `<a href="${esc(run.report)}"><code>${esc(run.report)}</code></a>` : "", esc(join([run.commit ?? "", run.at ?? ""])), a(run.log, "run log"), page.contract ? (page.contract.href ? `contract ${a(page.contract.href, page.contract.label)}` : `contract ${esc(page.contract.label)}`) : ""]) || "not recorded"],
-    ["Fix in", join([fix.process ? `process ${esc(fix.process)}` : "", fix.skill ? `skill ${esc(fix.skill)}` : ""]) || "not recorded"],
-    ["How to fix", esc(fix.hint ?? "—")],
-    ["History", esc(f.history ?? "first seen this run")],
-  ];
-  return `<table class="qa-det">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>`;
+  // Each line is a drop-down: its summary is the short form, and opening it
+  // loads the rest (sectionHtml, then anything it fetches).
+  const sec = (key: string, label: string, summary: string) =>
+    `<details class="qa-sec" data-sec="${key}" data-i="${i}"><summary><span class="qa-sec-k">${label}</span><span>${summary}</span></summary><div class="qa-sec-body"></div></details>`;
+  return (
+    `<div class="qa-what"><span class="qa-sec-k">What failed</span><span>${sym} ${esc(sev)} · <b>${esc(c?.title ?? f.check)}</b>${c?.what ? ` — ${esc(c.what)}` : ""}<br>${esc(f.detail)}</span></div>` +
+    sec("source", "Source content", `${esc(f.where)}<br>${join([a(ct.rendered, "Open rendered"), a(ct.view, "View source"), a(ct.edit, "Edit")]) || "no link recorded"}`) +
+    sec("test", "Test", join([`<b>${esc(c?.title ?? f.check)}</b>`, c?.tool ? `tool <code>${esc(c.tool)}</code>` : ""])) +
+    sec("report", "QA report", join([run.report ? `<a href="${esc(run.report)}"><code>${esc(run.report)}</code></a>` : "", esc(join([run.commit ?? "", run.at ?? ""])), page.contract ? `contract ${esc(page.contract.label)}` : ""]) || "not recorded") +
+    sec("fix", "How to fix", esc(fix.hint ?? "not recorded")) +
+    `<div class="qa-what"><span class="qa-sec-k">History</span><span>${esc(f.history ?? "first seen this run")}</span></div>`
+  );
+}
+
+/** The body of one drop-down of a finding's panel. Anything to fetch is named by a `data-fetch` element, which the page script fills. */
+export function sectionHtml(page: QaPage, i: number, key: string): string {
+  const f = page.findings[i]!;
+  let c: QaPageCheck | undefined;
+  for (const x of page.checks) if (x.id === f.check) c = x;
+  const a = (href: string | undefined, text: string) => (href ? `<a href="${esc(href)}">${esc(text)}</a>` : "");
+  const dl = (rows: [string, string][]) => `<dl class="qa-dl">${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  const others = (same: (g: QaPageFinding) => boolean, label: string) => {
+    const idx: number[] = [];
+    page.findings.forEach((g, j) => { if (j !== i && same(g)) idx.push(j); });
+    if (!idx.length) return `<p class="qa-mute">No other finding ${label}.</p>`;
+    const shown = idx.slice(0, 10).map((j) => `<li>${esc(page.findings[j]!.where)} — ${esc(page.findings[j]!.detail)}</li>`).join("");
+    return `<p><b>${idx.length} other finding${idx.length === 1 ? "" : "s"} ${label}</b>${idx.length > 10 ? ` (first 10 shown; filter by check or search to see all)` : ""}</p><ul>${shown}</ul>`;
+  };
+  const ct = f.content ?? {};
+  const run = f.run ?? {};
+  if (key === "source") {
+    const line = ct.line ?? Number((/:(\d+)(?::\d+)?(?: ›|$)/.exec(f.where) ?? [])[1] ?? 0);
+    return (
+      dl([["Location", esc(f.where)], ["File", ct.path ? `<code>${esc(ct.path)}</code>` : ""], ["Links", [a(ct.rendered, "Open rendered"), a(ct.view, "View source"), a(ct.edit, "Edit")].filter(Boolean).join(" · ")]]) +
+      (ct.raw ? `<div data-fetch="${esc(ct.raw)}" data-kind="source" data-line="${line || ""}"><p class="qa-mute">Loading the source…</p></div>` : "") +
+      others((g) => !!ct.path && g.content?.path === ct.path, "in this file")
+    );
+  }
+  if (key === "test") {
+    return (
+      dl([
+        ["Check", `<code>${esc(f.check)}</code>`],
+        ["Asserts", esc(c?.what ?? "")],
+        ["Group", esc(c?.group ?? "")],
+        ["Severity", esc(f.severity ?? c?.severity ?? "")],
+        ["Tool", c?.tool ? (c.toolHref ? `<a href="${esc(c.toolHref)}"><code>${esc(c.tool)}</code></a>` : `<code>${esc(c.tool)}</code>`) : ""],
+        ["Skill", c?.skill ? (c.skillHref ? a(c.skillHref, c.skill) : esc(c.skill)) : ""],
+        ["Contract", page.contract ? (page.contract.href ? a(page.contract.href, page.contract.label) : esc(page.contract.label)) : ""],
+      ]) + others((g) => g.check === f.check, "from this check")
+    );
+  }
+  if (key === "report") {
+    return (
+      dl([["Report", run.report ? a(run.report, run.report) : "not recorded"], ["Commit", esc(run.commit ?? "")], ["Run at", esc(run.at ?? "")], ["Run log", a(run.log, run.log ?? "")], ["Raw report", a(page.rawHref, page.rawHref ?? "")]]) +
+      (run.report && /\.json($|[?#])/.test(run.report) ? `<div data-fetch="${esc(run.report)}" data-kind="json"><p class="qa-mute">Loading the report…</p></div>` : "")
+    );
+  }
+  const fix = { hint: f.fix?.hint ?? c?.fixHint, process: f.fix?.process ?? c?.fixProcess, skill: f.fix?.skill ?? c?.fixSkill };
+  return dl([
+    ["What to change", esc(fix.hint ?? "not recorded")],
+    ["Process", fix.process ? (c?.fixHref ? a(c.fixHref, fix.process) : esc(fix.process)) : ""],
+    ["Skill", esc(fix.skill ?? "")],
+    ["Edit", a(ct.edit, "Edit the source")],
+  ]);
 }
 
 function rowsHtml(page: QaPage, idx: number[], shown: number): string {
@@ -208,9 +272,13 @@ const CSS = `
 .qa-seg button[aria-pressed=true]{background:var(--qa-ink,#1b1b1b);color:var(--qa-bg,#fff)}
 .qa details{border:1px solid var(--qa-line,#d0d0d0);margin:6px 0}.qa summary{padding:10px;cursor:pointer;min-height:24px}
 .qa details>div{padding:0 12px 12px}.qa-row summary{display:grid;grid-template-columns:2em minmax(10em,30%) 1fr auto;gap:8px;cursor:pointer}.qa-row summary:hover{background:var(--qa-hover,#f3f6fb)}
+.qa-what,.qa-sec>summary{display:grid;grid-template-columns:9em 1fr;gap:8px;padding:6px 0}.qa-sec-k{font-weight:600;color:var(--qa-mute,#5f5f5f)}
+.qa-sec>summary{cursor:pointer}.qa-sec>summary .qa-sec-k::before{content:"▸ ";color:var(--qa-link,#1a56b0)}.qa-sec[open]>summary .qa-sec-k::before{content:"▾ "}
+.qa-sec-body{margin:0 0 8px 9em;padding:8px 12px;border-left:3px solid var(--qa-line,#d0d7de);background:var(--qa-bg,#fff)}
+.qa-dl{display:grid;grid-template-columns:8em 1fr;gap:4px 8px;margin:0}.qa-dl dt{color:var(--qa-mute,#5f5f5f)}.qa-dl dd{margin:0}
+.qa-src{font:12px/1.4 ui-monospace,monospace;white-space:pre;overflow:auto;max-height:24em;margin:8px 0}.qa-src .hl{background:#fff3b0;display:inline-block;min-width:100%}
 .qa-open{color:var(--qa-link,#1a56b0);white-space:nowrap;font-size:13px}.qa-row[open] .qa-open{visibility:hidden}
 .qa-msg{overflow-wrap:anywhere}.qa-body{background:var(--qa-fill,#f4f4f4)}
-.qa-det th{width:120px;text-align:left;vertical-align:top;color:var(--qa-mute,#5f5f5f);padding:4px}.qa-det td{padding:4px;overflow-wrap:anywhere}
 .qa button.qa-more,.qa button.qa-more-buckets{min-height:44px;padding:8px 14px}
 @media(max-width:700px){.qa-row summary{grid-template-columns:2em 1fr}.qa-msg,.qa-open{grid-column:2}}
 @media(prefers-color-scheme:dark){.qa{--qa-ink:#eaeaea;--qa-bg:#161616;--qa-mute:#a8a8a8;--qa-line:#3a3a3a;--qa-fill:#222}}
@@ -248,7 +316,7 @@ export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "ch
   const seg = axes.map((a) => `<button type="button" data-view="${esc(a.key)}" aria-pressed="${a.key === view}">By ${esc(a.label)}</button>`).join("");
   const label = axes.find((a) => a.key === view)?.label ?? view;
   const data = JSON.stringify(page).replace(/</g, "\\u003c");
-  const script = [esc, bucketsFor, detailHtml, rowsHtml, bucketsHtml].map((f) => f.toString()).join("\n");
+  const script = [esc, bucketsFor, detailHtml, sectionHtml, rowsHtml, bucketsHtml].map((f) => f.toString()).join("\n");
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(page.title)}</title><style>${CSS}</style><body><main class="qa">
 <p class="qa-mute">QA reports${page.crumb ? ` › ${esc(page.crumb)}` : ""}</p><h1>${esc(page.title)}</h1>
@@ -309,8 +377,31 @@ ${script}
     if (d.classList && d.classList.contains("qa-row") && d.open) {
       var body = d.querySelector(".qa-body");
       if (!body.innerHTML) body.innerHTML = detailHtml(page, Number(d.dataset.i));
+    } else if (d.classList && d.classList.contains("qa-sec") && d.open) {
+      var sb = d.querySelector(".qa-sec-body");
+      if (sb.innerHTML) return;
+      sb.innerHTML = sectionHtml(page, Number(d.dataset.i), d.dataset.sec);
+      sb.querySelectorAll("[data-fetch]").forEach(load);
     }
   }, true);
+  // Loads what a drop-down names: an excerpt of the source around the line,
+  // or the report itself. A failure says why and leaves the link to open.
+  function load(el) {
+    var url = el.dataset.fetch, kind = el.dataset.kind;
+    fetch(url).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }).then(function (t) {
+      if (kind === "json") { try { t = JSON.stringify(JSON.parse(t), null, 2); } catch (x) {} }
+      var lines = t.split("\\n"), n = Number(el.dataset.line) || 0;
+      var from = n ? Math.max(1, n - 5) : 1, to = n ? Math.min(lines.length, n + 5) : Math.min(lines.length, 200);
+      var out = "";
+      for (var k = from; k <= to; k++) out += '<span' + (k === n ? ' class="hl"' : "") + '><b>' + k + "</b> " + esc(lines[k - 1]) + "</span>\\n";
+      el.innerHTML = '<pre class="qa-src">' + out + "</pre>" +
+        (to < lines.length || from > 1 ? '<button type="button" class="qa-all">Show all ' + lines.length + " lines</button>" : "");
+      var b = el.querySelector(".qa-all");
+      if (b) b.addEventListener("click", function () { el.dataset.line = ""; el.innerHTML = '<pre class="qa-src">' + lines.map(function (x, j) { return "<span><b>" + (j + 1) + "</b> " + esc(x) + "</span>"; }).join("\\n") + "</pre>"; });
+    }).catch(function (err) {
+      el.innerHTML = '<p class="qa-mute">Could not load (' + esc(err.message) + ') — <a href="' + esc(url) + '">open it</a>.</p>';
+    });
+  }
   root.addEventListener("click", function (e) {
     var b = e.target;
     if (b.classList.contains("qa-more")) {
