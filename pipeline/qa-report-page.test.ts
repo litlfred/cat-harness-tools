@@ -23,7 +23,8 @@ describe("renderQaReportPage", () => {
   test("status line counts by severity", () => {
     expect(html).toContain("✗ Not passing");
     expect(html).toContain("8 failures");
-    expect(html).toContain("1 suggestions");
+    expect(html).toContain("1 suggestion");
+    expect(html).not.toContain("1 suggestions");
   });
   test("messages are shown in full, never cut", () => {
     expect(html).toContain("A29 (line 30)");

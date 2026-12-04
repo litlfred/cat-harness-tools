@@ -138,7 +138,7 @@ function detailHtml(page: QaPage, i: number): string {
     ["What failed", `${sym} ${esc(sev)} · <b>${esc(c?.title ?? f.check)}</b>${c?.what ? ` — ${esc(c.what)}` : ""}<br>${esc(f.detail)}`],
     ["Source content", `${esc(f.where)}${ct.path ? `<br><code>${esc(ct.path)}</code>` : ""}<br>${join([a(ct.rendered, "Open rendered"), a(ct.view, "View source"), a(ct.edit, "Edit")]) || "no link recorded"}`],
     ["Test", join([`<code>${esc(f.check)}</code>`, c?.tool ? `tool <code>${esc(c.tool)}</code>` : "", c?.skill ? `skill ${esc(c.skill)}` : ""])],
-    ["QA report", join([run.report ? `<code>${esc(run.report)}</code>` : "", esc(join([run.commit ?? "", run.at ?? ""])), a(run.log, "run log"), page.contract ? (page.contract.href ? `contract ${a(page.contract.href, page.contract.label)}` : `contract ${esc(page.contract.label)}`) : ""]) || "not recorded"],
+    ["QA report", join([run.report ? `<a href="${esc(run.report)}"><code>${esc(run.report)}</code></a>` : "", esc(join([run.commit ?? "", run.at ?? ""])), a(run.log, "run log"), page.contract ? (page.contract.href ? `contract ${a(page.contract.href, page.contract.label)}` : `contract ${esc(page.contract.label)}`) : ""]) || "not recorded"],
     ["Fix in", join([fix.process ? `process ${esc(fix.process)}` : "", fix.skill ? `skill ${esc(fix.skill)}` : ""]) || "not recorded"],
     ["How to fix", esc(fix.hint ?? "—")],
     ["History", esc(f.history ?? "first seen this run")],
@@ -215,6 +215,8 @@ const CSS = `
 @media(prefers-color-scheme:dark){.qa{--qa-ink:#eaeaea;--qa-bg:#161616;--qa-mute:#a8a8a8;--qa-line:#3a3a3a;--qa-fill:#222}}
 `;
 
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 /** Render one QA report page. `view` picks the view shown first. */
 export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "check"): string {
   const checks: Record<string, QaPageCheck> = {};
@@ -230,18 +232,18 @@ export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "ch
   const axes = [...page.axes.filter((a) => a.key !== "check"), { key: "check", label: "check" }];
   const status = [
     blocking ? "<b>✗ Not passing</b>" : "<b>✓ Passing</b>",
-    `${n("fail")} failures`,
-    `${n("warn")} warnings`,
-    `${n("advisory")} suggestions`,
+    plural(n("fail"), "failure"),
+    plural(n("warn"), "warning"),
+    plural(n("advisory"), "suggestion"),
     page.delta ? esc(page.delta) : "",
     page.run ? esc(page.run) : "",
     page.rawHref ? `<a href="${esc(page.rawHref)}">raw report</a>` : "",
     ...(page.links ?? []).map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`),
   ].filter(Boolean).join(" · ");
   const groups = perGroup
-    .map((x) => `<tr><td style="width:38%"><b>${esc(x.g)}</b> <span class="qa-mute">· ${x.nChecks} checks</span></td><td><span class="qa-bar" style="width:${Math.round((260 * x.blocking) / mx)}px"></span>${x.blocking ? x.blocking : "✓ 0"}${x.advisory ? ` <span class="qa-mute">· ${x.advisory} suggestions</span>` : ""}</td></tr>`)
+    .map((x) => `<tr><td style="width:38%"><b>${esc(x.g)}</b> <span class="qa-mute">· ${plural(x.nChecks, "check")}</span></td><td><span class="qa-bar" style="width:${Math.round((260 * x.blocking) / mx)}px"></span>${x.blocking ? x.blocking : "✓ 0"}${x.advisory ? ` <span class="qa-mute">· ${plural(x.advisory, "suggestion")}</span>` : ""}</td></tr>`)
     .join("");
-  const manual = page.manual?.length ? `<tr><td><b>Checked by hand</b> <span class="qa-mute">· ${page.manual.length} items</span></td><td>☐ ${page.manual.length} to confirm</td></tr>` : "";
+  const manual = page.manual?.length ? `<tr><td><b>Checked by hand</b> <span class="qa-mute">· ${plural(page.manual.length, "item")}</span></td><td>☐ ${page.manual.length} to confirm</td></tr>` : "";
   const seg = axes.map((a) => `<button type="button" data-view="${esc(a.key)}" aria-pressed="${a.key === view}">By ${esc(a.label)}</button>`).join("");
   const label = axes.find((a) => a.key === view)?.label ?? view;
   const data = JSON.stringify(page).replace(/</g, "\\u003c");
