@@ -11,7 +11,7 @@
  *
  * Owner, 2026-12-04: the main site's landing links "a list of feature builds",
  * the list "should be able to load dynamic from KG", and "feature builds
- * should update KG" (folio-assistant-core#942).
+ * should update KG" (https://github.com/litlfred/folio-assistant-core/pull/942).
  *
  * The KG already holds one node per preview: each deploy writes
  * `branches/<slug>/staging-preview.json` (`staging-record.ts`), and a removal
