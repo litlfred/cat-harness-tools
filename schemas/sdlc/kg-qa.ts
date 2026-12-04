@@ -1724,6 +1724,27 @@ export const KG_CRITERIA: readonly KgCriterionDefinition[] = [
       "for nobody. The skill points at its contract, so this is visible only from the contract's side.",
   },
   {
+    id: "skill-contract-declared",
+    applies: ["graph"],
+    scope: "instance",
+    severity: "critical",
+    summary:
+      "A skill names no `input:` or no `output:` contract, so what it takes and what it gives back are " +
+      "unstated (owner, 2026-12-04). The floor is the shared markdown message contract; a skill enriches it " +
+      "only with fields it really has. A skill still on the layer's `schemas/skills/contract-backlog.json` is " +
+      "reported until it is backfilled, and a listed skill that now declares both is a finding too.",
+  },
+  {
+    id: "skill-contract-cohesive",
+    applies: ["graph"],
+    scope: "instance",
+    severity: "major",
+    summary:
+      "A skill contract repeats the shape of another contract instead of reusing it, or stitches together " +
+      "more than three other schema documents. Fewer concepts, not more reuse: extend the one schema the " +
+      "design sits in, and consolidate a contract that needs many fragments (owner, 2026-12-04).",
+  },
+  {
     id: "test-run-skill-resolves",
     applies: ["graph"],
     scope: "instance",

@@ -26,7 +26,7 @@ import { tools, toolsOf } from "../tools/discover.js";
 import { TOOL_TYPES, isInjectionSafe, toolTypeNameOf } from "../schemas/tools/tool-types.js";
 import { alternativesWithoutSelection, danglingRemedies, networkToolsWithoutRemedies } from "../schemas/tools/tool.js";
 import { toJsonSchema } from "../schemas/kg/to-json-schema.js";
-import { contractFile, skillContracts } from "./skill-contracts.js";
+import { SHARED_CONTRACTS, contractFile, contractIdentity, skillContracts } from "./skill-contracts.js";
 import { corpusScopeFor, knownSkills as knownSkillsIn, workflowFiles } from "./known-skills.js";
 import { instanceDirectoryForGraph, layerRootsIn, nestedDirectories, readDeclaration, siblingScopeFor } from "../schemas/kg/cat-harness.js";
 import { judgeSkillRef, switchedOffSkillHomes } from "./lib/switched-off-skills.ts";
@@ -230,13 +230,18 @@ export function knownSkills(): Set<string> {
  * A skill's input contract, parsed, or why it could not be.
  *
  * Found through the skill's own front matter (`input:`), never by a directory
- * name (#1168, B3b). `absent` is the common case and not a defect: most skills
- * declare no contract. `unreadable` covers a declared file that is missing or
+ * name (#1168, B3b). `absent` is a defect since 2026-12-04, but kg-audit's
+ * `skill-contract-declared` reports it, not this check. `shared` is a
+ * contract from the shared agent-facing set (`schemas/skills/shared/`, the
+ * markdown message and what enriches it): that is how the skill talks with a
+ * person or an agent, not the system contract a Tool's ports implement, so
+ * its fields are not compared against ports. `unreadable` covers a declared file that is missing or
  * does not parse, and `external` an https IRI this offline check cannot fetch —
  * both are reported, never counted as agreement.
  */
 export type InputContract =
   | { kind: "absent" }
+  | { kind: "shared"; ref: string }
   | { kind: "external"; ref: string }
   | { kind: "unreadable"; ref: string }
   | { kind: "ok"; required: string[]; types: Map<string, string> };
@@ -245,6 +250,7 @@ export function inputContract(root: string, skill: string): InputContract {
   const c = skillContracts(root).get(skill);
   const ref = c?.input;
   if (c === undefined || ref === undefined) return { kind: "absent" };
+  if (contractIdentity(ref, skill, "input").skill === SHARED_CONTRACTS) return { kind: "shared", ref };
   const f = contractFile(c.instanceRoot, ref);
   if (f === undefined) return { kind: "external", ref };
   if (!existsSync(f)) return { kind: "unreadable", ref };
@@ -552,7 +558,7 @@ export function checkTools(instance?: string): ToolCheck {
       // A name mismatch that is only a naming difference (`path` vs
       // `targetPath`) is a FINDING rather than a false positive to suppress.
       const contract = inputContract(ROOT, s);
-      if (contract.kind === "absent" || contract.kind === "external") continue;
+      if (contract.kind === "absent" || contract.kind === "external" || contract.kind === "shared") continue;
       if (contract.kind === "unreadable") {
         unreadable.add(s);
         continue;

@@ -65,7 +65,9 @@ export function contractFile(root: string, ref: string): string | undefined {
 
 /**
  * Every skill under `root` that declares a contract, keyed by skill name. A
- * skill declaring none is absent — the common case, and not a defect.
+ * skill declaring none is absent here; that it declares none IS a defect
+ * (owner, 2026-12-04), reported by `kg-audit`'s `skill-contract-declared`
+ * from {@link layerSkills}.
  * `scope` is {@link corpusScopeFor}'s unless the caller says otherwise —
  * `kg-export`'s instance-scoped build does (bean `4ak5` item 2).
  */
@@ -180,3 +182,100 @@ export function layerContracts(
   }
   return { contracts, collisions };
 }
+
+/** One skill held by a layer, whether or not it declares a contract. */
+export interface LayerSkill {
+  skill: string;
+  /** The skill file, relative to the layer root, `/`-separated. */
+  from: string;
+  input?: string;
+  output?: string;
+}
+
+/**
+ * Every skill the layer at `root` HOLDS (its holding layer is `root` itself),
+ * with or without a contract. The population `skill-contract-declared` judges:
+ * every skill states what it takes and what it gives back, even when that is
+ * only the shared markdown message (owner, 2026-12-04).
+ */
+export function layerSkills(root: string, scope?: CorpusScope): LayerSkill[] {
+  const abs = resolve(root);
+  const out = new Map<string, LayerSkill>();
+  for (const dir of skillMdDirs(root, scope ?? corpusScopeFor(root))) {
+    const dirAbs = join(root, ...dir);
+    if (!existsSync(dirAbs)) continue;
+    for (const f of readdirSync(dirAbs)) {
+      const path = join(dirAbs, f);
+      if (!f.endsWith(".md") || !isSkillMd(path)) continue;
+      if (resolve(findInstanceRoot(dirname(path)) ?? root) !== abs) continue;
+      const skill = f.slice(0, -3);
+      if (out.has(skill)) continue;
+      const fm = frontMatter(readFileSync(path, "utf-8"));
+      out.set(skill, {
+        skill,
+        from: relative(abs, path).split(sep).join("/"),
+        ...(fm.input !== undefined ? { input: fm.input } : {}),
+        ...(fm.output !== undefined ? { output: fm.output } : {}),
+      });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/**
+ * The skills a layer has not yet given a contract, while the backfill runs:
+ * `<root>/schemas/skills/contract-backlog.json`, `{ "skills": ["<name>", ...] }`.
+ * It may only shrink — a listed skill that now declares both contracts is a
+ * finding too, so the list cannot go stale. Absent file: empty backlog.
+ */
+export const CONTRACT_BACKLOG = ["schemas", "skills", "contract-backlog.json"] as const;
+
+export function contractBacklog(root: string): Set<string> {
+  const file = join(root, ...CONTRACT_BACKLOG);
+  if (!existsSync(file)) return new Set();
+  const data = JSON.parse(readFileSync(file, "utf-8")) as { skills?: unknown };
+  return new Set(Array.isArray(data.skills) ? data.skills.filter((x): x is string => typeof x === "string") : []);
+}
+
+/** The `$ref` targets of a JSON Schema that point at another document (not `#…`), without their fragment. */
+export function externalRefs(schema: unknown): Set<string> {
+  const out = new Set<string>();
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (v === null || typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "$ref" && typeof x === "string" && !x.startsWith("#")) out.add(x.split("#")[0]!);
+      else walk(x);
+    }
+  };
+  walk(schema);
+  return out;
+}
+
+/**
+ * A schema's SHAPE: the same document with its identity and prose
+ * (`$id`, `$schema`, `title`, `description`, `$comment`, `examples`) removed
+ * and keys sorted. Two contracts with one shape are one concept written twice.
+ */
+export function contractShape(schema: unknown): string {
+  const strip = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(strip);
+    if (v === null || typeof v !== "object") return v;
+    const o: Record<string, unknown> = {};
+    for (const k of Object.keys(v).sort()) {
+      if (["$id", "$schema", "title", "description", "$comment", "examples"].includes(k)) continue;
+      o[k] = strip((v as Record<string, unknown>)[k]);
+    }
+    return o;
+  };
+  return JSON.stringify(strip(schema));
+}
+
+/**
+ * The directory name of the shared agent-facing contracts
+ * (`schemas/skills/shared/`): the markdown message root and the few contracts
+ * that enrich it (target, findings, change-set). A skill names one of these
+ * unless it has fields of its own; reuse keeps the concept count small
+ * (owner, 2026-12-04: "reduce overall cognitive load").
+ */
+export const SHARED_CONTRACTS = "shared";
