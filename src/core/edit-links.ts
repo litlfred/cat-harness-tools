@@ -1262,8 +1262,16 @@ ${REALISATION_VIEW_JS}
     icon: "\ud83c\udf10",
     title: "Translations",
     short: "Languages",
-    has: (box) => !box.querySelector(':scope > .ba-ic[data-pane="translation"]') && blockTranslations(box.dataset.block || "").length > 0,
+    has: (box) => !box.querySelector(':scope > .ba-ic[data-pane="translation"]') && (blockTranslations(box.dataset.block || "").length > 0 || !!pageBadges()),
     render: (label, body) => {
+      const b = pageBadges();
+      if (b) {
+        badgesHome = el("span", { hidden: true });
+        b.parentNode.insertBefore(badgesHome, b);
+        badges = b;
+        body.append(el("p", { className: "bp-sub", textContent: "This page: its languages and their translation QA." }), b);
+      }
+      if (!blockTranslations(label).length) return;
       const ul = el("ul", { className: "bp-translations" });
       for (const tr of blockTranslations(label)) {
         const a = el("a", { href: tr.href, textContent: tr.name });
@@ -1371,6 +1379,8 @@ ${REALISATION_VIEW_JS}
     // and over the rail's menu button, which a phone-width panel covers.
     "html.fa-bp .fa-block-panel{z-index:2147483000;top:var(--fa-staging-offset,0px);background:var(--body-background-color,Canvas);color:var(--body-text-color,CanvasText)}" +
     "@media (max-width:49.99rem){html.fa-bp .fa-block-panel.bp-d{width:100vw}}" +
+    "@media (min-width:72rem){html.fa-bp.fa-bp-docked body{padding-right:max(min(380px,100vw),33.333vw);box-sizing:border-box}html.fa-bp.fa-bp-docked .fa-block-panel.bp-d:not(.bp-full){box-shadow:none;border-left:1px solid var(--border-color,#e1e4e8)}html.fa-bp.fa-bp-docked .fa-translation-badges:not(.bp-body .fa-translation-badges){display:none}}" +
+    ".bp-d .bp-body .fa-translation-badges{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}" +
     ".bp-d .bp-top{flex:none;border-bottom:1px solid #8885}" +
     // The References pane: one closed row per cited source.
     ".bp-d .bp-ref{border:1px solid #8884;border-radius:8px;margin:8px 0}.bp-d .bp-ref>summary{display:flex;gap:8px;align-items:center;padding:8px 10px;cursor:pointer}.bp-d .bp-ref-name{flex:1;min-width:0;overflow-wrap:anywhere}.bp-d .bp-ref-own{text-decoration:none}.bp-d .bp-ref-body{padding:0 10px 10px;overflow-wrap:anywhere}.bp-d .bp-ref-body img{max-width:100%;height:auto}.bp-d .bp-ref-body h3{font-size:.95rem}" +
@@ -1508,9 +1518,33 @@ ${REALISATION_VIEW_JS}
       if (/^H[1-6]$/.test(n.tagName)) return n.textContent.trim();
     return box.dataset.block || "";
   };
-  const restore = () => { if (moved && home) home.parentNode.insertBefore(moved, home); if (home) home.remove(); moved = home = null; };
+  const restore = () => {
+    if (moved && home) home.parentNode.insertBefore(moved, home);
+    if (home) home.remove();
+    moved = home = null;
+    if (badges && badgesHome) badgesHome.parentNode.insertBefore(badges, badgesHome);
+    if (badgesHome) badgesHome.remove();
+    badges = badgesHome = null;
+  };
+  // Owner, 2026-12-04: "missing feedback on RHS ... that would have trnaslation
+  // QA info so dont need transation QA at top of every page", and "where is
+  // complex integrated feedback panel... always at least one". On a wide
+  // window the panel is DOCKED: it opens on the page's first block when the
+  // page loads, without taking focus, and the page leaves room for it. The
+  // page's translation badges (docs-ui.js) move into its Languages pane, so
+  // the coverage, the translation QA verdict and the details are said once,
+  // in the panel. ✕ undocks it for the rest of the visit; a narrow window
+  // keeps the badges under the title and opens the panel only on demand.
+  const DOCK_MIN = "(min-width: 72rem)";
+  const DOCK_OFF = "fa-bp-undocked";
+  const pageBadges = () => document.querySelector(".fa-translation-badges");
+  let badges = null, badgesHome = null;
   const close = () => {
     if (!panel) return;
+    if (document.documentElement.classList.contains("fa-bp-docked")) {
+      document.documentElement.classList.remove("fa-bp-docked");
+      try { sessionStorage.setItem(DOCK_OFF, "1"); } catch {}
+    }
     restore();
     panel.classList.remove("open");
     document.querySelectorAll('.ba-ic[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
@@ -1547,7 +1581,7 @@ ${REALISATION_VIEW_JS}
     moved = box;
     body.append(box);
   };
-  const open = (box, id, from) => {
+  const open = (box, id, from, quiet) => {
     if (!panel) {
       panel = el("aside", { className: "fa-block-panel bp-d", tabIndex: -1 });
       panel.setAttribute("aria-label", "Block panel");
@@ -1638,7 +1672,7 @@ ${REALISATION_VIEW_JS}
     panel.replaceChildren(el("div", { className: "bp-top" }, [head, tray, nav]), body);
     show(id);
     panel.classList.add("open");
-    panel.focus({ preventScroll: true });
+    if (!quiet) panel.focus({ preventScroll: true });
   };
   // The block in each other language the page declares (link rel=alternate
   // hreflang), at the same anchor. The page's own language is left out.
@@ -2052,6 +2086,20 @@ ${REALISATION_VIEW_JS}
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { sectionBoxes(); icons(); });
     else { sectionBoxes(); icons(); }
+    // A lazy page fills its blocks after load, so a page with none yet looks again.
+    let dockTries = 0;
+    const dock = () => {
+      if (panel && panel.classList.contains("open")) return;
+      try { if (sessionStorage.getItem(DOCK_OFF)) return; } catch {}
+      if (!window.matchMedia || !window.matchMedia(DOCK_MIN).matches) return;
+      const box = Array.from(document.querySelectorAll(".block-actions[data-block]")).find((b) => !b.closest(".fa-block-panel, nav, .side-bar") && tabsOf(b).length);
+      if (!box) { if (++dockTries < 4) setTimeout(dock, 1500); return; }
+      document.documentElement.classList.add("fa-bp-docked");
+      open(box, tabsOf(box).includes("languages") && pageBadges() ? "languages" : "edit", null, true);
+    };
+    // After the badges (docs-ui.js) and the boxes are drawn.
+    if (document.readyState === "complete") setTimeout(dock, 0);
+    else window.addEventListener("load", () => setTimeout(dock, 0));
   }
   window.faBlockPanel = {
     pane: (id, p) => { panes[id] = p; },
