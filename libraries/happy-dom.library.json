@@ -15,6 +15,7 @@
   "licence": "MIT",
   "licenceSource": "the installed package's own package.json (`license`)",
   "usedBy": [
-    "src/core/tests/edit-links-lean.test.ts"
+    "src/core/tests/edit-links-lean.test.ts",
+    "src/core/tests/edit-links-panel.test.ts"
   ]
 }
