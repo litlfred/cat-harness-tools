@@ -1156,10 +1156,10 @@ export const EDIT_LINKS_RUNTIME = `(() => {
   const faReal = (() => {
     const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 ${REALISATION_VIEW_JS}
-    return { fetchRealisations, realisationsHtml, css: ${JSON.stringify(REALISATION_CSS)} };
+    return { fetchRealisations, realisationsHtml, markRealisedRows, css: ${JSON.stringify(REALISATION_CSS)} };
   })();
   const blkOf = (box) => (box && (box.closest(".fa-block") || box.closest("[data-src]") || box.parentElement)) || null;
-  const keyOfHref = (h) => { try { return decodeURIComponent(new URL(h, location.href).pathname.split("/").filter(Boolean).pop() || ""); } catch (e) { return ""; } };
+  const keyOfHref = (h) => { try { return decodeURIComponent(new URL(h, location.href).pathname.split("/").filter(Boolean).pop() || ""); } catch { return ""; } };
   const refsOf = (box) => {
     const b = blkOf(box), out = [], seen = {};
     if (!b) return out;
@@ -1188,7 +1188,7 @@ ${REALISATION_VIEW_JS}
       const route = JSON.parse(html.slice(i + 10, html.indexOf(";", i)));
       const u = new URL(href), at = u.pathname.indexOf(route);
       return at < 0 ? "" : u.origin + u.pathname.slice(0, at + 1);
-    } catch (e) { return ""; }
+    } catch { return ""; }
   };
   const usedHere = (s, label) => (s.usedBy || []).concat(...(s.realisations || []).map((f) => f.usedBy || [])).some((u) => u && u.label === label);
   const fillRef = (ref, holder, label) => {
@@ -1202,7 +1202,7 @@ ${REALISATION_VIEW_JS}
       // The entry's links are relative to its own page.
       for (const e of node.querySelectorAll("[href],[src]")) for (const at of ["href", "src"]) {
         const v = e.getAttribute(at);
-        if (v && !/^(data:|javascript:)/i.test(v)) try { e.setAttribute(at, new URL(v, ref.href).href); } catch (x) {}
+        if (v && !/^(data:|javascript:)/i.test(v)) try { e.setAttribute(at, new URL(v, ref.href).href); } catch {}
       }
       for (const h of node.querySelectorAll("h1,h2")) h.remove();
       holder.replaceChildren(node);
@@ -1651,7 +1651,7 @@ ${REALISATION_VIEW_JS}
       if (!lang || lang === "x-default" || lang === here || seen.has(lang) || !l.href) continue;
       seen.add(lang);
       let name = lang;
-      try { name = (names && names.of(lang)) || lang; } catch (e) {}
+      try { name = (names && names.of(lang)) || lang; } catch {}
       out.push({ lang: lang, name: name, href: l.href.split("#")[0] + (label ? "#" + encodeURIComponent(label) : "") });
     }
     return out;
