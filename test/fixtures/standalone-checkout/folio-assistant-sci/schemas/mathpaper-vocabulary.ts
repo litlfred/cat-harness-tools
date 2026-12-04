@@ -29,7 +29,7 @@ import {
   labelForKind,
   ProvableBaseSchema,
 } from "@litlfred/cat-harness-tools/schemas/constraints.ts";
-import { resolveFormalRef } from "@litlfred/cat-harness-tools/schemas/formal-ref.ts";
+import { resolveCanonicalFormal, resolveFormalRef } from "@litlfred/cat-harness-tools/schemas/formal-ref.ts";
 import type { BlockBase, Computation, LeanRef, ProvableBase } from "@litlfred/cat-harness-tools/schemas/types.ts";
 
 // ── Types ─────────────────────────────────────────────────────────
@@ -101,9 +101,11 @@ export interface ConjectureBlock extends BlockBase {
 export interface ProofBlock extends BlockBase {
   kind: "proof";
   /**
-   * Label of the provable block this proof establishes (reverse link of
-   * `ProvableBase.proofs[]`). Canonical field name — use in preference to
-   * `proves`.
+   * Label of the provable block this proof establishes (reverse navigation link
+   * of `ProvableBase.proofs[]`, validated by `ProofSchema` and
+   * `proof-of-provable-prefix`). Editorial prerequisites read by
+   * `content-graph.ts` belong in `uses[]`, which is deliberately independent of
+   * `of` when a proof states its goal self-containedly.
    */
   of?: string;
   /** Optional Lean formalization of the proof. */
@@ -251,6 +253,8 @@ export interface MathpaperConstraintContext extends ConstraintContext {
   lakeTreeContainsBasename?: (lakeRoot: string, basename: string) => boolean;
   /** Lean sibling stub content (for the §3b-cond kind check), if the file exists. */
   leanContent?: string;
+  /** True when some file in the ref's Lake tree declares the ref's declaration. */
+  leanRefDeclared?: (ref: string) => boolean;
 }
 
 /**
@@ -266,7 +270,8 @@ export interface MathpaperConstraintContext extends ConstraintContext {
  */
 export function constraintContext(run: {
   repoRoot: string;
-}): (block: { rootName: string; dir: string }) => Pick<MathpaperConstraintContext, "lakeTreeContainsBasename" | "leanContent"> {
+}): (block: { rootName: string; dir: string }) => Pick<MathpaperConstraintContext, "lakeTreeContainsBasename" | "leanContent" | "leanRefDeclared"> {
+  const leanRefDeclared = (ref: string): boolean => resolveCanonicalFormal(ref, run.repoRoot) !== undefined;
   // Per-lake-tree basename cache, populated lazily. The cluster-migration
   // pattern allows a `.lean` path to differ from its `lean.ref` decl prefix,
   // so `lean-file-exists` falls back to a basename scan of the package tree.
@@ -297,7 +302,7 @@ export function constraintContext(run: {
   }
   return ({ rootName, dir }) => {
     const leanPath = join(dir, `${rootName}.lean`);
-    return { lakeTreeContainsBasename, leanContent: existsSync(leanPath) ? readFileSync(leanPath, "utf-8") : undefined };
+    return { lakeTreeContainsBasename, leanRefDeclared, leanContent: existsSync(leanPath) ? readFileSync(leanPath, "utf-8") : undefined };
   };
 }
 
@@ -342,6 +347,10 @@ export const constraintRules: ConstraintRule[] = [
           }
           if (res.treeRoot && (ctx as MathpaperConstraintContext).lakeTreeContainsBasename?.(res.treeRoot, res.basename)) return null;
         }
+        // (4) The declaration scan the canonical resolver already does: a file
+        // that declares the ref's full name, wherever it sits in the Lake tree.
+        // A file moved to a new library keeps its namespace, so steps 2-3 miss it.
+        if ((ctx as MathpaperConstraintContext).leanRefDeclared?.(ref)) return null;
       }
 
       return (
@@ -359,6 +368,15 @@ export const constraintRules: ConstraintRule[] = [
       // Return as warning-level message (prefix convention)
       return `[warning] ${block.label}: no Lean declaration yet`;
     },
+  },
+  {
+    id: "provable-narrative-proof",
+    description:
+      "Theorems/lemmas/propositions/corollaries should have a narrative (Markdown) proof: a proof block " +
+      "named in `proofs[]`, a proof block `prf:<same stem>`, or an inline **Proof.** paragraph in the " +
+      "block's own .md (warning). A Lean proof does not stand in for the narrative one.",
+    appliesTo: ["theorem", "lemma", "proposition", "corollary"],
+    check: (block, ctx) => narrativeProofGap(block as unknown as ProvableBase, ctx),
   },
   {
     id: "lean-stub-conjecture-kind-check",
@@ -388,4 +406,49 @@ export const constraintRules: ConstraintRule[] = [
       );
     },
   },
+  {
+    id: "proof-of-provable-prefix",
+    description:
+      "When a proof block sets `of` (reverse navigation link of `ProvableBase.proofs[]`), " +
+      "it must carry a valid provable or conjecture label prefix (`thm:`, `lem:`, `prop:`, `cor:`, `conj:`).",
+    appliesTo: ["proof"],
+    check: (block, _ctx) => {
+      const target = (block as unknown as ProofBlock).of;
+      if (target === undefined) return null;
+      if (!/^(?:thm|lem|prop|cor|conj):[A-Za-z0-9_-]+$/.test(target)) {
+        return (
+          `Proof "${block.label}" sets of: "${target}", which is not a valid provable/conjecture label ` +
+          `(expected prefix thm:, lem:, prop:, cor:, or conj:).`
+        );
+      }
+      return null;
+    },
+  },
 ];
+
+/**
+ * An inline proof in a provable's own `.md`: a paragraph opening with an
+ * emphasised "Proof" (`**Proof.**`, `*Proof.*`, `_Proof._`, `**Proof sketch.**`).
+ */
+const INLINE_PROOF = /^[ \t]*(?:\*\*|\*|__|_)Proof\b/m;
+
+/**
+ * Why a provable has no narrative proof, or null when it has one. Read by
+ * `provable-narrative-proof`. A proof counts when it is a proof block that
+ * exists in the document — named in `proofs[]`, or labelled `prf:` plus the
+ * provable's own stem (the convention most folios use) — or an inline proof
+ * paragraph. A `proofs[]` entry naming no block is reported, not counted.
+ */
+export function narrativeProofGap(block: { label: string; proofs?: string[] }, ctx: ConstraintContext): string | null {
+  const proofs = block.proofs ?? [];
+  if (proofs.some((p) => ctx.allLabels.has(p))) return null;
+  const stem = block.label.replace(/^[a-z]+:/, "");
+  if (ctx.allLabels.has(`prf:${stem}`)) return null;
+  if (ctx.mdContent && INLINE_PROOF.test(ctx.mdContent)) return null;
+  const dangling = proofs.filter((p) => !ctx.allLabels.has(p));
+  return (
+    `[warning] ${block.label}: no narrative proof — add a proof block prf:${stem} ` +
+    `(proof({ of: "${block.label}" }) with a .md) and list it in proofs[]` +
+    (dangling.length ? `; proofs[] names ${dangling.join(", ")}, which no block in this document has` : "")
+  );
+}

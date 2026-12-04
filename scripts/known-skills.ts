@@ -795,7 +795,10 @@ export function knownSkills(root: string, scope: CorpusScope = corpusScopeFor(ro
   const schemaDir = join(root, "schemas", "skills");
   if (existsSync(schemaDir)) {
     for (const e of readdirSync(schemaDir, { withFileTypes: true })) {
-      if (e.isDirectory()) names.add(e.name);
+      // `shared/` holds the contracts every skill may reference (the markdown
+      // message root and its kin, skill-contracts.ts SHARED_CONTRACTS); it is
+      // not a skill.
+      if (e.isDirectory() && e.name !== "shared") names.add(e.name);
     }
   }
 

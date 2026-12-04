@@ -46,6 +46,14 @@ const KIND_SPECIFIC: Record<string, { kinds: string[]; because: string }> = {
     kinds: ["remark"],
     because: "`interprets` is a remark-only field",
   },
+  "provable-narrative-proof": {
+    kinds: ["theorem", "lemma", "proposition", "corollary"],
+    because: "only provable kinds owe a narrative proof",
+  },
+  "proof-of-provable-prefix": {
+    kinds: ["proof"],
+    because: "`of` is a proof-only field",
+  },
   "provable-lean-warning": {
     kinds: ["theorem", "lemma", "proposition", "corollary"],
     because: "only provable kinds are expected to have a formalisation",

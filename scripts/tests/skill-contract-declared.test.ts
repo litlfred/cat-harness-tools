@@ -23,6 +23,7 @@ describe("skill-contract-declared", () => {
     const skills = layerSkills(INSTANCE);
     expect(skills.length).toBeGreaterThan(100);
     const cv = skills.find((s) => s.skill === "content-validate");
+    // declared-path-literal: the expected value of the contract path the resolver returns, not a read of the file.
     expect(cv?.input).toBe("schemas/skills/content-validate/input.schema.json");
     expect(skills.every((s) => !s.from.startsWith("/") && !s.from.includes("\\"))).toBe(true);
   });
