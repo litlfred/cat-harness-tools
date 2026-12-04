@@ -41,7 +41,9 @@ async function themed(page: Page, scheme: Scheme = "dark"): Promise<void> {
 function listen(page: import("@playwright/test").Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
+  // The resource's URL is part of the message: "Failed to load resource" alone
+  // does not say which file the page asked for.
+  page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}${m.location().url ? ` (${m.location().url})` : ""}`); });
   return errors;
 }
 
