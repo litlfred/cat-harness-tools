@@ -1625,7 +1625,10 @@ export function railStandalonePages(
       // The page tree, cut to the layer's own pages when the page is inside one.
       const pages = pagesFor(toRoot, pageLangOf(before), scope?.href);
       const railed = injectRailOnce(before, {
-        instance: landed ? (homeLabel ?? named.harness ?? owner) : (named.harness ?? owner),
+        // A foreign site that names no instance of its own is the folio's site, so
+        // the rail's heading is the folio ("mathlib4"), not the harness that built
+        // it ("cat-harness") (owner, 2026-12-04).
+        instance: landed ? (homeLabel ?? named.harness ?? owner) : foreign && !foreign.instance && homeLabel ? homeLabel : (named.harness ?? owner),
         ...(homeLabel ? { homeLabel } : {}),
         toRoot,
         // The row's files are the PLATFORM's (bean `lhvt`). On a folio's site its
