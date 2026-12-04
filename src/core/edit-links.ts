@@ -1351,6 +1351,30 @@ export const EDIT_LINKS_RUNTIME = `(() => {
       sec.append(ul);
       body.append(sec);
     }
+    // Every block's panel also carries the block in the page's other
+    // languages and the document's bibliography, cited or not (owner,
+    // 2026-12-04: "missing other panel functions (translations, bib)").
+    const trs = blockTranslations(label);
+    if (trs.length) {
+      const sec = el("div", { className: "bp-pane bp-pane-translations" });
+      sec.append(el("h4", { textContent: "\ud83c\udf10 Translations" }));
+      const ul = el("ul", { className: "bp-refs bp-translations" });
+      for (const t of trs) {
+        const a = el("a", { href: t.href, textContent: t.name });
+        a.setAttribute("hreflang", t.lang);
+        a.setAttribute("lang", t.lang);
+        ul.append(el("li", {}, [a]));
+      }
+      sec.append(ul);
+      body.append(sec);
+    }
+    const bib = bibliographyHref();
+    if (bib) {
+      const sec = el("div", { className: "bp-pane bp-pane-bibliography" });
+      sec.append(el("h4", { textContent: "\ud83d\udcd6 Bibliography" }));
+      sec.append(el("a", { href: bib, textContent: "Every work this document cites" }));
+      body.append(sec);
+    }
     for (const k of others) {
       const sec = el("div", { className: "bp-pane" });
       if (hasLinks || others.length > 1) sec.append(el("h4", { textContent: (panes[k].icon ? panes[k].icon + " " : "") + panes[k].title }));
@@ -1366,6 +1390,31 @@ export const EDIT_LINKS_RUNTIME = `(() => {
   // (span.cite[data-keys], each key possibly a link to its bibliography
   // entry), in order, once each. The block is its .fa-block, or for a prose
   // block the run of elements from its anchor to the next block's.
+  // The block in each other language the page declares (link rel=alternate
+  // hreflang), at the same anchor. The page's own language is left out.
+  const blockTranslations = (label) => {
+    const here = (document.documentElement.getAttribute("lang") || "").toLowerCase();
+    const names = typeof Intl === "object" && Intl.DisplayNames ? new Intl.DisplayNames([here || "en"], { type: "language" }) : null;
+    const out = [], seen = new Set();
+    for (const l of document.querySelectorAll('link[rel="alternate"][hreflang]')) {
+      const lang = (l.getAttribute("hreflang") || "").toLowerCase();
+      if (!lang || lang === "x-default" || lang === here || seen.has(lang) || !l.href) continue;
+      seen.add(lang);
+      let name = lang;
+      try { name = (names && names.of(lang)) || lang; } catch (e) {}
+      out.push({ lang: lang, name: name, href: l.href.split("#")[0] + (label ? "#" + encodeURIComponent(label) : "") });
+    }
+    return out;
+  };
+  // The document's bibliography: the directory above the references/ entry
+  // any citation on the page links to. A page that cites nothing has none.
+  const bibliographyHref = () => {
+    for (const a of document.querySelectorAll("span.cite a[href]")) {
+      const h = a.href || "", i = h.lastIndexOf("/references/");
+      if (i > 0) return h.slice(0, i + 1);
+    }
+    return "";
+  };
   const blockSources = (at) => {
     if (!at || !at.closest) return [];
     const scopes = [];
