@@ -100,6 +100,10 @@ export const PROPERTY_SKILLS = {
   },
   remoteGraphs: { skills: ["library-ingestion", "materialize-remote"] },
   associatedHarnesses: { skills: ["associate-harness"] },
+  // qou thread, 2026-12-03: a graph this one depends on that is neither
+  // mounted nor subscribed (qou on the mathlib4 fork). No skill says how to
+  // declare one yet.
+  externalGraphs: { skills: [], gap: "No skill yet says how to declare a graph this one depends on by repository, or its termLinks." },
   // Issue #1719. Both name a large-datasets skill, as `remoteGraphs` already
   // does with `materialize-remote`: the process that walks a subscription
   // calls that layer's subprocesses, so its skill lives beside them.
