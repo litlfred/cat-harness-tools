@@ -16,7 +16,9 @@
  * - **A ChangeSet with none.** "No block changed," with the count of blocks
  *   compared.
  * - **No ChangeSet.** On `main`, or on any build that is not a preview. The
- *   page says there is nothing to compare against.
+ *   page says there is nothing to compare against, and lists every live
+ *   staging preview instead, each linked to its own review page, read when the
+ *   page is opened (`scripts/review-staging.ts`; owner, 2026-12-04).
  *
  * ## Each change is a before/after pair
  *
@@ -104,6 +106,7 @@ import { measuredModel, renderedModel, renderMeasured, renderRendered } from "./
 import { wordDiff } from "./word-diff.js";
 import { briefBlocks, briefInline, briefModel, briefRepo, briefText, closedIssue, renderBrief, whereToLook } from "./review-brief.js";
 import { darkRules } from "./lib/scheme-css.ts";
+import { mergeRows, prsWithoutPreview, renderStaging, rowsFromIndex, slugsFromListing, stagingSite, withStagingFacts } from "./review-staging.js";
 
 const STYLE = `
   :root { color-scheme: light dark; --fg: #1b1b1b; --bg: #fdfdfb; --muted: #5b5b5b; --link: #0b5cad; --rule: #d8d8d4; }
@@ -910,8 +913,65 @@ const SCRIPT = `
   }).catch(function () {
     status.textContent =
       "No ChangeSet on this build, so there is nothing to compare against main. " +
-      "It appears on a staging preview, built for a pull request.";
+      "It appears on a staging preview, built for a pull request: the live previews are listed below.";
+    loadStaging();
   });
+
+  // No single change here (the main site, or a build with no ChangeSet): list
+  // every live staging preview instead, read when the page is opened
+  // (owner, 2026-12-04; scripts/review-staging.ts).
+  function loadStaging() {
+    var sec = document.getElementById("staging-sec");
+    var box = document.getElementById("staging");
+    if (!sec || !box) return;
+    sec.hidden = false;
+    var hide = [document.querySelector(".nav"), document.querySelector(".viewrow"), document.getElementById("rendered-sec")];
+    hide.forEach(function (n) { if (n) n.style.display = "none"; });
+    var site = stagingSite(location.href, ROOT);
+    var repoUrl = site.owner ? "https://github.com/" + site.owner + "/" + site.repo : "";
+    var failed = [];
+    var fromIndex = get(site.siteRoot + "branches/index.jsonld").then(rowsFromIndex).catch(function () {
+      failed.push("the feature-builds index, branches/index.jsonld");
+      return [];
+    });
+    var fromListing;
+    if (site.owner) {
+      fromListing = Promise.all(["branches", "STAGING"].map(function (p) {
+        return gh("repos/" + site.owner + "/" + site.repo + "/contents/" + p + "?ref=gh-pages")
+          .then(function (l) { return slugsFromListing(l, p); })
+          // A 404 is a determined answer: the publish branch has no such directory.
+          .catch(function (e) { return e && e.message === "404" ? [] : null; });
+      })).then(function (ls) {
+        if (ls[0] === null || ls[1] === null) failed.push("the gh-pages listing from GitHub");
+        return (ls[0] || []).concat(ls[1] || []);
+      });
+    } else {
+      failed.push("the gh-pages listing (this address names no GitHub repository)");
+      fromListing = Promise.resolve([]);
+    }
+    var prs = site.owner
+      ? gh("repos/" + site.owner + "/" + site.repo + "/pulls?state=open&per_page=100").then(function (l) {
+          return (Array.isArray(l) ? l : []).map(function (p) {
+            return { number: p.number, title: p.title || "", branch: (p.head && p.head.ref) || "", url: p.html_url || "" };
+          });
+        }).catch(function () { return null; })
+      : Promise.resolve(null);
+    Promise.all([fromIndex, fromListing, prs]).then(function (r) {
+      var rows = mergeRows([r[0], r[1]]);
+      return Promise.all(rows.map(function (row) {
+        if (row.branch && row.sha) return row;
+        return get(site.siteRoot + row.prefix + "/" + encodeURIComponent(row.slug) + "/staging.json")
+          .then(function (st) { return withStagingFacts(row, st); })
+          .catch(function () { return row; });
+      })).then(function (full) {
+        var rowsNow = mergeRows([full]);
+        renderStaging(box, {
+          rows: rowsNow, siteRoot: site.siteRoot, here: site.here, repoUrl: repoUrl, failed: failed,
+          prs: r[2], missing: r[2] ? prsWithoutPreview(r[2], rowsNow) : [],
+        });
+      });
+    });
+  }
 })();
 `;
 
@@ -984,7 +1044,8 @@ export function reviewPageHtml(root: string = "../../"): string {
   <a id="all-documents" href="${root}index.html">All documents</a>
 </div>
 <div class="viewrow"><label for="view">Show every change as</label> <select id="view"></select> <label for="comment-filter">Show comments</label> <select id="comment-filter"></select></div>
-<section aria-labelledby="rendered-h"><h2 id="rendered-h">Rendered pages this change alters</h2><div id="rendered" class="muted">Loading the rendered impact…</div></section>
+<section id="staging-sec" aria-labelledby="staging-h" hidden><h2 id="staging-h">Staging previews</h2><div id="staging" class="muted">Loading the list of staging previews…</div></section>
+<section id="rendered-sec" aria-labelledby="rendered-h"><h2 id="rendered-h">Rendered pages this change alters</h2><div id="rendered" class="muted">Loading the rendered impact…</div></section>
 <div id="heat" class="heatwrap" tabindex="0" role="region" aria-label="Heat map: where to look first"></div>
 <div id="changes"></div>
 </main>
@@ -1024,6 +1085,13 @@ var whereToLook = ${whereToLook.toString()};
 var briefBlocks = ${briefBlocks.toString()};
 var briefInline = ${briefInline.toString()};
 var renderBrief = ${renderBrief.toString()};
+var stagingSite = ${stagingSite.toString()};
+var rowsFromIndex = ${rowsFromIndex.toString()};
+var slugsFromListing = ${slugsFromListing.toString()};
+var withStagingFacts = ${withStagingFacts.toString()};
+var mergeRows = ${mergeRows.toString()};
+var prsWithoutPreview = ${prsWithoutPreview.toString()};
+var renderStaging = ${renderStaging.toString()};
 </script>
 <script>${SCRIPT}</script>
 </body>
