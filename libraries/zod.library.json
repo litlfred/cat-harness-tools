@@ -102,6 +102,7 @@
     "schemas/library/intake.ts",
     "schemas/library/library-keywords.ts",
     "schemas/library/library-nodes.ts",
+    "schemas/library/library-realisation.ts",
     "schemas/library/outside-software.ts",
     "schemas/library/recording.ts",
     "schemas/library/referenced-source.ts",
