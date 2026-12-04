@@ -156,7 +156,7 @@ function rowsHtml(page: QaPage, idx: number[], shown: number): string {
   let h = "";
   for (const i of sorted.slice(0, shown)) {
     const f = page.findings[i]!;
-    h += `<details class="qa-row" data-i="${i}"><summary><span class="qa-sev" title="${sev(i)}">${sym[sev(i)]}</span> <span class="qa-where">${esc(f.where)}</span><span class="qa-msg">${esc(f.detail)}</span></summary><div class="qa-body"></div></details>`;
+    h += `<details class="qa-row" data-i="${i}"><summary title="Show full details"><span class="qa-sev" title="${sev(i)}">${sym[sev(i)]}</span> <span class="qa-where">${esc(f.where)}</span><span class="qa-msg">${esc(f.detail)}</span><span class="qa-open">Details ▸</span></summary><div class="qa-body"></div></details>`;
   }
   if (sorted.length > shown) {
     const more = Math.min(25, sorted.length - shown);
@@ -207,11 +207,12 @@ const CSS = `
 .qa-seg button{min-height:44px;padding:10px 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .qa-seg button[aria-pressed=true]{background:var(--qa-ink,#1b1b1b);color:var(--qa-bg,#fff)}
 .qa details{border:1px solid var(--qa-line,#d0d0d0);margin:6px 0}.qa summary{padding:10px;cursor:pointer;min-height:24px}
-.qa details>div{padding:0 12px 12px}.qa-row summary{display:grid;grid-template-columns:2em minmax(10em,30%) 1fr;gap:8px}
+.qa details>div{padding:0 12px 12px}.qa-row summary{display:grid;grid-template-columns:2em minmax(10em,30%) 1fr auto;gap:8px;cursor:pointer}.qa-row summary:hover{background:var(--qa-hover,#f3f6fb)}
+.qa-open{color:var(--qa-link,#1a56b0);white-space:nowrap;font-size:13px}.qa-row[open] .qa-open{visibility:hidden}
 .qa-msg{overflow-wrap:anywhere}.qa-body{background:var(--qa-fill,#f4f4f4)}
 .qa-det th{width:120px;text-align:left;vertical-align:top;color:var(--qa-mute,#5f5f5f);padding:4px}.qa-det td{padding:4px;overflow-wrap:anywhere}
 .qa button.qa-more,.qa button.qa-more-buckets{min-height:44px;padding:8px 14px}
-@media(max-width:700px){.qa-row summary{grid-template-columns:2em 1fr}.qa-msg{grid-column:2}}
+@media(max-width:700px){.qa-row summary{grid-template-columns:2em 1fr}.qa-msg,.qa-open{grid-column:2}}
 @media(prefers-color-scheme:dark){.qa{--qa-ink:#eaeaea;--qa-bg:#161616;--qa-mute:#a8a8a8;--qa-line:#3a3a3a;--qa-fill:#222}}
 `;
 
