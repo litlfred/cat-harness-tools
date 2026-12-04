@@ -91,6 +91,8 @@ export interface QaPage {
   rawHref?: string;
   /** The I/O contract the findings follow. */
   contract?: { label: string; href?: string };
+  /** Other views of the same results, such as a tool's own report page, linked beside the raw report. */
+  links?: { label: string; href: string }[];
 }
 
 const PAGE_SIZE = 5;
@@ -234,6 +236,7 @@ export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "ch
     page.delta ? esc(page.delta) : "",
     page.run ? esc(page.run) : "",
     page.rawHref ? `<a href="${esc(page.rawHref)}">raw report</a>` : "",
+    ...(page.links ?? []).map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`),
   ].filter(Boolean).join(" · ");
   const groups = perGroup
     .map((x) => `<tr><td style="width:38%"><b>${esc(x.g)}</b> <span class="qa-mute">· ${x.nChecks} checks</span></td><td><span class="qa-bar" style="width:${Math.round((260 * x.blocking) / mx)}px"></span>${x.blocking ? x.blocking : "✓ 0"}${x.advisory ? ` <span class="qa-mute">· ${x.advisory} suggestions</span>` : ""}</td></tr>`)

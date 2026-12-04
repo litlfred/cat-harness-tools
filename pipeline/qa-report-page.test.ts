@@ -44,6 +44,10 @@ describe("renderQaReportPage", () => {
     expect(html).toContain('<option value="no-source">no source</option>');
     expect(html).toContain('type="search"');
   });
+  test("links other views of the same results", () => {
+    const h = renderQaReportPage({ ...page, links: [{ label: "FHIR QA page", href: "qa.html" }] });
+    expect(h).toContain('<a href="qa.html">FHIR QA page</a>');
+  });
   test("escapes content", () => {
     const h = renderQaReportPage({ ...page, findings: [{ check: "no-source", where: "<x>", detail: "</script><b>" }] });
     expect(h).not.toContain("<x>");
