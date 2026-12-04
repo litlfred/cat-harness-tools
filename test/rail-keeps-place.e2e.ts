@@ -1,5 +1,6 @@
 /**
- * Opening, closing or dragging the rail keeps the reader's place.
+ * Opening, closing or dragging the rail keeps the reader's place. From 1064px
+ * the rail is open at rest and is only dragged; the tests run there.
  *
  * ## Why this exists
  *
@@ -56,6 +57,19 @@ const pad = (page: Page) => page.evaluate(() => parseFloat(getComputedStyle(docu
 /** Wait out the rail's slide and the page's delayed step (`navbarCss`). */
 const settle = (page: Page) => page.waitForTimeout(450);
 
+/** Drag the rail's edge by `dx` pixels, as a reader does, and let it settle. */
+async function dragEdge(page: Page, dx: number): Promise<void> {
+  const edge = (await page.locator("nav.fa-nav .fa-nav-resize").boundingBox())!;
+  const x = edge.x + edge.width / 2;
+  const y = edge.y + edge.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(x + (i * dx) / 6, y);
+  await page.mouse.up();
+  await page.mouse.move(1300, 450);
+  await settle(page);
+}
+
 for (const motion of ["no-preference", "reduce"] as const) {
   test.describe(`prefers-reduced-motion: ${motion}`, () => {
     test.beforeEach(async ({ page }) => {
@@ -64,7 +78,10 @@ for (const motion of ["no-preference", "reduce"] as const) {
       await page.setContent(PAGE);
     });
 
-    test("a followed heading stays put when the rail closes, reopens and is dragged", async ({ page }) => {
+    test("a followed heading stays put when the rail is dragged wider and back", async ({ page }) => {
+      // From 1064px the rail is open at rest and has no close (owner's rail,
+      // 2026-12-04: cat-harness 97f455b, cat-harness-tools#2626), so the
+      // column changes width only when the reader drags the rail's edge.
       await pinOpen(page);
       // Follow a deep heading, as a click in "On this page" does.
       await page.evaluate(() => {
@@ -75,31 +92,14 @@ for (const motion of ["no-preference", "reduce"] as const) {
       const at = await topOf(page, "#sec-45");
       const openPad = await pad(page);
 
-      // Close: the toggle in the rail's head.
-      await page.locator("nav.fa-nav label.fa-nav-head-toggle").click();
-      await page.mouse.move(1300, 450);
-      await settle(page);
-      expect(await pad(page)).toBeLessThan(openPad);
-      expect(Math.abs((await topOf(page, "#sec-45")) - at)).toBeLessThanOrEqual(2);
-
-      // Reopen from the keyboard: focus the box, Space.
-      await page.locator("#fa-nav-open").focus();
-      await page.keyboard.press("Space");
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      await settle(page);
-      expect(await page.locator("#fa-nav-open").isChecked()).toBe(true);
-      expect(await pad(page)).toBe(openPad);
-      expect(Math.abs((await topOf(page, "#sec-45")) - at)).toBeLessThanOrEqual(2);
-
       // Drag the edge wider.
-      const edge = (await page.locator("nav.fa-nav .fa-nav-resize").boundingBox())!;
-      const y = edge.y + edge.height / 2;
-      await page.mouse.move(edge.x + edge.width / 2, y);
-      await page.mouse.down();
-      for (let i = 1; i <= 6; i++) await page.mouse.move(edge.x + edge.width / 2 + i * 25, y);
-      await page.mouse.up();
-      await settle(page);
+      await dragEdge(page, 150);
       expect(await pad(page)).toBeGreaterThan(openPad + 100);
+      expect(Math.abs((await topOf(page, "#sec-45")) - at)).toBeLessThanOrEqual(2);
+
+      // And back.
+      await dragEdge(page, -150);
+      expect(await pad(page)).toBeLessThan(openPad + 50);
       expect(Math.abs((await topOf(page, "#sec-45")) - at)).toBeLessThanOrEqual(2);
     });
 
@@ -145,9 +145,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
         p.id = "reader";
         return p.getBoundingClientRect().top;
       });
-      await page.locator("nav.fa-nav label.fa-nav-head-toggle").click();
-      await page.mouse.move(1300, 450);
-      await settle(page);
+      await dragEdge(page, 150);
       expect(Math.abs((await topOf(page, "#reader")) - at)).toBeLessThanOrEqual(2);
     });
   });

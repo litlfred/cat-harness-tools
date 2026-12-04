@@ -14,10 +14,10 @@
  * | L3 | the executable form | the Lean declaration | the CQL / FHIR PlanDefinition |
  *
  * This file is what a producer writes and the viewers read. It names no
- * content type: a producer for Lean (folio-assistant-sci's
+ * content type: a producer for Lean (the science layer's
  * `cited-result-audit.py --realisations`) and a producer for DMN write the
  * same shape, and a page shows both the same way. The rule is the skill
- * `realisation-layers` (folio-assistant-core).
+ * `realisation-layers` (the content core).
  *
  * ## What is quoted, and why so little
  *
@@ -30,7 +30,7 @@
  *
  * ## Links are site-root routes
  *
- * `href` is relative to the site root (`en/lean/qou/#/m/…`), so the same file
+ * `href` is relative to the site root (`en/lean/<folio>/#/m/…`), so the same file
  * is right on every page that reads it, at any depth. The producer knows the
  * routes of what it produced; the viewer only prefixes the site root.
  *

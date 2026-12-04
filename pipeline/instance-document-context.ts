@@ -100,8 +100,8 @@ export function defaultOwnNamespace(stub: string): string | undefined {
  * defaultOwnNamespace}, else the one its documents' emitters bind the prefix
  * to (`documentContext` → `instancePrefixes` → `instanceNamespace`), its own
  * release `<iriBase>v<major>/ns/`. Without that fallback a layer neither
- * table names (folio-assistant-sci) was left out of every context that needs
- * it, and each document carried the prefix inline (folio-assistant-core#908).
+ * table names (the science layer, for one) was left out of every context that needs
+ * it, and each document carried the prefix inline (the content core's issue 908).
  */
 export function layerNamespace(
   stub: string,
@@ -164,7 +164,7 @@ function withoutBound(local: unknown, bound: ReadonlyMap<string, string>): unkno
  * A local binding of a layer prefix the layer's context binds to the same
  * namespace ({@link layerPrefixesOf}: the layer's own and every layer it
  * needs) is dropped: the layer context defines it once, for every document
- * (folio-assistant-core#908, owner 2026-11-29).
+ * (the content core's issue 908, owner 2026-11-29).
  *
  * - A document naming any other context is returned unchanged.
  * - A path inside NO layer (a staged entry) is returned unchanged: no
@@ -210,7 +210,7 @@ export function atInstanceContext<T extends Record<string, unknown>>(
  * - still carrying the shared {@link FOLIO_BASE} where `regenerated` carries
  *   the layer's release base (IRI fix 1A, owner 2026-11-18), and/or
  * - still binding, in its local context, prefixes `regenerated` no longer
- *   binds there because the layer context binds them (folio-assistant-core#908,
+ *   binds there because the layer context binds them (the content core's issue 908,
  *   owner 2026-11-29).
  *
  * Both rewrite every emitted file in every layer, and the layers regenerate

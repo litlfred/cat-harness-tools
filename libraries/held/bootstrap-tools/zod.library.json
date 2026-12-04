@@ -21,6 +21,7 @@
     "schemas/graph-export.ts",
     "schemas/graph-paths.test.ts",
     "schemas/graph.ts",
+    "schemas/message.ts",
     "schemas/model-registry.ts",
     "schemas/requirement-set.ts",
     "schemas/requirement.ts",

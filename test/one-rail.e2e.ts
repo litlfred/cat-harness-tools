@@ -46,7 +46,9 @@ test.describe("one rail on every page (owner, 2026-10-15, option A)", () => {
     const errors = await open(page, "/guide/install.html");
     await expect(page.locator(".side-bar")).toHaveCount(0);
     await expect(page.locator("#site-nav")).toHaveCount(0);
-    expect(await sections(page)).toEqual(["On this page", "Pages", "Folders"]);
+    // The site's pages join Folders (owner, 2026-12-03: Documents, Folders,
+    // Processes; cat-harness-tools 60c559f).
+    expect(await sections(page)).toEqual(["On this page", "Folders"]);
     // Harnesses is an icon's panel since 2026-11-13 (owner: "remove the
     // harnesses navbar, instead add an icon to the controls").
     await expect(page.locator('nav.fa-nav button.fa-nav-harnesses[aria-controls="fa-nav-harnesses"]')).toHaveCount(1);
@@ -55,7 +57,9 @@ test.describe("one rail on every page (owner, 2026-10-15, option A)", () => {
 
   test("a page the theme never laid out wears the same rail, the same sections", async ({ page }) => {
     const errors = await open(page, "/replica/page.html");
-    expect(await sections(page)).toEqual(["On this page", "Pages", "Folders"]);
+    // The site's pages join Folders (owner, 2026-12-03: Documents, Folders,
+    // Processes; cat-harness-tools 60c559f).
+    expect(await sections(page)).toEqual(["On this page", "Folders"]);
     // Harnesses is an icon's panel since 2026-11-13 (owner: "remove the
     // harnesses navbar, instead add an icon to the controls").
     await expect(page.locator('nav.fa-nav button.fa-nav-harnesses[aria-controls="fa-nav-harnesses"]')).toHaveCount(1);
@@ -74,9 +78,12 @@ test.describe("one rail on every page (owner, 2026-10-15, option A)", () => {
 test.describe("a fold opens from its parent's row — \"what is 26? why unlabeled?\"", () => {
   test("no row is a bare count; the chevron is named, states aria-expanded, and toggles", async ({ page }) => {
     await open(page, "/");
-    // Open the rail as a reader does, by pointing at it, then open Pages.
+    // Open the rail as a reader does, by pointing at it, then open Folders,
+    // which holds the site's pages (owner, 2026-12-03). It arrives open on
+    // the home page, whose row is in it, so it is opened only if shut.
     await page.locator("nav.fa-nav").hover();
-    await page.locator("nav.fa-nav summary", { hasText: "Pages" }).click();
+    const folders = page.locator("nav.fa-nav details.fa-nav-group", { has: page.locator("summary", { hasText: "Folders" }) });
+    if (!(await folders.evaluate((d) => (d as HTMLDetailsElement).open))) await folders.locator("summary").click();
     await expect(page.locator("nav.fa-nav .fa-nav-label", { hasText: /^\d+ pages?$/ })).toHaveCount(0);
     const named = page.getByRole("button", { name: "Show Guide's 2 pages" });
     await expect(named).toHaveAttribute("aria-expanded", "false");
@@ -144,7 +151,9 @@ test.describe("the top bar is FULL WIDTH on every page (owner, 2026-10-15)", () 
     });
     await page.mouse.move(20, 400);
     await expect.poll(async () => { const s = await spans(); return s.rail > 56 ? { ...s, rail: "open" } : s; }).toEqual({ start: 0, end: 0, top: 0, rail: "open" });
+    // From 1064px the rail stays open at rest (cat-harness 97f455b), so the
+    // bar stays beside it when the pointer leaves.
     await page.mouse.move(900, 400);
-    await expect.poll(spans).toEqual({ start: 0, end: 0, top: 0, rail: 56 });
+    await expect.poll(spans).toEqual({ start: 0, end: 0, top: 0, rail: 264 });
   });
 });

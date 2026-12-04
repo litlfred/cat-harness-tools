@@ -20,6 +20,15 @@ import { expect, test } from "@playwright/test";
 
 import { EDIT_LINKS_RUNTIME } from "../src/core/edit-links.ts";
 
+/**
+ * Below 72rem (1152px) the block panel is not docked, so each section's box
+ * stays in the gutter beside its heading; on a wider window the panel docks
+ * on the first block and holds that block's box (owner, 2026-12-04: "complex
+ * integrated feedback panel... always at least one"). These tests are about
+ * the gutter, so they run just under the docking width.
+ */
+const W = 1100;
+
 const OV = "https://github.com/o/ig/blob/main/input/pagecontent/overview.md";
 const LINES = {
   blob: "https://github.com/o/ig/blob/main/input/pagecontent/index.md",
@@ -38,7 +47,7 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
 <script>${EDIT_LINKS_RUNTIME}</script></main></body></html>`;
 
 test("each IG heading gets one right-gutter box, nothing inside the heading", async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.setViewportSize({ width: W, height: 800 });
   await page.setContent(PAGE);
   await expect(page.locator(".fa-sec-actions")).toHaveCount(3);
   // Nothing is appended to a heading's own text.
@@ -50,7 +59,7 @@ test("each IG heading gets one right-gutter box, nothing inside the heading", as
   const p = await page.locator("#summary + .fa-sec-actions + p").boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(p!.x + p!.width);
   // ...and inside the window, not pushed off its right edge.
-  expect(box!.x + box!.width).toBeLessThanOrEqual(1200);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(W);
 
   // ✎ goes to the heading's own line in its own file; 📣 to the IG's repository.
   const edit = page.locator("#background--purpose + .fa-sec-actions a[data-fa-link=edit]");
@@ -79,7 +88,7 @@ const DOC = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>D
 <script>${EDIT_LINKS_RUNTIME}</script></div></body></html>`;
 
 test("a docs section's ✎ and QA / TR leave the line under its heading for the gutter box", async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.setViewportSize({ width: W, height: 800 });
   await page.setContent(DOC);
   const box = page.locator("#lands + .fa-sec-actions");
   await expect(box).toHaveCount(1);

@@ -414,7 +414,7 @@ ${script}
     }
   });
 })();
-</script></main>`;
+</script></main></body></html>`;
 }
 
 // ---- adapter: kg-qa/v1 ----

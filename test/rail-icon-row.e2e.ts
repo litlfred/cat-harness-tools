@@ -217,12 +217,14 @@ test("without docs-ui.js the launcher is LEFT OUT and fsh-guts is a link — own
   }
 });
 
-test("at rest the lite row is one icon wide, with no docs-ui.css to size it", async ({ page }) => {
+test("at rest the lite row lies flat across the open rail, with no docs-ui.css to size it", async ({ page }) => {
+  // From 1064px the rail is open at rest, and the tray lies flat under it:
+  // measured 56x177 -> 248x41 at 1280px (cat-harness 97f455b).
   await page.setViewportSize({ width: 1280, height: 800 });
   await serve(page, railedBare(LIVE));
   await page.mouse.move(900, 600);
   const width = () => page.locator("nav.fa-nav .fa-nav-icons").evaluate((r) => Math.round(r.getBoundingClientRect().width));
-  await expect.poll(width).toBe(56);
+  await expect.poll(width).toBe(248);
 });
 
 test("docs-ui.js arriving AFTER the row upgrades it to the full row", async ({ page }) => {

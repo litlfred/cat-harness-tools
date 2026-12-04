@@ -124,6 +124,12 @@ async function open(p: Page, which: "landing" | "viewer"): Promise<string[]> {
 }
 
 const STRIP = { landing: ".side-bar", viewer: ".fa-nav" } as const;
+/**
+ * Each strip's width at rest in a 1280px window. The viewer's rail is open at
+ * rest from 1064px (cat-harness 97f455b, cat-harness-tools#2626); the
+ * landing's theme strip is still 56px.
+ */
+const STRIP_PX = { landing: 56, viewer: 264 } as const;
 
 /**
  * The Harnesses ICON, at rest: drawn, opaque, inside the strip and the
@@ -168,18 +174,18 @@ async function visibleHarnessLinks(p: Page, which: "landing" | "viewer"): Promis
 }
 
 for (const which of ["landing", "viewer"] as const) {
-  test(`${which}: ▦ Harnesses is visible at rest in a 56px strip, and ONE click reaches a harness`, async ({ page }) => {
+  test(`${which}: ▦ Harnesses is visible at rest in the ${STRIP_PX[which]}px ${which === "viewer" ? "rail" : "strip"}, and ONE click reaches a harness`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const errors = await open(page, which);
     expect(errors).toEqual([]);
     const at = await harnessesAtRest(page, which);
     expect(at).not.toBeNull();
-    expect(at!.strip).toBe(56);
+    expect(at!.strip).toBe(STRIP_PX[which]);
     // At the row's own resting opacity (`.fa-nav-icon`, .8), like every icon
     // beside it; not faded further.
     expect(at!.opacity).toBeGreaterThanOrEqual(0.8);
     expect(at!.glyph.left).toBeGreaterThanOrEqual(0);
-    expect(at!.glyph.right).toBeLessThanOrEqual(56);
+    expect(at!.glyph.right).toBeLessThanOrEqual(STRIP_PX[which]);
     expect(at!.glyph.bottom).toBeLessThanOrEqual(800);
     expect(await visibleHarnessLinks(page, which)).toBe(0);
     // ONE action: a click where the ▦ is drawn at rest.

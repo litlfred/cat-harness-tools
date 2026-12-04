@@ -144,13 +144,25 @@ test.describe("one contract for every block kind", () => {
     await expect(page.locator('.fa-glass-asset[data-fa-node-kind="bpmn"]')).toHaveCount(1);
   });
 
-  test("the left-gutter bookmark icon from edit-links.js bookmarks the block without opening the side panel (#982)", async ({ page }) => {
+  test("a block's 🔖 is a tray button in its panel, not a second icon in the gutter (#982; owner, 2026-12-03)", async ({ page }) => {
+    // Owner, 2026-12-03 (qou#11022): ONE icon beside a block. The 🔖 stays in
+    // the block's box, where its state lives, and shows only in the panel's
+    // tray. Start the visit undocked (as after ✕), so the panel opens from
+    // the ⋮ rather than docking on the first block at load.
+    await page.addInitScript(() => {
+      try { sessionStorage.setItem("fa-bp-undocked", "1"); } catch { /* fails visibly below */ }
+    });
     await serve(page);
-    const gutterBm = page.locator('.block-actions[data-block="blk-intro"] > .ba-bookmark');
-    await expect(gutterBm).toHaveAttribute("aria-pressed", "false");
-    await gutterBm.click();
-    await expect(gutterBm).toHaveAttribute("aria-pressed", "true");
+    const box = page.locator('.block-actions[data-block="blk-intro"]');
+    await expect(box.locator("> .ba-bookmark")).toHaveAttribute("aria-pressed", "false");
+    await expect(box.locator("> .ba-bookmark")).toBeHidden();
     await expect(page.locator(".fa-block-panel.open")).toHaveCount(0);
+    await box.locator("> .ba-trigger").click();
+    const trayBm = page.locator(".fa-block-panel.open .bp-bookmark");
+    await expect(trayBm).toHaveAttribute("aria-pressed", "false");
+    await trayBm.click();
+    await expect(trayBm).toHaveAttribute("aria-pressed", "true");
+    await expect(box.locator("> .ba-bookmark")).toHaveAttribute("aria-pressed", "true");
     const s = await store(page);
     expect(s["bookmark:/dth-hrh/registry.html#blk-intro"]).toMatchObject({
       shown: true,
@@ -159,9 +171,6 @@ test.describe("one contract for every block kind", () => {
       href: "/dth-hrh/registry.html#blk-intro",
       source: "DTH-HRH",
     });
-    // Opening the side panel via the 📣 trigger reflects the same pressed state on its header button.
-    await page.locator('.block-actions[data-block="blk-intro"] > .ba-trigger').click();
-    await expect(page.locator(".fa-block-panel.open .bp-bookmark")).toHaveAttribute("aria-pressed", "true");
   });
 
   test("live windows on the glass lazy-load one viewer per graph kind, only when opened and not at avatar zoom (#985)", async ({ page }) => {

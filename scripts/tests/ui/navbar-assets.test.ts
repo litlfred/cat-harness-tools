@@ -130,7 +130,9 @@ describe("a page railed from shared data", () => {
       mark: { tone: 210 },
       links: [
         { label: "Library", href: "../cat-harness/library/", description: "Updated description" },
-        { label: "Catalogue", note: "no viewer by design" },
+        // A row that opens: a row with no link is dropped from every navbar
+        // (owner, 2026-11-28, `liveRows`), so it could not show the change.
+        { label: "Catalogue", href: "../cat-harness/catalogue/" },
       ],
       pages: [{ label: "Home", href: "../" }, { label: "Guide", href: "../guide/" }, { label: "New page", href: "../new/" }],
       harnesses: [{ label: "WHO IRIS", href: "../who-iris/" }, { label: "SMART Base", href: "../smart-base/" }],
@@ -145,7 +147,7 @@ describe("a page railed from shared data", () => {
       return body === undefined ? undefined : (JSON.parse(body.slice(body.indexOf("]=") + 2, body.lastIndexOf(";"))) as string);
     };
     const expanded = navOf(expandRail(afterHtml, readAfter));
-    expect(expanded).toContain("no viewer by design");
+    expect(expanded).toContain('href="../cat-harness/catalogue/"');
     expect(expanded).toContain("New page");
     expect(expanded).toContain("SMART Base");
   });
