@@ -102,13 +102,17 @@ export function stripThemeSidebar(html: string): string {
 export function documentTitleOf(html: string): string | undefined {
   if (!/<nav\b[^>]*\bclass="[^"]*\bfa-contents\b/.test(html)) return undefined;
   const h1 = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
-  const text = h1?.[1]
-    ?.replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+  // Strip tags until none remain, then decode entities in ONE pass, so an
+  // "&amp;lt;" decodes to "&lt;" and never further. The result is plain text;
+  // withSiteBar escapes it again on output.
+  let raw = h1?.[1] ?? "";
+  for (let prev = ""; prev !== raw; ) {
+    prev = raw;
+    raw = raw.replace(/<[^>]*>?/g, "");
+  }
+  const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+  const text = raw
+    .replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ENT[e]!)
     .replace(/\s+/g, " ")
     .trim();
   return text ? text : undefined;
