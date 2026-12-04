@@ -94,6 +94,17 @@ describe("precheck: the plan follows what the push changed", () => {
 
   test(".github/workflows: check:workflow-pins only", () => {
     expect(planFor([".github/workflows/x.yml"]).map((c) => c.name)).toEqual(["check:workflow-pins"]);
+  });
+
+  test("a library entry's record files owe that entry's generated-sibling check, once per entry", () => {
+    const plan = planFor([
+      "library/corpus/ui/miller-1956/referenced.json",
+      "library/corpus/ui/miller-1956/licence.json",
+      "library/arxiv-1/manifest.jsonld",
+      "library/corpus/ui/miller-1956/README.md",
+    ]);
+    expect(plan.map((c) => c.argv.slice(-2))).toEqual([["--doc", "miller-1956"], ["--doc", "arxiv-1"]]);
+    expect(planFor(["library/arxiv-1/sections/s1.md", "docs/library/x.md"])).toEqual([]);
     expect(planFor([".github/cat.ts"], {}).map((c) => c.name)).toEqual([]);
   });
 
