@@ -78,7 +78,7 @@ import { mountedInstanceRoots } from "../schemas/kg/remote-mount.ts";
 import { renderMarkdownPage } from "./publish-instance-files.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
 import { declaredNavsIn, jekyllNavPages, pagesNav } from "./lib/jekyll-pages-nav.ts";
-import { THEME_SEARCH_SCRIPTS, hasThemeSidebar, stripThemeSidebar, withSiteBar } from "./lib/site-bar.ts";
+import { THEME_SEARCH_SCRIPTS, documentTitleOf, hasThemeSidebar, stripThemeSidebar, withSiteBar } from "./lib/site-bar.ts";
 import { beforeHeadEnd, hasRail, headEndTag } from "./lib/navbar.ts";
 import { writePageLayout } from "./page-layout.ts";
 import { renderAvatarsCss } from "./gen-avatars-css.ts";
@@ -1148,7 +1148,8 @@ function injectRails<T extends { name: string; kind: string; route: string; visu
         continue;
       }
       // A mounted layer's own page: in the site's search, indexed after the build.
-      const after = withSiteBar(railed, { toRoot, title: named.site ?? named.harness ?? m.name, ...(themeSearch ? { search: themeSearch } : {}), indexAfterBuild: true });
+      const doc = documentTitleOf(railed);
+      const after = withSiteBar(railed, { toRoot, title: named.site ?? named.harness ?? m.name, ...(doc ? { document: doc } : {}), ...(themeSearch ? { search: themeSearch } : {}), indexAfterBuild: true });
       // The docs pages' own locale chrome, on a page Jekyll never laid out (#2219).
       writeFileSync(file, finishRailedPage(m.instanceDir ? withTranslationMeta(after, translationMetaBlock(m.instanceDir)) : after, false));
       injected++;
@@ -1649,7 +1650,8 @@ export function railStandalonePages(
         continue;
       }
       // The top bar, the same on every page (owner, 2026-10-15: "Top bar, like IG sites").
-      const after = withSiteBar(railed, { toRoot, title: homeLabel ?? named.site ?? named.harness ?? owner, ...(themeSearch ? { search: themeSearch } : {}) });
+      const doc = documentTitleOf(railed);
+      const after = withSiteBar(railed, { toRoot, title: homeLabel ?? named.site ?? named.harness ?? owner, ...(doc ? { document: doc } : {}), ...(themeSearch ? { search: themeSearch } : {}) });
       writeFileSync(abs, foreign ? withPinnedData(withPlatformUi(after, toRoot, foreign.platformBase), toRoot) : withSavedScheme(after));
       if (themed) replacedThemeSidebar++;
       injected++;
