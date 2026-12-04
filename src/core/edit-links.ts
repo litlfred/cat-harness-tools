@@ -1379,7 +1379,7 @@ ${REALISATION_VIEW_JS}
     // and over the rail's menu button, which a phone-width panel covers.
     "html.fa-bp .fa-block-panel{z-index:2147483000;top:var(--fa-staging-offset,0px);background:var(--body-background-color,Canvas);color:var(--body-text-color,CanvasText)}" +
     "@media (max-width:49.99rem){html.fa-bp .fa-block-panel.bp-d{width:100vw}}" +
-    "@media (min-width:72rem){html.fa-bp.fa-bp-docked body{padding-right:max(min(380px,100vw),33.333vw);box-sizing:border-box}html.fa-bp.fa-bp-docked .fa-block-panel.bp-d:not(.bp-full){box-shadow:none;border-left:1px solid var(--border-color,#e1e4e8)}}" +
+    "@media (min-width:72rem){html.fa-bp.fa-bp-docked body{padding-right:max(min(380px,100vw),33.333vw);box-sizing:border-box}html.fa-bp.fa-bp-docked .fa-block-panel.bp-d:not(.bp-full){box-shadow:none;border-left:1px solid var(--border-color,#e1e4e8)}html.fa-bp.fa-bp-docked .fa-translation-badges:not(.bp-body .fa-translation-badges){display:none}}" +
     ".bp-d .bp-body .fa-translation-badges{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}" +
     ".bp-d .bp-top{flex:none;border-bottom:1px solid #8885}" +
     // The References pane: one closed row per cited source.
