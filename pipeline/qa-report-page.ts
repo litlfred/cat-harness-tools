@@ -10,7 +10,7 @@
  * writes one self-contained HTML page from it. The layout follows the
  * Miller's-law rules for QA reports (cat-harness `ui-core/chunk-capacity.md`
  * §QA reports) and the owner's choices on the wireframes in
- * folio-assistant-sci `docs/proposals/lean-volume-qa-page/`:
+ * proposed for the Lean volume QA page:
  *
  * - a status line, then 3–5 groups organised by what the reader must do, with
  *   bars on one common scale and severity shown by a symbol (✗ fail, ! warn,
