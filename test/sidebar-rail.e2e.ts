@@ -329,7 +329,10 @@ test.describe("on desktop opening the rail shrinks content width so they do not 
     expect(errors).toEqual([]);
   });
 
-  test("fa-nav layout: opening the rail at 1280px shrinks content width and rectangles do not intersect", async ({ page }) => {
+  test("fa-nav layout: at 1280px the rail is open at rest beside the content, and the rectangles do not intersect", async ({ page }) => {
+    // From 1064px the rail is open at rest, has no close, and the body is
+    // padded by its width (cat-harness 97f455b, cat-harness-tools#2626), so
+    // the content sits beside it whether or not the pointer is over it.
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     await page.route("http://rail.fixture/**", (r) => r.fulfill({ contentType: "text/html", body: railedPage() }));
@@ -338,46 +341,20 @@ test.describe("on desktop opening the rail shrinks content width so they do not 
     await page.mouse.move(1270, 790);
     await page.waitForTimeout(200);
 
-    // Closed state
-    const closedRail = (await page.locator("nav.fa-nav").boundingBox())!;
-    const closedContent = (await page.locator(".page-main").boundingBox())!;
-    expect(closedRail.width).toBe(NAV_COLLAPSED_PX);
-    expect(closedRail.x + closedRail.width).toBeLessThanOrEqual(closedContent.x + 0.5);
-    await captureScreenshot(page, "rail-1280-closed.png");
+    const restRail = (await page.locator("nav.fa-nav").boundingBox())!;
+    const restContent = (await page.locator(".page-main").boundingBox())!;
+    expect(restRail.width).toBe(NAV_OPEN_WIDE_PX);
+    expect(restRail.x + restRail.width).toBeLessThanOrEqual(restContent.x + 0.5);
+    await captureScreenshot(page, "rail-1280-rest.png");
 
-    // Open via the head's open/close label (pins #fa-nav-open). Dispatched:
-    // a pointer over the bar opens it by hover, and an open bar's header is
-    // the landing-page link (owner, 2026-10-30).
-    await page.locator(".fa-nav-head-toggle").dispatchEvent("click");
-    await expect(page.locator("#fa-nav-open")).toBeChecked();
-    await page.mouse.move(1270, 790);
-    await page.waitForTimeout(300);
-
-    const openRail = (await page.locator("nav.fa-nav").boundingBox())!;
-    const openContent = (await page.locator(".page-main").boundingBox())!;
-    expect(openRail.width).toBe(NAV_OPEN_WIDE_PX);
-    // Rectangles DO NOT intersect: rail right <= content left
-    expect(openRail.x + openRail.width).toBeLessThanOrEqual(openContent.x + 0.5);
-    // Content width shrunk
-    expect(openContent.width).toBeLessThan(closedContent.width);
-    expect(closedContent.width - openContent.width).toBeCloseTo(openRail.width - closedRail.width, 1);
-    await captureScreenshot(page, "rail-1280-open.png");
-
-    // Close restores width (an open bar shows .fa-nav-head-toggle on hover, so a real click closes it without leaving :focus-visible)
-    await page.locator(".fa-nav-head-toggle").click();
-    await expect(page.locator("#fa-nav-open")).not.toBeChecked();
-    await page.mouse.move(1270, 790);
-    await page.waitForTimeout(300);
-    const restoredContent = (await page.locator(".page-main").boundingBox())!;
-    expect(restoredContent.width).toBeCloseTo(closedContent.width, 1);
-
-    // Open via hover
+    // Hovering the rail changes neither its width nor the content's.
     await page.locator("nav.fa-nav").hover();
     await page.waitForTimeout(300);
     const hoverRail = (await page.locator("nav.fa-nav").boundingBox())!;
     const hoverContent = (await page.locator(".page-main").boundingBox())!;
     expect(hoverRail.width).toBe(NAV_OPEN_WIDE_PX);
     expect(hoverRail.x + hoverRail.width).toBeLessThanOrEqual(hoverContent.x + 0.5);
+    expect(hoverContent.width).toBeCloseTo(restContent.width, 1);
 
     expect(errors).toEqual([]);
   });
@@ -404,8 +381,9 @@ test.describe("on desktop opening the rail shrinks content width so they do not 
     const openRail = (await page.locator("nav.fa-nav").boundingBox())!;
     const content = (await page.locator(".page-main").boundingBox())!;
     expect(openRail.width).toBe(NAV_OPEN_PX);
-    // Content left stays at 56px, rail at 248px overlays it
-    expect(content.x).toBe(NAV_COLLAPSED_PX);
+    // Below 1064px the page takes the whole width and the rail is a ☰ button
+    // (cat-harness-tools#2626): the open drawer overlays the content at x = 0.
+    expect(content.x).toBe(0);
 
     expect(errors).toEqual([]);
   });
