@@ -142,10 +142,12 @@ describe("the rail pass with --theme-source: one rail on every page (option A)",
       expect(html).toContain('<nav class="fa-nav"');
     }
   });
-  test("every page's rail has the site's Pages, with the reader's page marked and its fold open", () => {
+  test("every page's rail has the site's pages in Folders, with the reader's page marked and its fold open", () => {
     const html = drawn("guide/install.html");
     const labels = [...html.matchAll(/<details class="fa-nav-group"[^>]*><summary>[\s\S]*?<span class="fa-nav-label">([^<]*)</g)].map((m) => m[1]);
-    expect(labels).toContain(RAIL_SECTION_LABELS.pages);
+    // The site's pages join Folders (owner, 2026-12-03: Documents, Folders, Processes).
+    expect(labels).toContain(RAIL_SECTION_LABELS.folders);
+    expect(labels).not.toContain(RAIL_SECTION_LABELS.pages);
     expect(labels[0]).toBe(RAIL_SECTION_LABELS.onThisPage);
     expect(html).toMatch(/aria-label="Hide Guide's 1 page"/);
     // Marked, and still a link (owner, 2026-11-08: a page's own row must navigate).
