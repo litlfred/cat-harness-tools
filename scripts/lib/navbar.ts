@@ -1393,6 +1393,8 @@ function graphsOnArrival(g: NavGroup, hasOwnSection: boolean): NavGroup {
  */
 export const GROUP_GLYPHS = {
   pages: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4",
+  documents: "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6",
+  processes: "M4 6h6v4H4z M14 14h6v4h-6z M7 10v6h7 M12 14l2 2-2 2",
   folders: "M3 6.5h6.5l2 2H21V19H3z",
   harnesses: "M4 20V4.5l5 5h6l5-5V20z M8.5 14h1.5 M14 14h1.5 M11 17.5h2",
 } as const;
@@ -1439,6 +1441,43 @@ export function liveRows(items: readonly NavItem[]): NavItem[] {
     if (!live) return [];
     return [i.children ? { ...i, children: kids! } : i];
   });
+}
+
+/** Is this row a process or tool page (`…/processes/…`, `…/tools/…`)? */
+const isProcessRow = (i: NavItem): boolean => i.href !== undefined && /(^|\/)(processes|tools)(\/|$)/.test(i.href.split(/[?#]/)[0]!);
+
+/**
+ * The site's rows as its three top-level sections: Documents, Folders,
+ * Processes (owner, 2026-12-03: *"Documents, Folders, Processes … visualizers,
+ * folder hierarchy all really just different views/linearizations/
+ * representations of the KG, just people more familiar with Folders as a
+ * term"*; harnesses are tooling and stay in the fixed bottom). The Pages rows
+ * are split: the `Documents` row (and its documents) leads, a process or tool
+ * page goes to Processes, and every other page — a visualiser, a dashboard —
+ * is a view of the graph and joins the Folders. Pure, so the landing page
+ * (`gen-landing-sections.ts`) and every navbar surface draw the same three.
+ */
+export function siteSections(pages: readonly NavItem[], folders: readonly NavItem[]): { documents: NavItem[]; folders: NavItem[]; processes: NavItem[] } {
+  const documents: NavItem[] = [];
+  const views: NavItem[] = [];
+  const processes: NavItem[] = [];
+  for (const p of pages) {
+    if (p.label === RAIL_SECTION_LABELS.documents) documents.push(...(p.children?.length ? p.children : [p]));
+    else if (isProcessRow(p)) processes.push(p);
+    else views.push(p);
+  }
+  return { documents, folders: [...folders, ...views], processes };
+}
+
+/** {@link siteSections} as navbar groups, empty ones left out. */
+function siteSectionGroups(pages: NavGroup | undefined, graphs: NavGroup | undefined): NavGroup[] {
+  const s = siteSections(pages?.items ?? [], graphs?.items ?? []);
+  const base = { collapsible: true, open: false } as const;
+  const out: NavGroup[] = [];
+  if (s.documents.length) out.push({ ...base, label: RAIL_SECTION_LABELS.documents, icon: "D", glyphPath: GROUP_GLYPHS.documents, items: s.documents });
+  if (s.folders.length) out.push({ ...base, ...(graphs ?? { label: RAIL_SECTION_LABELS.folders, icon: "F", glyphPath: GROUP_GLYPHS.folders }), items: s.folders });
+  if (s.processes.length) out.push({ ...base, label: RAIL_SECTION_LABELS.processes, icon: "P", glyphPath: GROUP_GLYPHS.processes, items: s.processes });
+  return out;
 }
 
 /** The navbar. */
@@ -1547,6 +1586,7 @@ export function navbarRegionsHtml(m: NavbarModel): string {
   const c: Ctx = { liquid: m.hrefs === "liquid", folds: { n: 0 } };
   const graphs = m.graphs && liveRows(m.graphs.items).length > 0 ? { ...m.graphs, items: liveRows(m.graphs.items) } : undefined;
   const pages = m.pages && liveRows(m.pages.items).length > 0 ? { ...m.pages, items: liveRows(m.pages.items) } : undefined;
+  const sections = siteSectionGroups(pages, graphs);
   return (
     // One checkbox behind two labels, so open and close cannot disagree.
     //
@@ -1569,13 +1609,12 @@ export function navbarRegionsHtml(m: NavbarModel): string {
     (m.documentIndex ? groupHtml(m.documentIndex, c) : "") +
     (m.fshGuts ? fshGutsHtml(m.fshGuts) : "") +
     `</div>` +
-    // A Graphs group with no rows is not drawn: an empty fold is a control
-    // that opens onto nothing (a site that holds none of its landing's graphs).
-    (graphs || pages || m.visualiser
+    // A group with no rows is not drawn: an empty fold is a control that
+    // opens onto nothing (a site that holds none of its landing's graphs).
+    (sections.length || m.visualiser
       ? `<div class="fa-nav-graphs">` +
         (m.visualiser ? groupHtml({ ...m.visualiser, collapsible: true, open: true }, c) : "") +
-        (pages ? groupHtml(graphsOnArrival(pages, m.visualiser !== undefined), c) : "") +
-        (graphs ? groupHtml(graphsOnArrival(graphs, m.visualiser !== undefined), c) : "") +
+        sections.map((g) => groupHtml(graphsOnArrival(g, m.visualiser !== undefined), c)).join("") +
         `</div>`
       : "") +
     (m.harnesses ? harnessesBottomHtml(m.harnesses, c) : "") +
@@ -1752,6 +1791,8 @@ export const NAV_RESIZE_LABEL = "Drag to widen or narrow the navigation";
 
 export const RAIL_SECTION_LABELS = {
   pages: "Pages",
+  documents: "Documents",
+  processes: "Processes",
   onThisPage: "On this page",
   folders: "Folders",
   harnesses: "Harnesses",
