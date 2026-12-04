@@ -68,7 +68,10 @@ describe.skipIf(!HD)("∀ Lean icon: the runtime, in happy-dom", () => {
     (box.querySelector(":scope > .ba-trigger") as unknown as HTMLElement).click();
     const panel = d.querySelector(".fa-block-panel")!;
     expect(panel.classList.contains("open")).toBe(true);
-    expect(panel.querySelector(".bp-pane-lean h4")!.textContent).toContain("Lean formalisation");
+    // One panel with a tray (qou#11022): the Lean formalisation is its ∀ tab.
+    (Array.from(panel.querySelectorAll(".bp-tab")).find((t) => t.textContent!.includes("Lean")) as unknown as HTMLElement).click();
+    expect(panel.querySelector('.bp-tab[aria-selected="true"]')!.textContent).toContain("Lean");
+    expect(panel.querySelector(".bp-where")!.textContent).toContain("Lean formalisation");
     expect(panel.querySelector(".bp-lean-decl")!.textContent).toBe("A.b");
     expect(panel.querySelector(".bp-lean-status")!.textContent).toContain("Compiled");
     const hrefs = Array.from(panel.querySelectorAll("a.bp-lean-link")).map((a) => a.getAttribute("href"));
