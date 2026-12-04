@@ -113,20 +113,23 @@ test("every glyph in the rail's row is drawn at full size — links as well as b
   expect(new Set(widths)).toEqual(new Set([18]));
 });
 
-test("the row is one icon wide in every state — no flip on open (cat-harness#1430)", async ({ page }) => {
-  // Owner, 2026-11-29: "dont need animation horiz/verical flippin on bottom
-  // icon tray anymore". The row used to lie flat once the rail opened.
+test("open, the row lies flat; shut, it is the pin alone (owner, 2026-12-04)", async ({ page }) => {
+  // Owner, 2026-11-29: "icon tray should be horinzontal in LHS navbar", then
+  // 2026-12-04: "LHS icon tray should not be vertical on web layout expanded
+  // like this". From 1064px the rail is open at REST, so the row must lie flat
+  // without a hover, and hovering it must not snap the open bar shut.
   await page.setViewportSize({ width: 1280, height: 800 });
   await serve(page, railed(LIVE));
   await page.mouse.move(900, 600);
   const box = () => page.locator("nav.fa-nav .fa-nav-icons").evaluate((r) => r.getBoundingClientRect());
-  await expect.poll(async () => Math.round((await box()).width)).toBe(56);
+  const navW = () => page.locator("nav.fa-nav").evaluate((n) => Math.round(n.getBoundingClientRect().width));
+  await expect.poll(async () => Math.round((await box()).width)).toBeGreaterThan(56);
   const rest = await box();
-  await page.hover("nav.fa-nav .fa-nav-head");
+  expect(rest.height).toBeLessThan(56);
+  await page.mouse.move(rest.x + 16, rest.y + rest.height / 2);
   await page.waitForTimeout(250);
-  const open = await box();
-  expect(Math.round(open.width)).toBe(56);
-  expect(Math.round(open.height)).toBe(Math.round(rest.height));
+  expect(await navW()).toBeGreaterThan(200);
+  expect(Math.round((await box()).height)).toBe(Math.round(rest.height));
 });
 
 test("the pin is the row's first icon and collapses the wide rail (cat-harness#1430)", async ({ page }) => {
