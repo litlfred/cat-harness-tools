@@ -749,8 +749,18 @@ function simpleLayoutCss(): string[] {
     `${narrow}{${open} .fa-nav-in a .fa-nav-label,${open} .fa-nav-in summary .fa-nav-label{white-space:normal;text-overflow:clip;line-height:1.3}}`,
     // NARROW: a ☰ button at rest, a drawer when open.
     `${narrow}{`,
-    `body,body:has(.fa-nav:hover),body:has(.fa-nav :focus-visible),body:has(.fa-nav-open:checked){padding-inline-start:0;padding-top:${BTN + 4}px}`,
-    `${shut}{width:${BTN}px;height:${BTN}px;bottom:auto;border-end-end-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.25)}`,
+    `body,body:has(.fa-nav:hover),body:has(.fa-nav :focus-visible),body:has(.fa-nav-open:checked){padding-inline-start:0}`,
+    // WHERE THE ☰ SITS (owner, 2026-12-04: *"Icon on lhs in mobile does not
+    // show anything when closed and hard to click. Bad placement."*). On a
+    // page with a title bar it sits at that bar's start, inset 4px, and the
+    // bar makes room for it: no band of its own above the bar. Only a page
+    // with no bar keeps the band, so the button covers nothing there.
+    `body:not(:has(.fa-page-bar)){padding-top:${BTN + 4}px}`,
+    `body:has(.fa-nav) .fa-page-bar{padding-inline-start:${BTN + 12}px;min-height:${BTN + 8}px;box-sizing:border-box}`,
+    // A finger-sized square with an edge, so it reads on a light or a dark
+    // bar. Its top is the nav's, which a DRAFT or staging banner moves down by
+    // `--fa-staging-offset`; the margin keeps it off the banner's edge.
+    `${shut}{width:${BTN}px;height:${BTN}px;bottom:auto;margin-block-start:4px;margin-inline-start:4px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--fa-nav-line),0 1px 4px rgba(0,0,0,.35)}`,
     `${shut} .fa-nav-in>:not(.fa-nav-top),${shut} .fa-nav-top>:not(.fa-nav-head){display:none}`,
     `${shut} .fa-nav-head{border:0}`,
     `${shut} .fa-nav-head-link{opacity:0;pointer-events:none}`,
@@ -758,7 +768,10 @@ function simpleLayoutCss(): string[] {
     // The one control at rest: the open label, drawn as ☰ over the whole
     // button, even where the pointer can hover (the strip hid it there).
     `.fa-nav .fa-nav-head-toggle,${shut}:hover .fa-nav-head-toggle{display:flex!important;align-items:center;justify-content:center}`,
-    `${shut} .fa-nav-head-toggle{position:fixed;inset-inline-start:0;top:0;width:${BTN}px;height:${BTN}px;margin:0}`,
+    // Absolute at the nav box's corner, NOT fixed at the viewport's top: a fixed
+    // label stayed at top:0 when a banner moved the nav down, so it sat under
+    // the banner and only an 11px sliver of the button could be tapped.
+    `${shut} .fa-nav-head-toggle{position:absolute;inset-inline-start:0;top:0;width:${BTN}px;height:${BTN}px;margin:0}`,
     `${shut} .fa-nav-head-toggle>span[aria-hidden]{display:none}`,
     `${shut} .fa-nav-head-toggle::before{content:"\\2630";font-size:22px;line-height:1}`,
     // A header with no home link is itself the open label: the same ☰.
