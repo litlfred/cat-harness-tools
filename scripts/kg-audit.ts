@@ -49,7 +49,7 @@
 import { createHash } from "node:crypto";
 import { parse as parseYaml } from "yaml";
 import { defaultGraphTypologies } from "../schemas/kg/graph-typology-registry.js";
-import { contractFile, contractRefProblem, skillContracts } from "./skill-contracts.js";
+import { CONTRACT_BACKLOG, contractBacklog, contractFile, contractRefProblem, contractShape, externalRefs, layerContracts, layerSkills, skillContracts } from "./skill-contracts.js";
 import { checkTestRuns, testRunFiles, type RunFinding } from "./test-run-conformance.js";
 import { BUILDING_ENV } from "./qa-working-copy.ts";
 import { auditCertifications, auditTestGherkin, auditTestPlans, jsonFilesUnder, auditTestPlanExitCriteria } from "./test-plan-audit.js";
@@ -1807,6 +1807,65 @@ function brokenSkillContracts(): KgFinding[] {
 }
 
 /**
+ * A skill that names no `input:` or no `output:` contract (owner, 2026-12-04:
+ * "The skill declares no I/O contract — these are a problem"). Every skill the
+ * layer holds is judged, not only those a Tool satisfies. A skill on the
+ * layer's backlog is still reported, so the backlog is visible rather than
+ * silent; a backlog entry that is no longer needed is reported as well.
+ */
+function undeclaredSkillContracts(): KgFinding[] {
+  const backlog = contractBacklog(root);
+  const backlogFile = CONTRACT_BACKLOG.join("/");
+  const out: KgFinding[] = [];
+  for (const s of layerSkills(root)) {
+    const missing = (["input", "output"] as const).filter((io) => s[io] === undefined);
+    if (missing.length === 0) {
+      if (backlog.has(s.skill)) out.push({ where: backlogFile, detail: `${s.skill} now declares both contracts; remove it from the backlog.` });
+      continue;
+    }
+    const pending = backlog.has(s.skill) ? ` (on ${backlogFile}, awaiting backfill)` : "";
+    out.push({
+      where: s.from,
+      detail:
+        `declares no ${missing.join(" or ")} contract${pending}. Name one in front matter — at least the shared ` +
+        `markdown message (cat-harness schemas/skills/shared/message.schema.json) when the skill talks with a person or an agent.`,
+    });
+  }
+  return out;
+}
+
+/**
+ * Contracts that are one concept written twice, or that pull in too many
+ * other documents to be one design (owner, 2026-12-04: "reduce overall
+ * cognitive load … dont scatter").
+ */
+const MAX_CONTRACT_REFS = 3;
+function incohesiveSkillContracts(): KgFinding[] {
+  const out: KgFinding[] = [];
+  const byShape = new Map<string, string>();
+  for (const c of layerContracts(root).contracts) {
+    let schema: unknown;
+    try {
+      schema = JSON.parse(readFileSync(join(root, c.source), "utf-8"));
+    } catch {
+      continue; // unparseable is `skill-contract-resolves`' finding, not this one
+    }
+    const refs = externalRefs(schema);
+    if (refs.size > MAX_CONTRACT_REFS) {
+      out.push({
+        where: c.source,
+        detail: `stitches ${refs.size} other schema documents (${[...refs].sort().join(", ")}); more than ${MAX_CONTRACT_REFS} is not one design — consolidate onto the schema it extends.`,
+      });
+    }
+    const shape = contractShape(schema);
+    const first = byShape.get(shape);
+    if (first !== undefined) out.push({ where: c.source, detail: `has the same shape as ${first}; reference that contract instead of restating it.` });
+    else byShape.set(shape, c.source);
+  }
+  return out;
+}
+
+/**
  * A contract file no skill names (#1168, B3b). The skill points at its
  * contract, so a contract nothing points at is specified for nobody.
  */
@@ -2642,6 +2701,8 @@ function auditGraph(
       "arrow-direction": arrowDirection(),
       "prose-names-resolve": proseNamesResolve(),
       "skill-contract-claimed": entry(unclaimedSkillContracts()),
+      "skill-contract-declared": entry(undeclaredSkillContracts()),
+      "skill-contract-cohesive": entry(incohesiveSkillContracts()),
       "nested-instance-audited": entry(unreadNestedInstances()),
       // A content layer holding code (bean `eayu`) — see content-holds-code.ts.
       "content-instance-holds-code": contentInstanceHoldsCode(),
