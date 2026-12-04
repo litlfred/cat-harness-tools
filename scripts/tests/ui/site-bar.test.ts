@@ -279,3 +279,26 @@ describe("themeSearchScripts — lunr is left to the theme script when it loads 
     expect(themeSearchScripts(site(undefined))).toBeUndefined();
   });
 });
+
+describe("a document page's bar names the document — owner, 2026-12-04", () => {
+  const DOC = (h1: string) =>
+    `<!DOCTYPE html><html lang="en"><head><title>x</title></head><body><main><h1>${h1}</h1>` +
+    `<nav class="fa-contents" aria-label="Contents"><ol><li><a href="#a">A</a></li></ol></nav></main></body></html>`;
+
+  test("documentTitleOf reads the h1 of a page that declares its contents, and nothing else", async () => {
+    const { documentTitleOf } = await import("../../lib/site-bar.ts");
+    expect(documentTitleOf(DOC("Ring <em>Theory</em> &amp; more"))).toBe("Ring Theory & more");
+    expect(documentTitleOf(`<html><body><h1>Landing</h1></body></html>`)).toBeUndefined();
+  });
+
+  test("the bar reads 'site: document', and the locale slot stays last", () => {
+    const out = withSiteBar(DOC("Ring Theory"), { toRoot: "../..", title: "mathlib4", document: "Ring Theory" });
+    expect(out).toMatch(/<a class="fa-page-bar-home" href="..\/..\/">mathlib4<\/a><span class="fa-page-bar-doc"><span aria-hidden="true">: <\/span>Ring Theory<\/span><span class="fa-page-bar-locale"/);
+    expect(withSiteBar(DOC("Ring Theory"), { toRoot: "../..", title: "mathlib4" })).not.toContain("fa-page-bar-doc");
+  });
+
+  test("the layout puts the language picker at the bar's far end", () => {
+    const css = readFileSync(join(import.meta.dir, "../../templates/page-layout.css"), "utf8");
+    expect(css).toContain(".fa-page-bar-locale{margin-inline-start:auto}");
+  });
+});

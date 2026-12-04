@@ -1142,7 +1142,7 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     ".ba-ic.ba-copied{border-color:#2e7d32;background:#2e7d32;color:#fff}" +
     ".ba-ic{position:relative;width:28px;height:28px;padding:0;border:1px solid #8885;border-radius:7px;background:color-mix(in srgb,currentColor 5%,transparent);color:inherit;font-size:14px;line-height:1;cursor:pointer}" +
     "html.fa-bp .block-actions{opacity:1}" +
-    "html.fa-bp .block-actions>.ba-ic:not(.ba-trigger):not(.ba-bookmark):not(.ba-lean),html.fa-bp .fa-block-panel .block-actions>.ba-ic{display:none}" +
+    "html.fa-bp .block-actions>.ba-ic:not(.ba-trigger),html.fa-bp .fa-block-panel .block-actions>.ba-ic{display:none}" +
     // Owner, 2026-11-02 (dth-pc): "need a bit of padding between content and
     // grill", kept: .75rem of backdrop either side of the white panel, 1rem
     // inside it (owner, 2026-11-06: "need bit padding to left of text and
@@ -1269,8 +1269,9 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     const label = box.dataset.block || "";
     state = { box: box, id: id, from: from };
     document.querySelectorAll('.ba-ic[aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
-    // The ∀ opens its own panel: the Lean pane alone, not the 📣's links.
-    if (id === "lean") {
+    // A lone ∀ (no 📣 on the block) opens the Lean pane alone; otherwise the
+    // Lean pane is a section of the one panel (owner, 2026-12-04).
+    if (id === "lean" && !box.querySelector(':scope > .ba-trigger:not(.ba-lean)')) {
       const lb = box.querySelector(":scope > .ba-lean");
       if (lb) lb.setAttribute("aria-expanded", "true");
       const lx = el("button", { className: "bp-x", type: "button", textContent: "\u2715", title: "Close (Esc)" });
@@ -1331,6 +1332,49 @@ export const EDIT_LINKS_RUNTIME = `(() => {
       body.append(box);
     }
     if (window.faFolio && typeof window.faFolio.paint === "function") window.faFolio.paint(panel);
+    // The Lean formalisation and the block's sources are sections of the
+    // same panel, not icons of their own (owner, 2026-12-04).
+    if (box.dataset.lean) {
+      const sec = el("div", { className: "bp-pane bp-pane-lean" });
+      sec.append(el("h4", { textContent: panes.lean.icon + " " + panes.lean.title }));
+      const inner = el("div");
+      sec.append(inner);
+      body.append(sec);
+      panes.lean.render(label, inner, box);
+    }
+    const refs = blockSources(home || box);
+    if (refs.length) {
+      const sec = el("div", { className: "bp-pane bp-pane-refs" });
+      sec.append(el("h4", { textContent: "\ud83d\udcda Sources" }));
+      const ul = el("ul", { className: "bp-refs" });
+      for (const r of refs) ul.append(el("li", {}, [r.href ? el("a", { href: r.href, textContent: r.label }) : el("span", { textContent: r.label })]));
+      sec.append(ul);
+      body.append(sec);
+    }
+    // Every block's panel also carries the block in the page's other
+    // languages and the document's bibliography, cited or not (owner,
+    // 2026-12-04: "missing other panel functions (translations, bib)").
+    const trs = blockTranslations(label);
+    if (trs.length) {
+      const sec = el("div", { className: "bp-pane bp-pane-translations" });
+      sec.append(el("h4", { textContent: "\ud83c\udf10 Translations" }));
+      const ul = el("ul", { className: "bp-refs bp-translations" });
+      for (const t of trs) {
+        const a = el("a", { href: t.href, textContent: t.name });
+        a.setAttribute("hreflang", t.lang);
+        a.setAttribute("lang", t.lang);
+        ul.append(el("li", {}, [a]));
+      }
+      sec.append(ul);
+      body.append(sec);
+    }
+    const bib = bibliographyHref();
+    if (bib) {
+      const sec = el("div", { className: "bp-pane bp-pane-bibliography" });
+      sec.append(el("h4", { textContent: "\ud83d\udcd6 Bibliography" }));
+      sec.append(el("a", { href: bib, textContent: "Every work this document cites" }));
+      body.append(sec);
+    }
     for (const k of others) {
       const sec = el("div", { className: "bp-pane" });
       if (hasLinks || others.length > 1) sec.append(el("h4", { textContent: (panes[k].icon ? panes[k].icon + " " : "") + panes[k].title }));
@@ -1341,6 +1385,61 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     }
     panel.classList.add("open");
     panel.focus({ preventScroll: true });
+  };
+  // The block's sources: every citation the build rendered in the block
+  // (span.cite[data-keys], each key possibly a link to its bibliography
+  // entry), in order, once each. The block is its .fa-block, or for a prose
+  // block the run of elements from its anchor to the next block's.
+  // The block in each other language the page declares (link rel=alternate
+  // hreflang), at the same anchor. The page's own language is left out.
+  const blockTranslations = (label) => {
+    const here = (document.documentElement.getAttribute("lang") || "").toLowerCase();
+    const names = typeof Intl === "object" && Intl.DisplayNames ? new Intl.DisplayNames([here || "en"], { type: "language" }) : null;
+    const out = [], seen = new Set();
+    for (const l of document.querySelectorAll('link[rel="alternate"][hreflang]')) {
+      const lang = (l.getAttribute("hreflang") || "").toLowerCase();
+      if (!lang || lang === "x-default" || lang === here || seen.has(lang) || !l.href) continue;
+      seen.add(lang);
+      let name = lang;
+      try { name = (names && names.of(lang)) || lang; } catch (e) {}
+      out.push({ lang: lang, name: name, href: l.href.split("#")[0] + (label ? "#" + encodeURIComponent(label) : "") });
+    }
+    return out;
+  };
+  // The document's bibliography: the directory above the references/ entry
+  // any citation on the page links to. A page that cites nothing has none.
+  const bibliographyHref = () => {
+    for (const a of document.querySelectorAll("span.cite a[href]")) {
+      const h = a.href || "", i = h.lastIndexOf("/references/");
+      if (i > 0) return h.slice(0, i + 1);
+    }
+    return "";
+  };
+  const blockSources = (at) => {
+    if (!at || !at.closest) return [];
+    const scopes = [];
+    const fb = at.closest(".fa-block");
+    if (fb) scopes.push(fb);
+    else {
+      let n = at.closest("p, div, li, section") || at.parentElement;
+      for (let i = 0; n && i < 60; i++, n = n.nextElementSibling) {
+        if (i > 0 && n.querySelector && n.querySelector(".block-actions, a[id]:first-child")) break;
+        scopes.push(n);
+      }
+    }
+    const out = [], seen = new Set();
+    for (const sc of scopes) {
+      for (const c of sc.querySelectorAll ? sc.querySelectorAll("span.cite[data-keys]") : []) {
+        const links = Array.from(c.querySelectorAll("a[href]"));
+        (c.getAttribute("data-keys") || "").split(/\\s+/).filter(Boolean).forEach((k, i) => {
+          if (seen.has(k)) return;
+          seen.add(k);
+          const a = links.find((x) => (x.getAttribute("href") || "").includes(k)) || links[i];
+          out.push({ label: (a && a.textContent.trim()) || k, href: a ? a.href : "" });
+        });
+      }
+    }
+    return out;
   };
   const icon = (box, id, count) => {
     if (box.querySelector('.ba-ic[data-pane="' + id + '"]')) return;
@@ -1359,7 +1458,17 @@ export const EDIT_LINKS_RUNTIME = `(() => {
   // own icon. The 📣 carries the count of the other panes (public comments).
   const retrigger = (box) => {
     const ics = Array.from(box.querySelectorAll(":scope > .ba-ic:not(.ba-link):not(.ba-bookmark):not(.ba-lean)"));
-    if (!ics.length) return;
+    // Owner, 2026-12-04: "all RHS icons going into single icon w/ complex
+    // panel ... should be condensed". The ∀ and 🔖 no longer show beside the
+    // block; the one trigger opens a panel holding them. A block with a Lean
+    // declaration and nothing else keeps its ∀ as that one trigger.
+    if (!ics.length) {
+      const lean = box.querySelector(":scope > .ba-lean");
+      if (lean) lean.classList.add("ba-trigger");
+      return;
+    }
+    const lone = box.querySelector(":scope > .ba-lean.ba-trigger");
+    if (lone) lone.classList.remove("ba-trigger");
     const t = box.querySelector(':scope > .ba-ic[data-pane="edit"]') || ics[0];
     for (const b of ics) b.classList.toggle("ba-trigger", b === t);
     if (t.dataset.pane !== "edit") return;
@@ -1399,6 +1508,7 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     b.setAttribute("aria-label", t);
     b.append(el("span", { textContent: "\u2200" }));
     box.insertBefore(b, box.querySelector(":scope > .ba-bookmark"));
+    retrigger(box);
   };
   const copyLink = (b) => {
     const url = location.href.replace(/#.*$/, "") + "#" + encodeURIComponent(b.dataset.anchor).replace(/%3A/g, ":").replace(/%2F/g, "/");

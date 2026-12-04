@@ -76,6 +76,9 @@ function folderInPageBar(nav: Element): void {
 function nodeInPageBar(toRoot: string): boolean {
   const home = document.querySelector<HTMLAnchorElement>("a.fa-page-bar-home");
   if (!home) return false;
+  // The bar already names the document beside the site ("mathlib4: Data"),
+  // built in by site-bar.ts: renaming the home link too would say it twice.
+  if (document.querySelector(".fa-page-bar-doc")) return true;
   const site = (home.textContent ?? "").trim();
   const sep = document.title.lastIndexOf(" | ");
   const own = (sep > 0 ? document.title.slice(0, sep) : "").trim();
