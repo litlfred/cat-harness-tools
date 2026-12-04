@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { qaPageFromKgQa, renderQaReportPage, type QaPage } from "./qa-report-page";
+import { detailHtml, qaPageFromKgQa, renderQaReportPage, sectionHtml, type QaPage } from "./qa-report-page";
 
 const long = "Acronyms not in any glossary: " + Array.from({ length: 30 }, (_, i) => `A${i} (line ${i + 1})`).join("; ");
 
@@ -49,6 +49,17 @@ describe("renderQaReportPage", () => {
     const h = renderQaReportPage({ ...page, links: [{ label: "FHIR QA page", href: "qa.html" }] });
     expect(h).toContain('<a href="qa.html">FHIR QA page</a>');
   });
+  test("each line of a finding's panel is a drop-down that loads more", () => {
+    const p: QaPage = { ...page, findings: [{ check: "no-source", where: "Groups › b0", detail: "no source", content: { path: "a.md", raw: "raw/a.md", line: 12 }, run: { report: "r.json" } }] };
+    const d = detailHtml(p, 0);
+    for (const k of ["source", "test", "report", "fix"]) expect(d).toContain(`data-sec="${k}"`);
+    expect(d).not.toContain("data-fetch");
+    expect(sectionHtml(p, 0, "source")).toContain('data-fetch="raw/a.md" data-kind="source" data-line="12"');
+    expect(sectionHtml(p, 0, "report")).toContain('data-kind="json"');
+    expect(sectionHtml(p, 0, "test")).toContain("scripts/lean-volume-qa.ts");
+    expect(html).toContain("function sectionHtml");
+  });
+  test("the page script parses", () => { const m = /<script>\n([\s\S]*?)<\/script><\/main>/.exec(html)!; expect(() => new Function(m[1]!)).not.toThrow(); });
   test("escapes content", () => {
     const h = renderQaReportPage({ ...page, findings: [{ check: "no-source", where: "<x>", detail: "</script><b>" }] });
     expect(h).not.toContain("<x>");
