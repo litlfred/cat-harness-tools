@@ -17,6 +17,7 @@
  *   · suggestion), never by colour alone;
  * - a switch between two views, "by <axis>" (chapter, file, locale…) and
  *   "by check";
+ * - filters by severity, group and check, and a text search over where and message;
  * - long lists show five rows and a "Show N more" button;
  * - each finding expands, on demand, into a panel linking the source content,
  *   the test that produced it, the QA report entry, and where the fix is made
@@ -196,6 +197,10 @@ const CSS = `
 .qa-mute{color:var(--qa-mute,#5f5f5f)}.qa code{font-size:13px}
 .qa-groups{border-collapse:collapse;width:100%}.qa-groups td{padding:4px 6px;vertical-align:middle}
 .qa-bar{display:inline-block;height:10px;background:currentColor;vertical-align:middle;margin:0 6px}
+.qa-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.qa-filters label{display:inline-flex;align-items:center;gap:4px;min-height:44px}
+.qa-filters select,.qa-filters input[type=search]{min-height:40px;font:inherit;padding:4px 8px}
+.qa-filters input[type=search]{min-width:14em}
 .qa-seg{display:inline-flex;border:1px solid currentColor;margin:12px 0 4px}
 .qa-seg button{min-height:44px;padding:10px 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .qa-seg button[aria-pressed=true]{background:var(--qa-ink,#1b1b1b);color:var(--qa-bg,#fff)}
@@ -243,6 +248,15 @@ export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "ch
 <p class="qa-mute">QA reports${page.crumb ? ` › ${esc(page.crumb)}` : ""}</p><h1>${esc(page.title)}</h1>
 <p>${status}</p>
 <table class="qa-groups">${groups}${manual}</table>
+<form class="qa-filters" id="qa-filters" role="search" aria-label="Filter problems" onsubmit="return false">
+<label><input type="checkbox" name="sev" value="fail" checked> ✗ failures</label>
+<label><input type="checkbox" name="sev" value="warn" checked> ! warnings</label>
+<label><input type="checkbox" name="sev" value="advisory" checked> · suggestions</label>
+<select name="group" aria-label="Group"><option value="">All groups</option>${page.groups.map((g) => `<option>${esc(g)}</option>`).join("")}</select>
+<select name="check" aria-label="Check"><option value="">All checks</option>${page.checks.filter((c) => page.findings.some((f) => f.check === c.id)).map((c) => `<option value="${esc(c.id)}">${esc(c.title)}</option>`).join("")}</select>
+<input type="search" name="q" placeholder="Search where or message" aria-label="Search">
+<span class="qa-mute" id="qa-count" aria-live="polite"></span>
+</form>
 <div class="qa-seg" role="group" aria-label="Group by">${seg}</div>
 <h2 id="qa-heading">Problems by ${esc(label)}</h2>
 <div id="qa-buckets">${bucketsHtml(page, view, BUCKETS_SHOWN, PAGE_SIZE)}</div>
@@ -251,9 +265,31 @@ ${page.manual?.length ? `<h2>Checked by hand</h2><ul>${page.manual.map((m) => `<
 <script>
 ${script}
 (function () {
-  var page = JSON.parse(document.getElementById("qa-data").textContent);
+  var full = JSON.parse(document.getElementById("qa-data").textContent), page = full;
   var root = document.getElementById("qa-buckets"), view = ${JSON.stringify(view)};
+  var form = document.getElementById("qa-filters"), last = "fail,warn,advisory|||";
   function draw(n) { root.innerHTML = bucketsHtml(page, view, n, ${PAGE_SIZE}); }
+  // Filters narrow the findings, then the same functions redraw the view.
+  function filter() {
+    var sev = Array.prototype.filter.call(form.querySelectorAll("input[name=sev]"), function (x) { return x.checked; }).map(function (x) { return x.value; });
+    var g = form.group.value, c = form.check.value, q = form.q.value.trim().toLowerCase();
+    // "change" also fires when the search box loses focus: redraw only on a
+    // real change, or a click on a row would close it again.
+    var key = [sev.join(), g, c, q].join("|");
+    if (key === last) return;
+    last = key;
+    var ck = {}; full.checks.forEach(function (x) { ck[x.id] = x; });
+    var fs = full.findings.filter(function (f) {
+      var s = f.severity || (ck[f.check] && ck[f.check].severity) || "warn";
+      return sev.indexOf(s) >= 0 && (!g || (ck[f.check] && ck[f.check].group) === g) && (!c || f.check === c) &&
+        (!q || (f.where + " " + f.detail + " " + f.check).toLowerCase().indexOf(q) >= 0);
+    });
+    page = Object.assign({}, full, { findings: fs });
+    document.getElementById("qa-count").textContent = fs.length === full.findings.length ? "" : fs.length + " of " + full.findings.length + " shown";
+    draw(${BUCKETS_SHOWN});
+  }
+  form.addEventListener("input", filter);
+  form.addEventListener("change", filter);
   document.querySelectorAll(".qa-seg button").forEach(function (b) {
     b.addEventListener("click", function () {
       view = b.dataset.view;

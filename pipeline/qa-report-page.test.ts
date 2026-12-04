@@ -38,6 +38,12 @@ describe("renderQaReportPage", () => {
     expect(html).toContain("function detailHtml");
     expect(html).not.toContain("</script><script>alert");
   });
+  test("offers filters by severity, group, check and text", () => {
+    expect(html).toContain('name="sev" value="fail"');
+    expect(html).toContain("All groups");
+    expect(html).toContain('<option value="no-source">no source</option>');
+    expect(html).toContain('type="search"');
+  });
   test("escapes content", () => {
     const h = renderQaReportPage({ ...page, findings: [{ check: "no-source", where: "<x>", detail: "</script><b>" }] });
     expect(h).not.toContain("<x>");
