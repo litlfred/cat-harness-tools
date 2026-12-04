@@ -170,8 +170,32 @@ export function stripLeanComments(src: string): string {
  * numbers. Spans are unaffected — `bodyAt` is `from + cut`, both relative to
  * the same slice.
  */
-export const DECL_RE =
-  /^[^\S\n]*(?:@\[[^\]]*\][^\S\n]*)?(?:private\s+|protected\s+|noncomputable\s+|partial\s+|unsafe\s+)*(theorem|lemma|def|abbrev|structure|inductive|instance|class|example|axiom|opaque)\s+([A-Za-z_][A-Za-z0-9_'.!?]*)/gm;
+export const LEAN_DECL_KEYWORDS = [
+  "theorem",
+  "lemma",
+  "def",
+  "abbrev",
+  "structure",
+  "inductive",
+  "instance",
+  "class",
+  "example",
+  "axiom",
+  "opaque",
+] as const;
+
+/**
+ * The modifiers that may precede a declaration keyword. The union again:
+ * `nonrec` (Mathlib's `nonrec theorem`) and `public` (Lean's module system)
+ * were known to the library-ingest readers and missed here, so a
+ * `nonrec theorem` was absorbed into the declaration above it.
+ */
+export const LEAN_DECL_MODIFIERS = ["private", "protected", "noncomputable", "nonrec", "partial", "unsafe", "public"] as const;
+
+export const DECL_RE = new RegExp(
+  `^[^\\S\\n]*(?:@\\[[^\\]]*\\][^\\S\\n]*)?(?:(?:${LEAN_DECL_MODIFIERS.join("|")})\\s+)*(${LEAN_DECL_KEYWORDS.join("|")})\\s+([A-Za-z_][A-Za-z0-9_'.!?]*)`,
+  "gm",
+);
 
 /** A declaration's name and the absolute offset at which its span begins. */
 export interface DeclStart {
