@@ -145,3 +145,47 @@ describe("each bean has its own IRI (owner, 2026-11-29)", () => {
     expect(html.split("</head>")[1]).not.toContain("<script");
   });
 });
+
+describe("references in a bean body are links (owner, 2026-12-04)", () => {
+  const input: BeanPageInput = {
+    id: "qou-aaaa",
+    title: "Epic",
+    status: "in-progress",
+    type: "epic",
+    priority: "normal",
+    parent: "",
+    blocking: [],
+    blockedBy: [],
+    body:
+      "Added child `qou-bbbb` and qou-cccc; not `hartwig-terwilliger2007`.\n\n" +
+      "- **2026-12-02T06:41Z** (`merge-steward`): Landed `PR #10843` (`bef0fa0fc2de`, `QOU/Foo.lean`), see #77 and litlfred/other#5.",
+  };
+  const known = new Set(["qou-bbbb", "qou-cccc"]);
+  const html = beanPage(input, {
+    boardTitle: "Plans",
+    harness: HARNESS_ROOT,
+    title: (id) => (known.has(id) ? `bean ${id}` : undefined),
+    children: ["qou-bbbb"],
+    repoWeb: "https://github.com/example/folio",
+    file: (p) => (p === "QOU/Foo.lean" ? "https://github.com/example/folio/blob/HEAD/lean/QOU/Foo.lean" : undefined),
+  });
+
+  test("bean ids in code and text link to their pages; unknown ids do not", () => {
+    expect(html).toContain('<a href="../qou-bbbb/"><code>qou-bbbb</code></a>');
+    expect(html).toContain('<a href="../qou-cccc/">qou-cccc</a>');
+    expect(html).not.toContain('href="../hartwig-terwilliger2007/"');
+  });
+
+  test("PR, issue, commit and path references link to the forge", () => {
+    expect(html).toContain('<a href="https://github.com/example/folio/pull/10843"><code>PR #10843</code></a>');
+    expect(html).toContain('<a href="https://github.com/example/folio/commit/bef0fa0fc2de"><code>bef0fa0fc2de</code></a>');
+    expect(html).toContain('href="https://github.com/example/folio/blob/HEAD/lean/QOU/Foo.lean"');
+    expect(html).toContain('<a href="https://github.com/example/folio/issues/77">#77</a>');
+    expect(html).toContain('<a href="https://github.com/litlfred/other/issues/5">litlfred/other#5</a>');
+    expect(html).not.toContain('commit/merge-steward');
+  });
+
+  test("the id in a child or neighbour row is a link too", () => {
+    expect(html).toMatch(/bb-rel-row.*<a href="\.\.\/qou-bbbb\/"><code>qou-bbbb<\/code><\/a><\/li>/);
+  });
+});
