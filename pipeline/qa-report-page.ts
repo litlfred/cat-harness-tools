@@ -1,0 +1,335 @@
+/**
+ * The shared QA report page: one renderer for every QA report in every
+ * harness (Lean volume QA, block QA, test reports, lint, locale QA, CI and
+ * repository health, IRIS and FHIR runs).
+ *
+ * @module pipeline/qa-report-page
+ *
+ * A report is turned into a {@link QaPage} by a small adapter (see
+ * {@link qaPageFromKgQa} for `kg-qa/v1`), and {@link renderQaReportPage}
+ * writes one self-contained HTML page from it. The layout follows the
+ * Miller's-law rules for QA reports (cat-harness `ui-core/chunk-capacity.md`
+ * §QA reports) and the owner's choices on the wireframes in
+ * folio-assistant-sci `docs/proposals/lean-volume-qa-page/`:
+ *
+ * - a status line, then 3–5 groups organised by what the reader must do, with
+ *   bars on one common scale and severity shown by a symbol (✗ fail, ! warn,
+ *   · suggestion), never by colour alone;
+ * - a switch between two views, "by <axis>" (chapter, file, locale…) and
+ *   "by check";
+ * - long lists show five rows and a "Show N more" button;
+ * - each finding expands, on demand, into a panel linking the source content,
+ *   the test that produced it, the QA report entry, and where the fix is made
+ *   (process and skill).
+ *
+ * Messages are shown IN FULL, never cut: a finding is only actionable if the
+ * reader can see the items it names (convention `actionable-check-message`).
+ *
+ * The page needs no server and no network: the findings travel in a JSON
+ * island, and the bucket, row and detail functions below run both here (for
+ * the first view, so the page reads without JavaScript) and in the browser
+ * (view switch, show-more, detail panels). They therefore close over nothing.
+ */
+import type { KgQaReport } from "../schemas/sdlc/kg-qa";
+
+export type QaSeverity = "fail" | "warn" | "advisory";
+
+export interface QaPageCheck {
+  id: string;
+  title: string;
+  /** What the check asserts, in one sentence. */
+  what?: string;
+  severity: QaSeverity;
+  /** Title of the group (one of {@link QaPage.groups}). */
+  group: string;
+  /** Path or URL of the tool that runs the check. */
+  tool?: string;
+  /** Skill that defines the check. */
+  skill?: string;
+  /** Process in which a finding of this check is fixed. */
+  fixProcess?: string;
+  /** Skill to follow while fixing. */
+  fixSkill?: string;
+  /** What to change, in one sentence. */
+  fixHint?: string;
+}
+
+export interface QaPageFinding {
+  check: string;
+  /** Severity, when it differs from the check's. */
+  severity?: QaSeverity;
+  /** Human-readable location ("Algebra › Groups › nar-intro"). */
+  where: string;
+  /** The message, shown in full. */
+  detail: string;
+  /** Bucket value per axis key, e.g. `{ chapter: "Groups" }`. */
+  axes?: Record<string, string>;
+  content?: { path?: string; rendered?: string; view?: string; edit?: string };
+  run?: { report?: string; commit?: string; at?: string; log?: string };
+  fix?: { hint?: string; process?: string; skill?: string };
+  history?: string;
+}
+
+export interface QaPage {
+  title: string;
+  /** Breadcrumb under "QA reports". */
+  crumb?: string;
+  /** Group titles in display order (3–5). */
+  groups: string[];
+  checks: QaPageCheck[];
+  findings: QaPageFinding[];
+  /** The "by <axis>" views. A "check" view is always added. */
+  axes: { key: string; label: string }[];
+  /** Change since the last run, e.g. "+3 since 2026-12-03". */
+  delta?: string;
+  /** Run line, e.g. "main@5ac408c · 2026-12-04 07:50 UTC". */
+  run?: string;
+  /** Items only a person can check. */
+  manual?: string[];
+  /** Link to the raw report, offered beside every list. */
+  rawHref?: string;
+  /** The I/O contract the findings follow. */
+  contract?: { label: string; href?: string };
+}
+
+const PAGE_SIZE = 5;
+const BUCKETS_SHOWN = 12;
+
+// ---- functions shared with the browser: no closures, no imports ----
+
+function esc(s: unknown): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+}
+
+function sevOf(f: QaPageFinding, checks: Record<string, QaPageCheck>): QaSeverity {
+  return f.severity ?? checks[f.check]?.severity ?? "warn";
+}
+
+/** Findings grouped for one view, largest bucket first (group order for "check"). */
+function bucketsFor(page: QaPage, view: string): [string, number[]][] {
+  const checks: Record<string, QaPageCheck> = {};
+  for (const c of page.checks) checks[c.id] = c;
+  const out = new Map<string, number[]>();
+  if (view === "check") for (const g of page.groups) out.set(g, []);
+  page.findings.forEach((f, i) => {
+    const key = view === "check" ? (checks[f.check]?.group ?? "Other") : (f.axes?.[view] ?? "(none)");
+    if (!out.has(key)) out.set(key, []);
+    out.get(key)!.push(i);
+  });
+  const list = [...out.entries()].filter(([, v]) => v.length);
+  return view === "check" ? list : list.sort((a, b) => b[1].length - a[1].length);
+}
+
+function detailHtml(page: QaPage, i: number): string {
+  const f = page.findings[i]!;
+  let c: QaPageCheck | undefined;
+  for (const x of page.checks) if (x.id === f.check) c = x;
+  const sev = f.severity ?? c?.severity ?? "warn";
+  const sym = { fail: "✗", warn: "!", advisory: "·" }[sev];
+  const a = (href: string | undefined, text: string) => (href ? `<a href="${esc(href)}">${esc(text)}</a>` : "");
+  const join = (parts: string[]) => parts.filter(Boolean).join(" · ");
+  const ct = f.content ?? {};
+  const run = f.run ?? {};
+  const fix = { hint: f.fix?.hint ?? c?.fixHint, process: f.fix?.process ?? c?.fixProcess, skill: f.fix?.skill ?? c?.fixSkill };
+  const rows: [string, string][] = [
+    ["What failed", `${sym} ${esc(sev)} · <b>${esc(c?.title ?? f.check)}</b>${c?.what ? ` — ${esc(c.what)}` : ""}<br>${esc(f.detail)}`],
+    ["Source content", `${esc(f.where)}${ct.path ? `<br><code>${esc(ct.path)}</code>` : ""}<br>${join([a(ct.rendered, "Open rendered"), a(ct.view, "View source"), a(ct.edit, "Edit")]) || "no link recorded"}`],
+    ["Test", join([`<code>${esc(f.check)}</code>`, c?.tool ? `tool <code>${esc(c.tool)}</code>` : "", c?.skill ? `skill ${esc(c.skill)}` : ""])],
+    ["QA report", join([run.report ? `<code>${esc(run.report)}</code>` : "", esc(join([run.commit ?? "", run.at ?? ""])), a(run.log, "run log"), page.contract ? (page.contract.href ? `contract ${a(page.contract.href, page.contract.label)}` : `contract ${esc(page.contract.label)}`) : ""]) || "not recorded"],
+    ["Fix in", join([fix.process ? `process ${esc(fix.process)}` : "", fix.skill ? `skill ${esc(fix.skill)}` : ""]) || "not recorded"],
+    ["How to fix", esc(fix.hint ?? "—")],
+    ["History", esc(f.history ?? "first seen this run")],
+  ];
+  return `<table class="qa-det">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>`;
+}
+
+function rowsHtml(page: QaPage, idx: number[], shown: number): string {
+  const order = { fail: 0, warn: 1, advisory: 2 } as Record<string, number>;
+  const checks: Record<string, QaPageCheck> = {};
+  for (const c of page.checks) checks[c.id] = c;
+  const sev = (i: number) => page.findings[i]!.severity ?? checks[page.findings[i]!.check]?.severity ?? "warn";
+  const sorted = [...idx].sort((x, y) => order[sev(x)]! - order[sev(y)]!);
+  const sym = { fail: "✗", warn: "!", advisory: "·" } as Record<string, string>;
+  let h = "";
+  for (const i of sorted.slice(0, shown)) {
+    const f = page.findings[i]!;
+    h += `<details class="qa-row" data-i="${i}"><summary><span class="qa-sev" title="${sev(i)}">${sym[sev(i)]}</span> <span class="qa-where">${esc(f.where)}</span><span class="qa-msg">${esc(f.detail)}</span></summary><div class="qa-body"></div></details>`;
+  }
+  if (sorted.length > shown) {
+    const more = Math.min(25, sorted.length - shown);
+    h += `<p class="qa-more-row"><button type="button" class="qa-more" data-idx="${sorted.join(",")}" data-shown="${shown}">Show ${more} more</button> <span class="qa-mute">${shown} of ${sorted.length} shown</span></p>`;
+  }
+  return h;
+}
+
+function bucketsHtml(page: QaPage, view: string, bucketsShown: number, pageSize: number): string {
+  const checks: Record<string, QaPageCheck> = {};
+  for (const c of page.checks) checks[c.id] = c;
+  const b = bucketsFor(page, view);
+  const mx = Math.max(1, ...b.map(([, v]) => v.length));
+  let h = "";
+  b.slice(0, bucketsShown).forEach(([name, idx], n) => {
+    const byCheck = new Map<string, number[]>();
+    for (const i of idx) {
+      const k = page.findings[i]!.check;
+      if (!byCheck.has(k)) byCheck.set(k, []);
+      byCheck.get(k)!.push(i);
+    }
+    let inner = "";
+    const rank = (k: string) => ({ fail: 0, warn: 1, advisory: 2 } as Record<string, number>)[checks[k]?.severity ?? "warn"]!;
+    // Worst severity first, then the largest: a bucket opens on what blocks.
+    [...byCheck.entries()].sort((x, y) => rank(x[0]) - rank(y[0]) || y[1].length - x[1].length).forEach(([k, l], m) => {
+      const c = checks[k];
+      inner += `<details class="qa-check"${n === 0 && m === 0 ? " open" : ""}><summary><b>${esc(c?.title ?? k)}</b> — ${l.length}${c?.what ? `<br><span class="qa-mute">${esc(c.what)}</span>` : ""}</summary><div>${rowsHtml(page, l, pageSize)}</div></details>`;
+    });
+    h += `<details class="qa-bucket"${n === 0 ? " open" : ""}><summary><b>${esc(name)}</b> <span class="qa-bar" style="width:${Math.round((160 * idx.length) / mx)}px"></span> ${idx.length}</summary><div>${inner}</div></details>`;
+  });
+  if (b.length > bucketsShown) h += `<p><button type="button" class="qa-more-buckets" data-shown="${bucketsShown}">Show ${b.length - bucketsShown} more</button> <span class="qa-mute">${bucketsShown} of ${b.length} shown</span></p>`;
+  return h;
+}
+
+// ---- server side ----
+
+const CSS = `
+.qa{max-width:1100px;margin:0 auto;padding:16px;font:15px/1.45 system-ui,sans-serif;color:var(--qa-ink,#1b1b1b);background:var(--qa-bg,#fff)}
+.qa h1{font-size:24px;margin:8px 0}.qa h2{font-size:18px;margin:20px 0 8px}
+.qa-mute{color:var(--qa-mute,#5f5f5f)}.qa code{font-size:13px}
+.qa-groups{border-collapse:collapse;width:100%}.qa-groups td{padding:4px 6px;vertical-align:middle}
+.qa-bar{display:inline-block;height:10px;background:currentColor;vertical-align:middle;margin:0 6px}
+.qa-seg{display:inline-flex;border:1px solid currentColor;margin:12px 0 4px}
+.qa-seg button{min-height:44px;padding:10px 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.qa-seg button[aria-pressed=true]{background:var(--qa-ink,#1b1b1b);color:var(--qa-bg,#fff)}
+.qa details{border:1px solid var(--qa-line,#d0d0d0);margin:6px 0}.qa summary{padding:10px;cursor:pointer;min-height:24px}
+.qa details>div{padding:0 12px 12px}.qa-row summary{display:grid;grid-template-columns:2em minmax(10em,30%) 1fr;gap:8px}
+.qa-msg{overflow-wrap:anywhere}.qa-body{background:var(--qa-fill,#f4f4f4)}
+.qa-det th{width:120px;text-align:left;vertical-align:top;color:var(--qa-mute,#5f5f5f);padding:4px}.qa-det td{padding:4px;overflow-wrap:anywhere}
+.qa button.qa-more,.qa button.qa-more-buckets{min-height:44px;padding:8px 14px}
+@media(max-width:700px){.qa-row summary{grid-template-columns:2em 1fr}.qa-msg{grid-column:2}}
+@media(prefers-color-scheme:dark){.qa{--qa-ink:#eaeaea;--qa-bg:#161616;--qa-mute:#a8a8a8;--qa-line:#3a3a3a;--qa-fill:#222}}
+`;
+
+/** Render one QA report page. `view` picks the view shown first. */
+export function renderQaReportPage(page: QaPage, view = page.axes[0]?.key ?? "check"): string {
+  const checks: Record<string, QaPageCheck> = {};
+  for (const c of page.checks) checks[c.id] = c;
+  const sev = (f: QaPageFinding) => sevOf(f, checks);
+  const n = (s: QaSeverity) => page.findings.filter((f) => sev(f) === s).length;
+  const blocking = n("fail") + n("warn");
+  const perGroup = page.groups.map((g) => {
+    const fs = page.findings.filter((f) => checks[f.check]?.group === g);
+    return { g, blocking: fs.filter((f) => sev(f) !== "advisory").length, advisory: fs.filter((f) => sev(f) === "advisory").length, nChecks: page.checks.filter((c) => c.group === g).length };
+  });
+  const mx = Math.max(1, ...perGroup.map((x) => x.blocking));
+  const axes = [...page.axes.filter((a) => a.key !== "check"), { key: "check", label: "check" }];
+  const status = [
+    blocking ? "<b>✗ Not passing</b>" : "<b>✓ Passing</b>",
+    `${n("fail")} failures`,
+    `${n("warn")} warnings`,
+    `${n("advisory")} suggestions`,
+    page.delta ? esc(page.delta) : "",
+    page.run ? esc(page.run) : "",
+    page.rawHref ? `<a href="${esc(page.rawHref)}">raw report</a>` : "",
+  ].filter(Boolean).join(" · ");
+  const groups = perGroup
+    .map((x) => `<tr><td style="width:38%"><b>${esc(x.g)}</b> <span class="qa-mute">· ${x.nChecks} checks</span></td><td><span class="qa-bar" style="width:${Math.round((260 * x.blocking) / mx)}px"></span>${x.blocking ? x.blocking : "✓ 0"}${x.advisory ? ` <span class="qa-mute">· ${x.advisory} suggestions</span>` : ""}</td></tr>`)
+    .join("");
+  const manual = page.manual?.length ? `<tr><td><b>Checked by hand</b> <span class="qa-mute">· ${page.manual.length} items</span></td><td>☐ ${page.manual.length} to confirm</td></tr>` : "";
+  const seg = axes.map((a) => `<button type="button" data-view="${esc(a.key)}" aria-pressed="${a.key === view}">By ${esc(a.label)}</button>`).join("");
+  const label = axes.find((a) => a.key === view)?.label ?? view;
+  const data = JSON.stringify(page).replace(/</g, "\\u003c");
+  const script = [esc, bucketsFor, detailHtml, rowsHtml, bucketsHtml].map((f) => f.toString()).join("\n");
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(page.title)}</title><style>${CSS}</style><body><main class="qa">
+<p class="qa-mute">QA reports${page.crumb ? ` › ${esc(page.crumb)}` : ""}</p><h1>${esc(page.title)}</h1>
+<p>${status}</p>
+<table class="qa-groups">${groups}${manual}</table>
+<div class="qa-seg" role="group" aria-label="Group by">${seg}</div>
+<h2 id="qa-heading">Problems by ${esc(label)}</h2>
+<div id="qa-buckets">${bucketsHtml(page, view, BUCKETS_SHOWN, PAGE_SIZE)}</div>
+${page.manual?.length ? `<h2>Checked by hand</h2><ul>${page.manual.map((m) => `<li>☐ ${esc(m)}</li>`).join("")}</ul>` : ""}
+<script type="application/json" id="qa-data">${data}</script>
+<script>
+${script}
+(function () {
+  var page = JSON.parse(document.getElementById("qa-data").textContent);
+  var root = document.getElementById("qa-buckets"), view = ${JSON.stringify(view)};
+  function draw(n) { root.innerHTML = bucketsHtml(page, view, n, ${PAGE_SIZE}); }
+  document.querySelectorAll(".qa-seg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      view = b.dataset.view;
+      document.querySelectorAll(".qa-seg button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      document.getElementById("qa-heading").textContent = "Problems by " + b.textContent.replace(/^By /, "");
+      draw(${BUCKETS_SHOWN});
+    });
+  });
+  root.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d.classList && d.classList.contains("qa-row") && d.open) {
+      var body = d.querySelector(".qa-body");
+      if (!body.innerHTML) body.innerHTML = detailHtml(page, Number(d.dataset.i));
+    }
+  }, true);
+  root.addEventListener("click", function (e) {
+    var b = e.target;
+    if (b.classList.contains("qa-more")) {
+      var idx = b.dataset.idx.split(",").map(Number), shown = Number(b.dataset.shown) + 25;
+      var p = b.parentElement, box = p.parentElement;
+      box.querySelectorAll(":scope > .qa-row, :scope > .qa-more-row").forEach(function (x) { x.remove(); });
+      box.insertAdjacentHTML("beforeend", rowsHtml(page, idx, shown));
+    } else if (b.classList.contains("qa-more-buckets")) {
+      draw(Number(b.dataset.shown) + ${BUCKETS_SHOWN});
+    }
+  });
+})();
+</script></main>`;
+}
+
+// ---- adapter: kg-qa/v1 ----
+
+/**
+ * A {@link QaPage} from `kg-qa/v1` reports. Severity comes from the criterion
+ * definitions (`criteria`), and the group from `group`; the finding's own
+ * `content`, `source`, `run` and `fix` links are carried through.
+ */
+export function qaPageFromKgQa(
+  reports: KgQaReport[],
+  opts: {
+    title: string;
+    crumb?: string;
+    criteria: Record<string, { title?: string; what?: string; severity: QaSeverity; group: string; tool?: string; skill?: string; fixProcess?: string; fixSkill?: string; fixHint?: string }>;
+    groups: string[];
+    axis?: { key: string; label: string; of: (r: KgQaReport) => string };
+    run?: string;
+    delta?: string;
+  },
+): QaPage {
+  const checks: QaPageCheck[] = Object.entries(opts.criteria).map(([id, c]) => ({ id, title: c.title ?? id.replace(/-/g, " "), ...c }));
+  const findings: QaPageFinding[] = [];
+  for (const r of reports) {
+    for (const [id, e] of Object.entries(r.criteria)) {
+      if (e.result === "pass" || e.result === "n/a") continue;
+      for (const f of e.findings) {
+        findings.push({
+          check: f.source?.check ?? id,
+          where: `${r.subject.id} › ${f.where}`,
+          detail: f.detail,
+          axes: opts.axis ? { [opts.axis.key]: opts.axis.of(r) } : undefined,
+          content: { path: r.subject.path ?? undefined, ...f.content },
+          run: f.run,
+          fix: f.fix,
+        });
+      }
+    }
+  }
+  return {
+    title: opts.title,
+    crumb: opts.crumb,
+    groups: opts.groups,
+    checks,
+    findings,
+    axes: opts.axis ? [{ key: opts.axis.key, label: opts.axis.label }] : [],
+    run: opts.run,
+    delta: opts.delta,
+    contract: { label: "kg-qa/v1" },
+  };
+}

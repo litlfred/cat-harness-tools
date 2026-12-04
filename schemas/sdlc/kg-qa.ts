@@ -1970,6 +1970,59 @@ export interface KgFinding {
   where: string;
   /** What is wrong, in one sentence, naming both ends of the broken join. */
   detail: string;
+  /**
+   * Optional links a reader follows to FIX the finding, read by the shared QA
+   * report page (`pipeline/qa-report-page.ts`). All three are optional, so
+   * every existing report stays valid; a writer adds what it knows.
+   */
+  /** The content the finding is about: its source file and where it renders. */
+  content?: KgFindingContent;
+  /** The test that produced it: the tool, the check id and the skill that defines the check. */
+  source?: KgFindingSource;
+  /** The run that recorded it: the report file, the commit, the time and the log. */
+  run?: KgFindingRun;
+  /** Where the fix is made: a one-line hint, the process and the skill to follow. */
+  fix?: KgFindingFix;
+}
+
+export interface KgFindingContent {
+  /** Repository-relative path of the source file. */
+  path?: string;
+  /** URL of the rendered page, anchored to the finding where possible. */
+  rendered?: string;
+  /** URL of the source file on its forge. */
+  view?: string;
+  /** URL that opens the source file in an editor. */
+  edit?: string;
+}
+
+export interface KgFindingSource {
+  /** Repository-relative path or URL of the tool that ran the check. */
+  tool?: string;
+  /** The check (criterion) id, when it differs from the entry it sits in. */
+  check?: string;
+  /** The skill that defines what the check means. */
+  skill?: string;
+}
+
+export interface KgFindingRun {
+  /** Path or URL of the report file holding this finding. */
+  report?: string;
+  /** Commit the run checked. */
+  commit?: string;
+  /** ISO time of the run. */
+  at?: string;
+  /** URL of the run log. */
+  log?: string;
+}
+
+export interface KgFindingFix {
+  /** What to change, in one sentence. */
+  hint?: string;
+  /** The process (BPMN id or path) in which the fix is made. */
+  process?: string;
+  /** The skill to follow while fixing. */
+  skill?: string;
 }
 
 export interface KgCriterionEntry {
@@ -2033,9 +2086,16 @@ export interface KgQaReport {
   // `schemas/sdlc/qa-attestations.ts`, `test/attestations/kg-qa/`.
 }
 
+const optionalLinks = <K extends string>(keys: readonly K[]) =>
+  z.object(Object.fromEntries(keys.map((k) => [k, z.string().min(1).optional()])) as Record<K, z.ZodOptional<z.ZodString>>).strict();
+
 export const KgFindingSchema = z.object({
   where: z.string(),
   detail: z.string(),
+  content: optionalLinks(["path", "rendered", "view", "edit"] as const).optional(),
+  source: optionalLinks(["tool", "check", "skill"] as const).optional(),
+  run: optionalLinks(["report", "commit", "at", "log"] as const).optional(),
+  fix: optionalLinks(["hint", "process", "skill"] as const).optional(),
 });
 
 export const KgCriterionEntrySchema = z.object({
