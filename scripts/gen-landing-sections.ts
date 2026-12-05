@@ -336,6 +336,31 @@ export function withDocumentKgLinks(html: string, has: (path: string) => boolean
   });
 }
 
+/**
+ * The landing preamble block (`<div class="fa-landing-preamble">`, plus the
+ * source links written right after it) at the start of `html`, and `html`
+ * without it. Undefined when the page does not open with one.
+ */
+export function takePreamble(html: string): { block: string; rest: string } | undefined {
+  const open = /^\s*<div class="fa-landing-preamble">/.exec(html);
+  if (!open) return undefined;
+  const tag = /<(\/?)div\b[^>]*>/g;
+  tag.lastIndex = open.index + open[0].length;
+  let depth = 1;
+  let end = -1;
+  for (let m = tag.exec(html); m; m = tag.exec(html)) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) {
+      end = m.index + m[0].length;
+      break;
+    }
+  }
+  if (end < 0) return undefined;
+  const chrome = /^\s*<p class="block-actions fa-source-chrome">[\s\S]*?<\/p>/.exec(html.slice(end));
+  if (chrome) end += chrome[0].length;
+  return { block: html.slice(0, end).trim(), rest: html.slice(end) };
+}
+
 const STYLE = `<style>.fa-landing-desc{opacity:.75;font-size:.92em}.fa-landing-note{opacity:.7;font-size:.9em}.fa-landing-all{margin:.25rem 0 1rem}.fa-landing-all summary{cursor:pointer}.fa-landing-about{font-size:.92em}.fa-landing-harnesses{margin-top:2rem;font-size:.85em;opacity:.8}.fa-landing-type{display:inline}.fa-landing-type summary{cursor:pointer;opacity:.75;font-size:.92em;display:inline}.fa-landing-type[open]{display:block}</style>`;
 
 /** Rewrite the root landing in `site` for `instance`; returns what it did. */
@@ -388,7 +413,11 @@ export function writeLandingSections(site: string, repo: string, instance: strin
   }
   if (h1) {
     const title = decl?.title ?? rail.instance ?? instance;
-    html = html.replace(h1[0], `${STYLE}<h1>${esc(title)}</h1>\n${intro}\n<h2 id="documents">Documents</h2>`);
+    // The INDEX.md preamble ("About this site") is about the whole site, so it
+    // goes above the Documents heading, not under it (bean qou-ufju).
+    const pre = takePreamble(html.slice(h1.index + h1[0].length));
+    if (pre) html = html.slice(0, h1.index + h1[0].length) + pre.rest;
+    html = html.replace(h1[0], `${STYLE}<h1>${esc(title)}</h1>\n${intro}\n${pre ? pre.block + "\n" : ""}<h2 id="documents">Documents</h2>`);
   } else {
     html = html.replace(rest, `${STYLE}${intro}\n${rest}`);
   }
