@@ -315,19 +315,46 @@ export function declaredNavsIn(siteDir: string, pages: readonly JekyllNavPage[])
   const out = new Map<string, DeclaredPageNav>();
   const parents = new Set(pages.map((p) => p.parent).filter((t): t is string => t !== undefined));
   for (const p of pages) {
-    if (!parents.has(p.title) || out.has(p.url)) continue;
+    // The home page with no pages under it may still list the site's
+    // documents (`documentListEntriesOf`): those are its rows.
+    const home = isHomeUrl(p.url) && !parents.has(p.title);
+    if ((!parents.has(p.title) && !home) || out.has(p.url)) continue;
     const rel = p.url.replace(/^\/+/, "").replace(/[?#].*$/, "");
     const file = rel === "" || rel.endsWith("/") ? `${rel}index.html` : rel;
     if (!/\.html$/i.test(file)) continue;
     const abs = join(siteDir, file);
     if (!existsSync(abs)) continue;
-    const entries = visualiserNavEntriesOf(readFileSync(abs, "utf-8"));
+    const html = readFileSync(abs, "utf-8");
+    const entries = home ? documentListEntriesOf(html) : visualiserNavEntriesOf(html);
     if (!entries) continue;
     const depth = file.split("/").length - 1;
     const declared = siteAbsoluteDeclaration(entries, depth === 0 ? "." : new Array(depth).fill("..").join("/"));
     if (declared) out.set(p.url, declared);
   }
   return out;
+}
+
+/**
+ * The documents a folio's landing lists (`<ul class="fa-doc-list">`, written by
+ * folio-assistant-core's `build-document-site.ts`), as declaration entries: one
+ * per document, its title and its page. `undefined` when the page has no such
+ * list. Read so the navbar's Documents section lists the documents rather than
+ * repeating the landing as its only row (owner pick A, 2026-12-05, bean
+ * `qou-ufju`). Only each item's FIRST link is the document; the rest are its
+ * formats and languages. A relative href is taken as relative to the page.
+ */
+export function documentListEntriesOf(html: string): VisualiserNavEntry[] | undefined {
+  const list = /<ul\b[^>]*\bclass="fa-doc-list"[^>]*>([\s\S]*?)<\/ul>/i.exec(html)?.[1];
+  if (!list) return undefined;
+  const out: VisualiserNavEntry[] = [];
+  for (const m of list.matchAll(/<li\b[^>]*>\s*<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const label = m[2]!.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+    const raw = m[1]!.replace(/&amp;/g, "&");
+    if (!label || raw.startsWith("#")) continue;
+    const href = OFF_SITE.test(raw) || raw.startsWith("./") || raw.startsWith("../") || raw.startsWith("/") ? raw : `./${raw}`;
+    out.push({ label, href });
+  }
+  return out.length ? out : undefined;
 }
 
 /**

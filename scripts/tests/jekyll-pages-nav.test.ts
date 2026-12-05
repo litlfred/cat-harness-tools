@@ -335,3 +335,31 @@ describe("a page that declares its own navigation gives its Pages subtree (owner
     expect(guide.children![0]!.href).toBe("../menu-home.html");
   });
 });
+
+describe("a landing with no pages under it lists the site's documents (owner pick A, 2026-12-05, bean qou-ufju)", () => {
+  // qou's case: the landing is the one Jekyll page ("Documents"), and the
+  // documents are generated pages with no front matter. Before, the navbar's
+  // Documents section held one row: the landing again.
+  const pages = jekyllNavPages(site({ "index.md": fm({ title: "Documents", nav_order: 1 }) }));
+  const LIST = `<ul class="fa-doc-list">
+<li><a href="en/paper-a/index.html">Paper &amp; A</a><span class="fa-doc-formats"><a href="en/paper-a/x.pdf">PDF</a> · <a href="fr/paper-a/index.html">français</a></span></li>
+<li><a href="en/paper-b/index.html">Paper B</a></li>
+</ul>`;
+
+  test("each document's first link becomes a row under the landing, in the landing's order", () => {
+    const declared = declaredNavsIn(site({ "index.html": `<html><body>${LIST}</body></html>` }), pages);
+    const { items } = pagesNav(pages, { prefix: "..", declared });
+    expect(items).toHaveLength(1);
+    expect(items[0]!.label).toBe("Documents");
+    expect(items[0]!.children!.map((c) => [c.label, c.href])).toEqual([
+      ["Paper & A", "../en/paper-a/index.html"],
+      ["Paper B", "../en/paper-b/index.html"],
+    ]);
+  });
+
+  test("a landing with no document list keeps its single row", () => {
+    const declared = declaredNavsIn(site({ "index.html": "<html><body><p>Hi</p></body></html>" }), pages);
+    expect(declared.size).toBe(0);
+    expect(pagesNav(pages, { prefix: "..", declared }).items[0]!.children).toBeUndefined();
+  });
+});
