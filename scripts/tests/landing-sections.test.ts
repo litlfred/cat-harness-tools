@@ -137,6 +137,23 @@ describe("writeLandingSections", () => {
     expect(writeLandingSections(d, d, "x")).toBe("already has the sections");
   });
 
+  it("puts the INDEX.md preamble above the Documents heading", () => {
+    const d = site();
+    writeFileSync(
+      join(d, "index.html"),
+      '<main><h1>Documents</h1>\n<div class="fa-landing-preamble">\n<h2>About this site</h2><div><p>Hi</p></div>\n</div>\n<p class="block-actions fa-source-chrome"><a data-fa-link="edit" href="e">Edit</a></p>\n<p><a href="f">Feature builds</a></p>\n<ul class="fa-doc-list">\n<li><a href="en/a/index.html">A</a></li>\n</ul></main>',
+    );
+    expect(writeLandingSections(d, d, "x")).toContain("written");
+    const out = readFileSync(join(d, "index.html"), "utf-8");
+    const about = out.indexOf("About this site");
+    const docs = out.indexOf('<h2 id="documents">');
+    expect(about).toBeGreaterThan(0);
+    expect(about).toBeLessThan(docs);
+    expect(out.indexOf("fa-source-chrome")).toBeLessThan(docs);
+    expect(out.indexOf("Feature builds")).toBeGreaterThan(docs);
+    expect(out.match(/About this site/g)).toHaveLength(1);
+  });
+
   it("leaves a layer's own home page alone", () => {
     const d = site();
     const own = "<main><h1>Welcome</h1></main>";
