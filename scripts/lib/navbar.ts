@@ -207,6 +207,8 @@ export interface NavItem {
 /** A labelled group of items, which may be collapsed behind a disclosure. */
 export interface NavGroup {
   label: string;
+  /** Which site section this group is (`documents`), written as `data-fa-group` for its styling. */
+  section?: string;
   icon?: string;
   /**
    * SVG path data in a 24×24 box, drawn as the group's mark instead of
@@ -745,6 +747,9 @@ function simpleLayoutCss(): string[] {
     `.fa-nav [data-fa-tip]::after{inset-inline-start:calc(${W} + 8px)}`,
     // Full titles: wrap rather than cut "Le substrat qu…".
     `.fa-nav-in a .fa-nav-label,.fa-nav-in summary .fa-nav-label,.fa-nav-in .fa-nav-dead .fa-nav-label{white-space:normal;text-overflow:clip;line-height:1.3}`,
+    // A document's title is long; under Documents it takes two lines at most,
+    // the whole title in the row's tooltip (owner pick A, 2026-12-05, bean qou-ufju).
+    `.fa-nav-group[data-fa-group="documents"] .fa-nav-sub .fa-nav-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}`,
     `}`,
     `${narrow}{${open} .fa-nav-in a .fa-nav-label,${open} .fa-nav-in summary .fa-nav-label{white-space:normal;text-overflow:clip;line-height:1.3}}`,
     // NARROW: a ☰ button at rest, a drawer when open.
@@ -1423,7 +1428,7 @@ function groupHtml(g: NavGroup, c: Ctx): string {
   const items = g.items.map((i) => itemHtml(i, c)).join("");
   if (!g.collapsible) return items;
   return (
-    `<details class="fa-nav-group"${g.open ? " open" : ""}>` +
+    `<details class="fa-nav-group"${g.section ? ` data-fa-group="${esc(g.section)}"` : ""}${g.open ? " open" : ""}>` +
     `<summary>${groupMark(g)}` +
     `<span class="fa-nav-label">${esc(g.label)}</span></summary>` +
     `<div class="fa-nav-sub">${items}</div></details>`
@@ -1487,7 +1492,7 @@ function siteSectionGroups(pages: NavGroup | undefined, graphs: NavGroup | undef
   const s = siteSections(pages?.items ?? [], graphs?.items ?? []);
   const base = { collapsible: true, open: false } as const;
   const out: NavGroup[] = [];
-  if (s.documents.length) out.push({ ...base, label: RAIL_SECTION_LABELS.documents, icon: "D", glyphPath: GROUP_GLYPHS.documents, items: s.documents });
+  if (s.documents.length) out.push({ ...base, section: "documents", label: RAIL_SECTION_LABELS.documents, icon: "D", glyphPath: GROUP_GLYPHS.documents, items: s.documents });
   if (s.folders.length) out.push({ ...base, ...(graphs ?? { label: RAIL_SECTION_LABELS.folders, icon: "F", glyphPath: GROUP_GLYPHS.folders }), items: s.folders });
   if (s.processes.length) out.push({ ...base, label: RAIL_SECTION_LABELS.processes, icon: "P", glyphPath: GROUP_GLYPHS.processes, items: s.processes });
   return out;
