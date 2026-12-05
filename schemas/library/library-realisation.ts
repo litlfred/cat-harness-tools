@@ -94,6 +94,8 @@ export const RealisedStatementSchema = z
     pages: z.string().optional(),
     section: z.string().optional(),
     sectionFile: z.string().optional(),
+    /** The ladder rung of the citation (`cited-result-escalation`): `extracted`, `stated`, `proved`, `defect`. */
+    rung: z.string().optional(),
     /** The entry's block for the statement (`<block id>` under `library/<entry>/blocks/`). */
     block: z.string().optional(),
     excerpt: z.object({ text: z.string(), truncated: z.boolean(), layer: RealisationLayerSchema }).optional(),
@@ -131,6 +133,21 @@ export const LibraryRealisationSchema = z
     /** The library entry's id. */
     id: z.string().min(1),
     generatedBy: z.string().optional(),
+    /**
+     * Who wrote the source and where to read it (owner, 2026-12-04: "only fair
+     * use for lean w/ links back to source"). From the folio's reference record.
+     */
+    source: z
+      .object({
+        title: z.string().min(1),
+        authors: z.array(z.string()).optional(),
+        issued: z.string().optional(),
+        container: z.string().optional(),
+        url: z.string().optional(),
+        reference: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
     statements: z.array(RealisedStatementSchema),
   })
   .passthrough();

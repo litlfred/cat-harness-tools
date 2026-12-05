@@ -94,4 +94,29 @@ describe("library-realisation-view", () => {
     expect(VIEWER_JS).toContain(REALISATION_VIEW_JS);
     expect(VIEWER_JS).toMatch(/renderBlocks\(id, d, null, entry\); loadRealisations\(id\);/);
   });
+  test("the paper's card names its authors, links the source, and tallies the rungs (fair use)", () => {
+    const doc = {
+      ...DOC,
+      source: { title: "6j <symbols>", authors: ["Y. Taylor", "C. Woodward"], issued: "2005", container: "Selecta Math.", url: "https://arxiv.org/abs/math/0305113" },
+      statements: [
+        { ...DOC.statements[0], rung: "proved" },
+        { ...DOC.statements[0], claim: "doc1#theorem:II", number: "II", rung: "stated" },
+        { ...DOC.statements[0], claim: "doc1#theorem:III", number: "III", rung: "stated" },
+      ],
+    };
+    expect(LibraryRealisationSchema.safeParse(doc).success).toBe(true);
+    const html = V.realisationsHtml(doc, "/", null);
+    expect(html).toContain("<b>6j &lt;symbols&gt;</b>");
+    expect(html).toContain("Y. Taylor, C. Woodward");
+    expect(html).toContain('<a href="https://arxiv.org/abs/math/0305113">');
+    expect(html).toContain("<b>1</b> proved");
+    expect(html).toContain("<b>2</b> stated as a named hypothesis");
+    expect(html).not.toContain("claim node only");
+    expect(html.indexOf("real-head")).toBeLessThan(html.indexOf("Theorem I"));
+    expect(html).toContain('<span class="pill ok">proved</span>');
+  });
+
+  test("with no source and no rungs, no card is drawn", () => {
+    expect(V.realisationsHtml(DOC, "/", null)).not.toContain("real-head");
+  });
 });

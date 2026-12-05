@@ -937,7 +937,7 @@ function loadRealisations(id){
     markRealisedRows(doc, rowId);
   }).catch(function(e){
     el.hidden = false;
-    el.innerHTML = '<h2>Formal and computable forms</h2><p class="empty">Could not read them for ' + esc(id) +
+    el.innerHTML = '<h2>This paper\u2019s Lean</h2><p class="empty">Could not read them for ' + esc(id) +
       ' \u2014 ' + esc(String(e && e.message || e)) + '. This is a failure to read, not an absence.</p>';
   });
 }
