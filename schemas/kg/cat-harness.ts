@@ -567,6 +567,25 @@ export interface ContentAdapterDeclaration {
   className: string;
   /** The `contentType` this adapter specialises, if any. */
   extends?: string;
+  /**
+   * Directories a NEW folio of this content type declares from its first
+   * commit, beside `folio/` ({@link ContentAdapterInitDirectory}). Declared by
+   * the layer that ships the adapter, because the kinds they hold are that
+   * layer's (core's `glossary`), and `init-folio`, a layer below, may not
+   * name them. A specialisation inherits its base's: `paper` gets what
+   * `document` lists. Owner, 2026-12-05: `init-folio` declares `glossary/` for
+   * a new paper folio, through the adapter's declaration.
+   */
+  initDirectories?: ContentAdapterInitDirectory[];
+}
+
+/** One directory a new folio's declaration gets from its adapter: the declaration's own `directories[]` entry shape. */
+export interface ContentAdapterInitDirectory {
+  id: string;
+  /** Folio-relative, ending in `/`. */
+  path: string;
+  graphTypologies: string[];
+  description: string;
 }
 
 /**
@@ -583,6 +602,24 @@ export const ContentAdapterDeclarationSchema = z
       .refine((m) => !m.startsWith("/") && !m.split("/").includes(".."), "instance-relative, never absolute or escaping"),
     className: z.string().min(1),
     extends: z.string().min(1).optional(),
+    initDirectories: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1),
+            path: z
+              .string()
+              .min(2)
+              .refine(
+                (p) => p.endsWith("/") && !p.startsWith("/") && !p.split("/").includes(".."),
+                "folio-relative, ending in `/`, never absolute or escaping",
+              ),
+            graphTypologies: z.array(z.string().min(1)).min(1),
+            description: z.string().min(1),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

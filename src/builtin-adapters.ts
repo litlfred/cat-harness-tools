@@ -64,6 +64,7 @@ import {
   layerRootsIn,
   repoRootFor,
   type ContentAdapterDeclaration,
+  type ContentAdapterInitDirectory,
 } from "../schemas/kg/cat-harness.js";
 import { HARNESS_ROOT } from "../scripts/lib/roots.ts";
 
@@ -86,6 +87,31 @@ export interface BuiltinAdapterDeclaration {
   root: string;
   /** The `contentType` this one specialises, if declared. */
   extends?: string;
+  /** Directories a new folio of this type declares, as this adapter's layer lists them; {@link initDirectoriesFor} adds its bases'. */
+  initDirectories?: ContentAdapterInitDirectory[];
+}
+
+/**
+ * The directories a new folio of `contentType` declares beside `folio/`: its
+ * adapter's `initDirectories` and every base's along `extends`, the BASE's
+ * first. An id listed twice keeps the first (the base's), so a
+ * specialisation cannot silently move a directory its base placed. A content
+ * type no layer declares gets none.
+ */
+export function initDirectoriesFor(
+  contentType: string | undefined,
+  adapters: readonly BuiltinAdapterDeclaration[],
+): ContentAdapterInitDirectory[] {
+  const byType = new Map(adapters.map((a) => [a.contentType, a]));
+  const chain: BuiltinAdapterDeclaration[] = [];
+  const seen = new Set<string>();
+  for (let t = contentType; t !== undefined && byType.has(t) && !seen.has(t); t = byType.get(t)!.extends) {
+    seen.add(t);
+    chain.unshift(byType.get(t)!);
+  }
+  const out: ContentAdapterInitDirectory[] = [];
+  for (const a of chain) for (const d of a.initDirectories ?? []) if (!out.some((o) => o.id === d.id)) out.push(d);
+  return out;
 }
 
 /** Two layers declaring one `contentType`. Not resolved by order — see `schemas/content/contributions.ts`. */
@@ -141,6 +167,7 @@ export function discoverBuiltinAdapters(
         instance: name,
         root,
         ...(a.extends !== undefined ? { extends: a.extends } : {}),
+        ...(a.initDirectories !== undefined ? { initDirectories: a.initDirectories } : {}),
       });
     }
   }

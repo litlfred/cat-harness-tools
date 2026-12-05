@@ -46,7 +46,7 @@ import {
 } from "../schemas/kg/subgraph-source.ts";
 import { relative, dirname, join, resolve, sep } from "path";
 import { spawnSync } from "child_process";
-import { BUILTIN_ADAPTERS, type BuiltinAdapterDeclaration } from "../src/builtin-adapters";
+import { BUILTIN_ADAPTERS, initDirectoriesFor, type BuiltinAdapterDeclaration } from "../src/builtin-adapters";
 import { REPO_ROOT, TOOLS_ROOT } from "./lib/roots.ts";
 import { reexportLine, vocabularyModulesFor } from "./lib/folio-shim.ts";
 import { contentLayerInstance } from "../schemas/kg/graph-typology-registry.js";
@@ -440,6 +440,15 @@ function instanceDeclaration(o: MaybeFolio): string {
           graphTypologies: ["folio"],
           description: `The content of ${o.title} — its document, chapters and blocks.`,
         },
+        // What the adapter's own layer says a new folio of this type starts
+        // with (`initDirectories`, base first along `extends`): core's
+        // document adapter lists `glossary/`, so a paper gets one too (owner,
+        // 2026-12-05). Named there, never here: the kinds are that layer's,
+        // and this layer may not name them. `finishScaffold`'s
+        // `materialiseDeclaredDirectories` then creates each one.
+        ...initDirectoriesFor(o.contentType, BUILTIN_ADAPTERS)
+          .filter((d) => d.id !== "folio" && !state.some((g) => g.id === d.id))
+          .map((d) => ({ id: d.id, path: d.path, graphTypologies: [...d.graphTypologies], description: d.description })),
         ...state,
       ],
     },
