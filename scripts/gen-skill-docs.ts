@@ -1314,8 +1314,14 @@ function deriveTitle(body: string, name: string): string {
   return title || name;
 }
 
+/**
+ * Make text safe for one Markdown table cell: escape pipes and backslashes, and
+ * fold line breaks into spaces. A BPMN step name may carry a line break
+ * (`&#10;`, to wrap its label in the drawing), and a newline in a row ends the
+ * table, so the page printed the rows as text (check:escaped-markup).
+ */
 function escapePipes(s: string): string {
-  return s.replace(/[\\|]/g, "\\$&");
+  return s.replace(/\s*\n\s*/g, " ").replace(/[\\|]/g, "\\$&");
 }
 
 /**
