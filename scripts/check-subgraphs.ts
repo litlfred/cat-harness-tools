@@ -51,6 +51,7 @@ import { mayLeaveMain } from "./qa-results.js";
 import { HARNESS_ROOT } from "./lib/roots.ts";
 import { overlayPath } from "./lib/layer-output.ts";
 import { inputSiteReached } from "../schemas/sdlc/input-trace.ts";
+import { switchedOffGroups } from "../schemas/kg/opt-in-roots.js";
 
 const ROOT = resolve(HARNESS_ROOT);
 
@@ -561,6 +562,21 @@ export function linkContext(root: string = ROOT): LinkContext {
     .map((d) => resolve(d.absPath ?? join(root, d.path)))
     .filter((a) => !existsSync(a));
   const instances = [root, ...layerRootsIn(checkoutRootFor(root))];
+  // An opt-in sub-graph switched off here and LEFT OUT by the mount is not on
+  // disk, so a link into it cannot be judged from this checkout: the layer
+  // that switches it on judges it. Unverifiable, like a branch-kept directory
+  // absent off main, and never dangling (smart-base 2ce4c4a6: core's
+  // `library/corpus/` and cat-harness's `work-plan/` are off there).
+  for (const inst of new Set(instances.map((i) => resolve(i)))) {
+    // An unreadable declaration contributes none (`check:harness-dirs` reports it).
+    let off: ReturnType<typeof switchedOffGroups>["leftOut"] = [];
+    try {
+      off = switchedOffGroups(inst).leftOut;
+    } catch {
+      continue;
+    }
+    for (const g of off) absentOffMain.push(g.abs);
+  }
   const moves = declaredMoves(instances);
   const unbuilt = unbuiltPublishPaths(instances);
   return { root, own, dirs, label, absentOffMain, archiveViews: beanArchiveViews(dirs, root), moves, unbuilt };
