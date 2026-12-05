@@ -81,3 +81,7 @@ body .fa-page-bar .search-overlay{display:none}
 .fa-page-bar :is(.search,.fa-bar-search)~.fa-page-bar-locale{margin-inline-start:0}
 /* Phones: the bar title wraps onto a second line rather than "Quantum Observable Un…" (owner, 2026-12-04). */
 @media (max-width:49.99rem){.fa-page-bar-home{white-space:normal;text-overflow:clip;max-width:none;line-height:1.25}}
+/* Phones, on a document page: the site's name on its own small line, the document's title below it, so the title never wraps under the ☰ handle
+   with its ": " leading the line (owner pick B, 2026-12-05, bean qou-ufju). The site name still wraps rather than truncating (rule above); the
+   document title takes the rest of its row beside search and language and is cut with "…". */
+@media (max-width:49.99rem){.fa-page-bar:has(.fa-page-bar-doc) .fa-page-bar-home{flex:1 0 100%;font-size:var(--fa-text-sm,0.875rem);font-weight:400;opacity:.85}.fa-page-bar-doc{flex:1 1 0;min-width:0;max-width:none;margin-inline-start:0}.fa-page-bar-doc>[aria-hidden="true"]{display:none}}
