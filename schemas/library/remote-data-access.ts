@@ -70,6 +70,10 @@ export const ViaSchema = z.object({
   version: z.string().min(1),
   /** The file inside the distribution, e.g. `scipy/constants/_codata.py` or `pdg/pdg.sqlite`. */
   path: z.string().min(1),
+  /** sha256 of the distribution archive (wheel, sdist) the file was read from, when it was obtained as one. */
+  distributionSha256: Sha256.optional(),
+  /** sha256 of the file inside the distribution, when that file is not the data itself (an embed). */
+  fileSha256: Sha256.optional(),
   /** Why the authority was not used, in the words of the environment that refused it. */
   reason: z.string().min(1),
 });
