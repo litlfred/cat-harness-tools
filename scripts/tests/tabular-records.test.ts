@@ -162,6 +162,16 @@ describe("the narrative slot of a committed record", () => {
   });
 });
 
+describe("the declared source format", () => {
+  test("a SQLite source is accepted, and an unknown format still is not", () => {
+    const r = committed();
+    expect(r.success).toBe(true);
+    if (!r.success) return;
+    expect(TabularRecordsSchema.safeParse({ ...r.data, format: "sqlite" }).success).toBe(true);
+    expect(TabularRecordsSchema.safeParse({ ...r.data, format: "parquet" }).success).toBe(false);
+  });
+});
+
 describe("routing: a spreadsheet is not an archive", () => {
   test("an .xlsx takes the TABULAR rung, though its magic bytes say zip", () => {
     // The whole point. An OOXML package IS a zip, so `twqe`'s routing sent it

@@ -99,3 +99,9 @@ Feature: Tabular records
   Scenario: A record without @context still validates
     Then the committed record without @context is accepted
     And with a foreign @context it is refused
+
+  @test:scripts/tests/tabular-records.test.ts::the_declared_source_format::a_SQLite_source_is_accepted,_and_an_unknown_format_still_is_not
+  Scenario: A SQLite source is a legitimate format
+    Given a committed v1 record, which the schema accepts
+    Then the same record declared as format "sqlite" is accepted
+    And a format "parquet" is refused

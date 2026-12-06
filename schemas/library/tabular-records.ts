@@ -24,6 +24,12 @@
  * csv, xlsx and ods so already-committed records keep validating; the one
  * format still written as v1 is `fixed-width`.
  *
+ * ## `sqlite` names a source that is a database, not a table
+ *
+ * A reference dataset such as the PDG ships as a SQLite file. `format: "sqlite"`
+ * declares that, and each sheet is a flat selection taken from it (a table or a
+ * query result), so a record never claims the database itself is one table.
+ *
  * @module schemas/tabular-records
  * @graphNode schema
  */
@@ -72,7 +78,12 @@ export const TabularRecordsSchema = z
     // parsed by `codata-ingest` (bean uyp8). Named for what it is rather than
     // passed off as CSV, which it is not. `xlsx`, `ods` and `csv` are legacy:
     // read for committed records, no longer written (bean `urat`, 5c-ii).
-    format: z.enum(["xlsx", "ods", "csv", "fixed-width"]),
+    // `sqlite`: the SOURCE is a SQLite database (the PDG's `pdg.sqlite`). The
+    // record still describes flat tables: each `sheets[]` entry is the named
+    // selection (one query or table) taken from the database, with its own
+    // headers and shape, and `source.selection` says which rows. `format` names
+    // what the source file is, not the shape of the records.
+    format: z.enum(["xlsx", "ods", "csv", "fixed-width", "sqlite"]),
     sheets: z.array(TabularSheetSchema),
     n_sheets: z.number().int().nonnegative(),
     /** Every distinct header across every sheet — what a grep lands in. */
