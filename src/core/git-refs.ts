@@ -37,7 +37,8 @@ import { inputSiteReached } from "../../schemas/sdlc/input-trace.ts";
  * makes `execFileSync` throw ENOBUFS, which the catch below turns into "ref
  * unavailable" — so a large, HEALTHY publish branch was reported as no branch
  * at all, and every PDF cell fell back to '—'. Found against a real folio;
- * the fixture trees in the tests are far too small to reach it.
+ * the fixture trees in the tests are far too small to reach it. The first
+ * fix (64 MiB) was outgrown on 2026-12-07: qou's gh-pages listing is 72 MB.
  */
 function git(root: string, args: string[]): string | undefined {
   try {
@@ -46,7 +47,7 @@ function git(root: string, args: string[]): string | undefined {
     return execFileSync("git", ["-C", root, ...args], {
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: 512 * 1024 * 1024,
     }).trim();
   } catch {
     return undefined;
@@ -66,7 +67,7 @@ export function detectRepoUrl(root: string): string | undefined {
     remote = execFileSync("git", ["-C", root, "remote", "get-url", "origin"], {
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: 512 * 1024 * 1024,
     }).trim();
   } catch {
     return undefined;
