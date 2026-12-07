@@ -5,27 +5,18 @@ import { join } from "path";
 import { entryIsFresh, freshnessKeys } from "../../pipeline/qa-utils";
 import { usesGraphHash } from "../../pipeline/uses-graph-hash";
 import {
-  DETANGLER_ARCHIMEDEAN_WALL,
   QA_CRITERIA_BY_ID,
   QA_CRITERIA_REGISTRY,
 } from "../../pipeline/qa-criteria-registry";
 import type { QaCriterionEntry } from "../../schemas/sdlc/block-qa.ts";
 
 /**
- * Derived, not pinned. This list was eight hardcoded ids until
- * `detangler-archimedean-wall` was fenced behind the `archimedean-wall`
- * opt-in axis: the pin then named a criterion `QA_CRITERIA_BY_ID` no longer
- * carries, and the failure read as "the rule broke" rather than "the list is
- * stale". A pinned list tests the list.
- *
- * The fenced criteria are added back explicitly, because the rule under test
- * is about the `detangler` DOMAIN and an opted-out criterion is still in it —
- * it just is not registered in this process.
+ * Derived, not pinned: a pinned list tests the list. (It was eight hardcoded
+ * ids until `detangler-archimedean-wall` was fenced, and later retired.)
  */
-const DETANGLER: string[] = [
-  ...QA_CRITERIA_REGISTRY.filter((c) => c.domain === "detangler").map((c) => c.id),
-  ...DETANGLER_ARCHIMEDEAN_WALL.map((c) => c.id),
-];
+const DETANGLER: string[] = QA_CRITERIA_REGISTRY.filter((c) => c.domain === "detangler").map(
+  (c) => c.id,
+);
 
 /** A chapter of blocks, each `<name>.ts` + `<name>.md`. */
 function chapter(blocks: Record<string, string[]>): string {
@@ -77,11 +68,7 @@ describe("usesGraphHash", () => {
 
 describe("graph-scoped criteria", () => {
   test("every detangler criterion is graph-scoped", () => {
-    // A fenced criterion is absent from `QA_CRITERIA_BY_ID` by design, so
-    // look it up in its own array rather than asserting it is registered.
-    const byId = new Map(
-      [...QA_CRITERIA_REGISTRY, ...DETANGLER_ARCHIMEDEAN_WALL].map((c) => [c.id, c]),
-    );
+    const byId = new Map(QA_CRITERIA_REGISTRY.map((c) => [c.id, c]));
     expect(DETANGLER.length).toBeGreaterThan(0);
     for (const id of DETANGLER) {
       const def = byId.get(id);
