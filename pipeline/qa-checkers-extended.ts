@@ -749,7 +749,8 @@ export function checkDetanglerNoXChapterFwd(
   if (!labelMatch) return { result: "n/a", hits: [] };
   const label = labelMatch[1];
   const myChapter = _labelToChapter.get(label);
-  const myIdx = myChapter ? _chapterOrder.get(myChapter) : undefined;
+  if (!myChapter) return { result: "n/a", hits: [] };
+  const myIdx = _chapterOrder.get(myChapter);
   if (myIdx === undefined) return { result: "n/a", hits: [] };
 
   const foreshadowed = new Set(parseForeshadows(content));
