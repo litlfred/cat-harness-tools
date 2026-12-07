@@ -1,11 +1,8 @@
 /**
- * `detangler-archimedean-wall` is registered only when the folio opts in.
- *
- * The criterion is a `detangler`-domain criterion by mechanism and ONE
- * FOLIO's mathematics by content: its wall, its classifier and its six
- * chapter directory names are qou's. `profiles: ["paper"]` does not fence
- * that, because every paper folio has a `.lean` to read — so it was being
- * run against chapters no other folio has.
+ * The `archimedean-wall` axis opens one folio's mathematics (the `framework`
+ * and `wall` domains) only when the folio opts in. It also used to open
+ * `detangler-archimedean-wall`, which was retired on 2026-12-07 (qou-306p);
+ * the first block below pins that opting in no longer registers it.
  *
  * **Why a subprocess.** `folioOptionalAxes()` reads `harness.config.json`
  * ONCE at module load, resolved from `process.cwd()`. An in-process test
@@ -70,7 +67,7 @@ function probe(qaAxes: string[] | undefined): {
   return JSON.parse(r.stdout.trim().split("\n").at(-1)!);
 }
 
-describe("detangler-archimedean-wall is folio-optional", () => {
+describe("detangler-archimedean-wall is retired", () => {
   test("absent config key ⇒ not registered, and not in the watcher bucket", () => {
     const out = probe(undefined);
     expect(out.axes).toEqual([]);
@@ -84,16 +81,14 @@ describe("detangler-archimedean-wall is folio-optional", () => {
     expect(out.inBucket).toBe(false);
   });
 
-  test("opting in registers it, and the watcher bucket agrees", () => {
+  test("opting in does not register it either, and the bucket agrees", () => {
     const off = probe(undefined);
     const on = probe(["archimedean-wall"]);
     expect(on.axes).toEqual(["archimedean-wall"]);
-    expect(on.inRegistry).toBe(true);
-    expect(on.inBucket).toBe(true);
-    // The registry and the bucket must move TOGETHER. A bucket naming a
-    // criterion the registry never registered is a watcher axis that
-    // reports on nothing and looks clean doing it (bean `dh4f`).
-    expect(on.detanglerCount).toBe(off.detanglerCount + 1);
+    expect(on.inRegistry).toBe(false);
+    expect(on.inBucket).toBe(false);
+    // The axis no longer adds a detangler criterion.
+    expect(on.detanglerCount).toBe(off.detanglerCount);
   });
 });
 

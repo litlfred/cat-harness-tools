@@ -405,7 +405,7 @@ export function checkDetanglerSectionBand(
 
 // `detangler-no-forward-ref` and `detangler-no-xchapter-fwd` read the
 // paper's chapter ordering through `loadChapterGraph` below.
-// `detangler-archimedean-wall` is still a stub (folio-assistant-89wq).
+// `detangler-archimedean-wall` was retired 2026-12-07 (qou-306p).
 
 /**
  * Parse a block manifest's DECLARED `foreshadows: [...]`.
@@ -771,16 +771,6 @@ export function checkDetanglerNoXChapterFwd(
       });
   }
   return hits.length ? { result: "fail", hits } : { result: "pass", hits: [] };
-}
-
-export function checkDetanglerArchimedeanWall(
-  _tsPath: string | undefined,
-  _leanPath: string | undefined,
-): CheckerResult {
-  // TODO: parse the chapter directory + classify Lean files as
-  // archimedean / generic-R / mixed; verify the chapter's expected
-  // wall side per the chapter-ts metadata. n/a until wired.
-  return { result: "n/a", hits: [], notes: "not implemented: stub checker" };
 }
 
 // ─── detangler-block-tanglement ─────────────────────────────────
@@ -1754,8 +1744,6 @@ export const EXTENDED_AUTOMATED_CHECKERS: Record<
   "detangler-no-forward-ref": (p) => checkDetanglerNoForwardRef(p.ts),
   "foreshadows-point-forward": (p) => checkForeshadowsPointForward(p.ts),
   "detangler-no-xchapter-fwd": (p) => checkDetanglerNoXChapterFwd(p.ts),
-  "detangler-archimedean-wall": (p) =>
-    checkDetanglerArchimedeanWall(p.ts, p.lean),
   "detangler-block-tanglement": (p) => checkDetanglerBlockTanglement(p.ts),
   "detangler-graph-energy": (p) => checkDetanglerGraphEnergy(p.ts),
   "detangler-topic-coherence": (p) => checkDetanglerTopicCoherence(p.md),
