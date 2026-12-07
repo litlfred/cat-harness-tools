@@ -403,11 +403,9 @@ export function checkDetanglerSectionBand(
   return { result: hits.length > 0 ? "fail" : "pass", hits };
 }
 
-// `detangler-no-forward-ref`, `detangler-no-xchapter-fwd`, and
-// `detangler-archimedean-wall` need access to the chapter ordering
-// of the paper. They share a heavier preamble — left as TODO in
-// this commit, with explicit `n/a` returns so the sweep doesn't
-// flag them as missing. A follow-up commit will wire them.
+// `detangler-no-forward-ref` and `detangler-no-xchapter-fwd` read the
+// paper's chapter ordering through `loadChapterGraph` below.
+// `detangler-archimedean-wall` is still a stub (folio-assistant-89wq).
 
 /**
  * Parse a block manifest's DECLARED `foreshadows: [...]`.
@@ -725,13 +723,53 @@ export function checkForeshadowsPointForward(
   return hits.length ? { result: "fail", hits } : { result: "pass", hits: [] };
 }
 
+/**
+ * Cross-chapter forward references: a `uses[]` target that lives in a chapter
+ * LATER in the paper's chapter order than this block's own chapter.
+ *
+ * The cross-chapter half of `checkDetanglerNoForwardRef`, with the same
+ * `foreshadows[]` exemption. Unlike that checker it does not report `pass`
+ * for a block the graph does not position: an unlisted block, or one whose
+ * chapter has no order, is `n/a`, so an unbuilt graph and a clean corpus
+ * never read the same (folio-assistant-89wq).
+ */
+const paperOf = (chapterKey: string): string =>
+  chapterKey.slice(0, chapterKey.lastIndexOf("/"));
+
 export function checkDetanglerNoXChapterFwd(
-  _tsPath: string | undefined,
+  tsPath: string | undefined,
 ): CheckerResult {
-  // TODO: same as above but at paper.ts level — verify cross-chapter
-  // `uses:` refs point at an earlier chapter in `paper.ts`'s
-  // ordering. n/a until wired.
-  return { result: "n/a", hits: [], notes: "not implemented: stub checker" };
+  if (!tsPath || !existsSync(tsPath)) return { result: "n/a", hits: [] };
+  loadChapterGraph();
+  if (!_graphLoaded || !_usesGraph || !_labelToChapter || !_chapterOrder)
+    return { result: "n/a", hits: [] };
+
+  const content = readFileSync(tsPath, "utf-8");
+  const labelMatch = content.match(/label:\s*"([^"]+)"/);
+  if (!labelMatch) return { result: "n/a", hits: [] };
+  const label = labelMatch[1];
+  const myChapter = _labelToChapter.get(label);
+  const myIdx = myChapter ? _chapterOrder.get(myChapter) : undefined;
+  if (myIdx === undefined) return { result: "n/a", hits: [] };
+
+  const foreshadowed = new Set(parseForeshadows(content));
+  const hits: CheckerHit[] = [];
+  for (const u of _usesGraph.get(label) ?? []) {
+    const uChapter = _labelToChapter.get(u);
+    if (!uChapter || uChapter === myChapter) continue; // same-chapter is the sibling criterion
+    // Chapter order is a property of ONE paper; an edge into another paper
+    // of the folio has no reading order to break.
+    if (paperOf(uChapter) !== paperOf(myChapter)) continue;
+    if (foreshadowed.has(u)) continue;
+    const uIdx = _chapterOrder.get(uChapter);
+    if (uIdx !== undefined && uIdx > myIdx)
+      hits.push({
+        file: tsPath,
+        line: 0,
+        text: `cross-chapter forward ref: uses ${u}, which lives in a LATER chapter (${uChapter}) than this block (${myChapter})`,
+      });
+  }
+  return hits.length ? { result: "fail", hits } : { result: "pass", hits: [] };
 }
 
 export function checkDetanglerArchimedeanWall(
