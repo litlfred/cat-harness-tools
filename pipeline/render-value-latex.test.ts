@@ -114,6 +114,57 @@ describe("generateMainTex cover page layout", () => {
     expect(afterTitlepage).not.toContain("Copyright page");
   });
 
+  test("renders author emails as an unconditional symbol footnote on Page 1 and gates affiliations on \\ifshowaffiliations", () => {
+    const preambleFile = join(dir, "dummy-preamble-email.tex");
+    writeFileSync(preambleFile, "\\documentclass[11pt,a4paper]{report}\n\\newif\\ifshowaffiliations\n");
+
+    const emailOnlyTex = generateMainTex(
+      {
+        title: "Email Footnote Monograph",
+        authors: ["Frederick Carl Leitner"],
+        affiliations: [],
+        emails: ["frederick.leitner@gmail.com"],
+        date: "2026-03-21",
+        chapters: [],
+      },
+      {
+        preamblePath: preambleFile,
+        chaptersDir: "chapters/",
+        chapterSlugs: new Map(),
+      },
+    );
+    const emailOnlyTitlepage = emailOnlyTex.match(/\\begin\{titlepage\}([\s\S]*?)\\end\{titlepage\}/)![1];
+    expect(emailOnlyTitlepage).not.toContain("\\thanks");
+    expect(emailOnlyTitlepage).not.toContain("\\ifshowaffiliations");
+    expect(emailOnlyTitlepage).toContain(
+      "Frederick Carl Leitner\\begingroup\\renewcommand{\\thefootnote}{\\fnsymbol{footnote}}\\footnote{\\href{mailto:frederick.leitner@gmail.com}{\\texttt{frederick.leitner@gmail.com}}}\\endgroup\\setcounter{footnote}{0}",
+    );
+
+    const bothTex = generateMainTex(
+      {
+        title: "Combined Footnote Monograph",
+        authors: ["Frederick Carl Leitner"],
+        affiliations: ["Example Institute"],
+        emails: ["frederick.leitner@gmail.com"],
+        date: "2026-03-21",
+        chapters: [],
+      },
+      {
+        preamblePath: preambleFile,
+        chaptersDir: "chapters/",
+        chapterSlugs: new Map(),
+      },
+    );
+    const bothTitlepage = bothTex.match(/\\begin\{titlepage\}([\s\S]*?)\\end\{titlepage\}/)![1];
+    expect(bothTitlepage).toContain("\\ifshowaffiliations");
+    expect(bothTitlepage).toContain(
+      "\\footnote{Example Institute; \\href{mailto:frederick.leitner@gmail.com}{\\texttt{frederick.leitner@gmail.com}}}",
+    );
+    expect(bothTitlepage).toContain(
+      "\\else\n  {\\large Frederick Carl Leitner\\begingroup\\renewcommand{\\thefootnote}{\\fnsymbol{footnote}}\\footnote{\\href{mailto:frederick.leitner@gmail.com}{\\texttt{frederick.leitner@gmail.com}}}\\endgroup\\setcounter{footnote}{0}}\\\\[0.4em]",
+    );
+  });
+
   test("renderChapter omits sec:authors-note from introduction body because it is hoisted onto Page 1", () => {
     const chLatex = renderChapter(
       {
