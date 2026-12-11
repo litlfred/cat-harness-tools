@@ -192,8 +192,11 @@ export function stripNonTranslatableTokens(text: string): string {
  * inline math (`$|\psi|^2$`), or escaped pipes (`\|`).
  */
 export function splitTableCells(rowInner: string): string[] {
+  // An escape is masked with non-space filler: spaces here made `$\lvert…`
+  // and `…\%$` look like a `$` followed or preceded by whitespace, so the
+  // inline-math mask missed the span and its `|` split the cell.
   const masked = rowInner
-    .replace(/\\./g, "  ")
+    .replace(/\\./g, "__")
     .replace(MD_INLINE_CODE_RE, (m) => " ".repeat(m.length))
     .replace(/\$\$[\s\S]+?\$\$/g, (m) => " ".repeat(m.length))
     .replace(/(?<!\\|\$)\$(?!\$|\s)(?:\\.|[^$\\\n])*?(?<!\\|\s)\$(?!\$)/g, (m) =>
