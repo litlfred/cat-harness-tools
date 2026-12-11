@@ -77,8 +77,15 @@ permissions:
   # a caller that does not would fail to start.
   actions: read
 
+# Two queues, main's and the previews' (qou, 2026-12-11, bean qou-uist). With
+# one queue a pending main run was replaced by every preview dispatched after
+# it, and previews take ~45 minutes each, so main did not publish for 5 hours
+# while merged work waited. Main now queues only behind main. Two runs may push
+# gh-pages at once: stage-local's push recomposes on the new tip and retries,
+# and a preview writes only branches/<slug>/ while main keeps branches/.
+# A scheduled run has no event.repository, so `main` is also named outright.
 concurrency:
-  group: site-publish-${{ github.repository }}
+  group: site-publish-${{ github.repository }}-${{ (github.ref_name == github.event.repository.default_branch || github.ref_name == 'main') && 'main' || 'preview' }}
   cancel-in-progress: false
 
 jobs:
