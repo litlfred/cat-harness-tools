@@ -512,6 +512,23 @@ describe("extractFromManifest", () => {
     );
     expect(entries.length).toBe(0);
   });
+
+  test("joins a title split over lines with `+`", () => {
+    const src = [
+      'import { proposition } from "../../schema/builders";',
+      "export default proposition({",
+      '  label: "prop:tower",',
+      "  title:",
+      '    "The $q$-Laplacian spectral tower $[k]_q^2$ and its " +',
+      "    'root-of-unity truncation',",
+      '  caption: "One " + "caption",',
+      "});",
+    ].join("\n");
+    const entries = extractFromManifest(src, "block.ts");
+    const title = entries.find((e) => e.msgctxt === "title");
+    expect(title?.msgid).toBe("The $q$-Laplacian spectral tower $[k]_q^2$ and its root-of-unity truncation");
+    expect(entries.find((e) => e.msgctxt === "caption")?.msgid).toBe("One caption");
+  });
 });
 
 // ── formatPot ───────────────────────────────────────────────────
