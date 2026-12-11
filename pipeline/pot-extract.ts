@@ -435,7 +435,10 @@ export function cleanMarkdownWithTokens(text: string): CleanedMarkdown {
   for (let i = 0; i < codeSpans.length; i++) {
     result = result.replace(`\x00CODE${i}\x00`, `{code${i}}`);
   }
-  for (let i = 0; i < mathTokens.length; i++) {
+  // Last first: a later span can hold an earlier one (`$\begin{smallmatrix}…\end{smallmatrix}$`
+  // is tokenised as an environment, then the `$…$` around it), so restoring in
+  // order would leave the inner `\x00MATHn\x00` in the msgid.
+  for (let i = mathTokens.length - 1; i >= 0; i--) {
     result = result.replace(`\x00MATH${i}\x00`, () => mathTokens[i]);
   }
   for (let i = 0; i < lqdTokens.length; i++) {
