@@ -26,12 +26,12 @@ const REAL = {
   ],
 };
 
-function page(body: string, fetched: Record<string, unknown> = {}) {
+function page(body: string, fetched: Record<string, unknown> = {}, cfg: Record<string, unknown> = { repo: "o/r", branch: "b" }) {
   const w = new HD!.Window({ url: "https://example.test/en/doc/" });
   const d = w.document;
   d.body.innerHTML = `<div class="main-content"><div class="fa-block"><p><a id="def:x"></a>` +
     compactActionsHtml({ label: "def:x", source: "folio/p/c/x.md" }) + `</p>${body}</div></div>`;
-  d.head.innerHTML = `<script type="application/json" id="fa-edit-cfg">{"repo":"o/r","branch":"b"}</script>`;
+  d.head.innerHTML = `<script type="application/json" id="fa-edit-cfg">${JSON.stringify(cfg)}</script>`;
   const seen: string[] = [];
   const fetch = (u: string) => {
     seen.push(String(u));
@@ -62,6 +62,40 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     const plain = page("<p>No citations.</p>");
     (plain.box.querySelector(".ba-trigger") as unknown as HTMLElement).click();
     expect(Array.from(plain.d.querySelectorAll(".bp-tab")).some((t) => t.textContent!.includes("Refs"))).toBe(false);
+  });
+
+  test("reopening the panel keeps ONE suggest link (owner, 2026-12-11: \"why two suggest a change?\")", async () => {
+    const { w, d, box } = page("<p>No citations.</p>");
+    const trigger = box.querySelector(".ba-trigger") as unknown as HTMLElement;
+    for (let i = 0; i < 3; i++) {
+      trigger.click();
+      await settle(w);
+      (d.querySelector(".fa-block-panel .bp-close, .fa-block-panel [aria-label=Close]") as unknown as HTMLElement | null)?.click();
+      await settle(w);
+    }
+    trigger.click();
+    await settle(w);
+    expect(d.querySelectorAll('a[data-fa-link="suggest"]').length).toBe(1);
+  });
+
+  test("the folio's feedback kinds are one button each, in order, replacing the one 📣 link, and stay one set on reopening", async () => {
+    const kinds = [
+      { name: "block-question", template: "block-question.yml", fields: ["block"], title: "Question", heading: "❓ Ask a question", explain: "Ask about this section." },
+      { name: "block-error", template: "block-error.yml", fields: ["block"], title: "Error", heading: "⚠ Report an error", explain: "Something is wrong." },
+    ];
+    const { w, d, box } = page("<p>No citations.</p>", {}, { repo: "o/r", branch: "b", feedbackKinds: kinds });
+    const trigger = box.querySelector(".ba-trigger") as unknown as HTMLElement;
+    trigger.click();
+    await settle(w);
+    trigger.click();
+    await settle(w);
+    const shown = Array.from(d.querySelectorAll(".fa-block-panel a[data-fa-link]")).filter((a) => !(a as unknown as HTMLElement).hidden);
+    expect(shown.map((a) => (a as unknown as HTMLElement).dataset.faLink)).toEqual(["suggest", "kind:block-question", "kind:block-error", "edit"]);
+    const q = d.querySelector('a[data-fa-link="kind:block-question"]')!;
+    expect(q.getAttribute("href")).toContain("https://github.com/o/r/issues/new?");
+    expect(q.getAttribute("href")).toContain("template=block-question.yml");
+    expect(q.textContent).toContain("Ask a question");
+    expect(q.textContent).toContain("Ask about this section.");
   });
 
   test("a block that cites nothing still links the bibliography when the page has one, and lists the page's other languages", () => {

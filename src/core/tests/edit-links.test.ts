@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { siteFileFor } from "../../../schemas/kg/cat-harness.js";
-import { BLOCK_URLS_JS, SUGGEST_TOKENS_JS, editLinkHtml, editLinksAsset, editUrl, feedbackUrl, sourceUrl } from "../edit-links.js";
+import { BLOCK_URLS_JS, SUGGEST_TOKENS_JS, editLinkHtml, editLinksAsset, editUrl, feedbackUrl, kindUrl, sourceUrl } from "../edit-links.js";
 import { HARNESS_ROOT } from "../../../scripts/lib/roots.ts";
 
 describe("edit-links: one recipe for every page's edit and feedback links (bean v433)", () => {
@@ -25,6 +25,19 @@ describe("edit-links: one recipe for every page's edit and feedback links (bean 
     expect(u.feedback).toBe(feedbackUrl(cfg, b)!);
     // feedback goes to the SITE's repository, whatever repository the source is in
     expect(u.feedback.startsWith("https://github.com/o/r/issues/new?")).toBe(true);
+  });
+
+  test("each feedback kind opens its own form, prefilled with only the fields it declares, in both halves", () => {
+    const k = { name: "block-question", template: "block-question.yml", fields: ["content", "section", "block", "url"], title: "Question", heading: "❓ Ask a question", explain: "x" };
+    const cfg = { repo: "o/r", content: "doc", siteUrl: "https://s.test/", feedbackKinds: [k] };
+    const bb = { ...b, page: "doc/index.html" };
+    const u = urls(cfg, bb) as unknown as Record<string, string>;
+    expect(u["kind:block-question"]).toBe(kindUrl(cfg, k, bb)!);
+    const q = new URL(u["kind:block-question"]!).searchParams;
+    expect(q.get("template")).toBe("block-question.yml");
+    expect(q.get("title")).toBe("Question [doc]: Introduction — h-intro");
+    expect(q.get("url")).toBe("https://s.test/doc/index.html#h-intro");
+    expect(q.has("source")).toBe(false);
   });
 
   test("a single link carries its facts, and edit keeps a plain href for readers without JavaScript", () => {
