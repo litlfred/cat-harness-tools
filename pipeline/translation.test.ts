@@ -12,6 +12,7 @@ import {
   extractFromManifest,
   formatPot,
   isTranslatable,
+  splitTableCells,
 } from "./pot-extract";
 import { parsePo, injectMarkdown } from "./po-inject";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -141,6 +142,17 @@ describe("cleanMarkdownText", () => {
 //
 // The four rows the bean tabulated are pinned below, plus a fifth it did not
 // list and the case that proves the fix cannot reach inside a code span.
+
+describe("splitTableCells — a pipe inside math that starts or ends with an escape", () => {
+  test("`$\\lvert x \\rvert$` and `…\\%$` keep their pipes", () => {
+    const row = " $\\lvert\\psi\\rangle \\mapsto x | y$ | (${{ a.b | precision: 2 }}\\%$) | c ";
+    expect(splitTableCells(row).map((c) => c.trim())).toEqual([
+      "$\\lvert\\psi\\rangle \\mapsto x | y$",
+      "(${{ a.b | precision: 2 }}\\%$)",
+      "c",
+    ]);
+  });
+});
 
 describe("cleanMarkdownText — an environment inside inline math", () => {
   test("restores the environment inside $…$, with no NUL token left", () => {
