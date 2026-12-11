@@ -124,6 +124,14 @@ export interface BlockActionsConfig {
    * the folio has installed; absent, the one 📣 feedback link stays.
    */
   feedbackKinds?: FeedbackKind[];
+  /**
+   * The issue form the ✍ suggest editor files its change through, when the
+   * folio installed it (core's `block-suggestion` kind). Its field ids are
+   * that kind's contract: `block`, `source`, `url`, `change`, `why`. Unset,
+   * the editor opens a plain issue with the change in its body, which a
+   * repository with `blank_issues_enabled: false` turns away.
+   */
+  suggestTemplate?: string;
   /** The published site's base URL, so an issue can link back to the block. */
   siteUrl?: string;
   /**
@@ -627,13 +635,18 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     ? profilesOf(c).find((p) => p.id === s.mode)
     : profilesOf(c).find((p) => fileOk(p, s.src) && (!p.kinds || p.kinds.indexOf(kind) >= 0));
   // The issue: prefilled by URL, or, past GitHub's URL limit, carried on the clipboard.
-  const openIssue = async (repo, title, body, template, status) => {
-    const q = { title: title, body: body };
+  // With a form (\u0060form\u0060: the suggestion form's field values), the
+  // change goes in its \u0060change\u0060 field, and past the limit that field
+  // alone moves to the clipboard.
+  const openIssue = async (repo, title, body, template, status, form) => {
+    const q = form ? Object.assign({ title: title }, form) : { title: title, body: body };
     if (template) q.template = template;
     let url = "https://github.com/" + repo + "/issues/new?" + new URLSearchParams(q);
     if (url.length > 7000) {
-      try { await navigator.clipboard.writeText(body); } catch { status.textContent = "Too long for a link, and the clipboard is blocked."; return false; }
-      url = "https://github.com/" + repo + "/issues/new?" + new URLSearchParams({ title: title, body: "The suggested change is on the clipboard: paste it here." });
+      const key = form ? "change" : "body";
+      try { await navigator.clipboard.writeText(q[key]); } catch { status.textContent = "Too long for a link, and the clipboard is blocked."; return false; }
+      q[key] = "The suggested change is on the clipboard: paste it here.";
+      url = "https://github.com/" + repo + "/issues/new?" + new URLSearchParams(q);
     }
     window.open(url, "_blank", "noopener");
     return true;
@@ -865,6 +878,11 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     }
     const facts = ["**Block:** \\u0060" + s.label + "\\u0060", "**Source:** https://github.com/" + repo + "/blob/" + branch + "/" + path, "**On the site:** " + location.href.split("#")[0] + "#" + encodeURIComponent(s.label)];
     const reason = () => (why.value.trim() ? why.value.trim() : "");
+    // The folio's suggestion form, when it has one: the same facts, as its fields.
+    const suggestForm = (diff) => c.suggestTemplate
+      ? { block: s.label, source: "https://github.com/" + repo + "/blob/" + branch + "/" + path, url: location.href.split("#")[0] + "#" + encodeURIComponent(s.label), change: diff, why: reason() }
+      : null;
+    const fileChange = (title, body, diff) => openIssue(c.repo || repo, title, body, c.suggestTemplate, status, suggestForm(diff));
     // A mode: its own editor, the same issue flow over the text it hands back.
     // get() may be async (an editor in another window answers by postMessage);
     // it is read on submit, not polled.
@@ -917,8 +935,9 @@ export const EDIT_LINKS_RUNTIME = `(() => {
       const sourceIssue = async () => {
         const now = srcArea.value;
         if (now === original) { status.textContent = "Nothing has changed yet."; return; }
-        const body = facts.concat(["", "**Suggested change**, made in the source (" + path + "):", "", "\\u0060\\u0060\\u0060diff", lineDiff(original, now), "\\u0060\\u0060\\u0060", "", "**Why:**", reason(), ""]).join("\\n");
-        if (await openIssue(c.repo || repo, "Suggested edit: " + s.label, body, undefined, status)) close.onclick();
+        const diff = lineDiff(original, now);
+        const body = facts.concat(["", "**Suggested change**, made in the source (" + path + "):", "", "\\u0060\\u0060\\u0060diff", diff, "\\u0060\\u0060\\u0060", "", "**Why:**", reason(), ""]).join("\\n");
+        if (await fileChange("Suggested edit: " + s.label, body, diff)) close.onclick();
       };
       send.disabled = false;
       send.onclick = async () => {
@@ -940,8 +959,13 @@ export const EDIT_LINKS_RUNTIME = `(() => {
         // A mode's own body keeps the reader's reason: appended when the body does not already carry it.
         const why = reason();
         const own = custom && custom.body ? (why && custom.body.indexOf(why) < 0 ? custom.body + "\\n\\n**Why:**\\n" + why + "\\n" : custom.body) : null;
-        const issueBody = own || facts.concat(["", "**Suggested change**, made in the " + (prof.id || "profile") + " editor:", "", "\\u0060\\u0060\\u0060diff", lineDiff(text, now), "\\u0060\\u0060\\u0060", "", "**Why:**", reason(), ""]).join("\\n");
-        if (await openIssue(c.repo || repo, title, issueBody, custom && custom.template, status)) close.onclick();
+        const diff = lineDiff(text, now);
+        const issueBody = own || facts.concat(["", "**Suggested change**, made in the " + (prof.id || "profile") + " editor:", "", "\\u0060\\u0060\\u0060diff", diff, "\\u0060\\u0060\\u0060", "", "**Why:**", reason(), ""]).join("\\n");
+        // A mode's own form or body wins; otherwise the folio's suggestion form.
+        const done = custom && (custom.template || custom.body)
+          ? await openIssue(c.repo || repo, title, issueBody, custom.template, status)
+          : await fileChange(title, issueBody, diff);
+        if (done) close.onclick();
       };
       return;
     }
@@ -1119,8 +1143,9 @@ export const EDIT_LINKS_RUNTIME = `(() => {
       const errs = syntaxErrors(now).concat(findings(now).filter((f) => f.severity === "error").map((f) => f.message));
       if (errs.length) { status.textContent = "Fix the syntax first: " + errs.map((e) => e.slice(0, 60)).join(" \\u00b7 "); return; }
       const how = surface.name === "raw" ? "in the raw editor" : "in the visual editor (the diff is against the editor's rendering of the source)";
-      const issue = facts.concat(["", "**Suggested change**, made " + how + ":", "", "\\u0060\\u0060\\u0060diff", lineDiff(surface.base, now), "\\u0060\\u0060\\u0060", "", "**Why:**", reason(), ""]).join("\\n");
-      if (await openIssue(c.repo || repo, "Suggested edit: " + s.label, issue, undefined, status)) close.onclick();
+      const diff = lineDiff(surface.base, now);
+      const issue = facts.concat(["", "**Suggested change**, made " + how + ":", "", "\\u0060\\u0060\\u0060diff", diff, "\\u0060\\u0060\\u0060", "", "**Why:**", reason(), ""]).join("\\n");
+      if (await fileChange("Suggested edit: " + s.label, issue, diff)) close.onclick();
     };
   };
   const SUGGEST_TITLE = "Suggest a change in a visual editor (opens a GitHub issue)";
