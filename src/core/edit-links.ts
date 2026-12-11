@@ -194,6 +194,12 @@ export interface FeedbackKind {
   heading: string;
   /** One line under the heading on what the button does. */
   explain: string;
+  /**
+   * A form field that takes one of the block's facts under another id:
+   * field id → fact (`{ declaration: "block" }`). Fields named like a fact
+   * (`block`, `section`, `source`, `page`, `url`, `content`) need none.
+   */
+  prefill?: Record<string, string>;
 }
 
 /** A new issue of one feedback kind about the block, from the kind's form. */
@@ -210,7 +216,10 @@ export function kindUrl(cfg: BlockActionsConfig, k: FeedbackKind, b: BlockContex
   const q = new URLSearchParams();
   q.set("title", `${k.title}${cfg.content ? ` [${cfg.content}]` : ""}: ${b.section ? `${b.section} — ` : ""}${b.label}`);
   q.set("template", k.template);
-  for (const f of k.fields ?? []) if (values[f]) q.set(f, values[f]);
+  for (const f of k.fields ?? []) {
+    const v = values[k.prefill?.[f] ?? f];
+    if (v) q.set(f, v);
+  }
   return `https://github.com/${cfg.repo}/issues/new?${q}`;
 }
 
@@ -331,7 +340,7 @@ export const BLOCK_URLS_JS = `function faBlockUrls(c, b) {
     var kq = new URLSearchParams();
     kq.set("title", k.title + (c.content ? " [" + c.content + "]" : "") + ": " + (b.section ? b.section + " \u2014 " : "") + b.label);
     kq.set("template", k.template);
-    (k.fields || []).forEach(function (f) { if (values[f]) kq.set(f, values[f]); });
+    (k.fields || []).forEach(function (f) { var v = values[(k.prefill && k.prefill[f]) || f]; if (v) kq.set(f, v); });
     out["kind:" + k.name] = "https://github.com/" + c.repo + "/issues/new?" + kq;
   });
   return out;

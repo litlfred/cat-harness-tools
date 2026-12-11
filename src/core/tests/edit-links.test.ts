@@ -38,6 +38,11 @@ describe("edit-links: one recipe for every page's edit and feedback links (bean 
     expect(q.get("title")).toBe("Question [doc]: Introduction — h-intro");
     expect(q.get("url")).toBe("https://s.test/doc/index.html#h-intro");
     expect(q.has("source")).toBe(false);
+    // A folio's own form may name a fact differently.
+    const lean = { name: "lean-counterexample", template: "lean-counterexample.yml", fields: ["declaration", "snippet"], title: "Lean counterexample", heading: "∀ Lean counterexample", explain: "x", prefill: { declaration: "block" } };
+    const u2 = urls({ ...cfg, feedbackKinds: [lean] }, bb) as unknown as Record<string, string>;
+    expect(u2["kind:lean-counterexample"]).toBe(kindUrl(cfg, lean, bb)!);
+    expect(new URL(u2["kind:lean-counterexample"]!).searchParams.get("declaration")).toBe("h-intro");
   });
 
   test("a single link carries its facts, and edit keeps a plain href for readers without JavaScript", () => {
