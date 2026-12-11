@@ -200,6 +200,29 @@ export interface FeedbackKind {
    * (`block`, `section`, `source`, `page`, `url`, `content`) need none.
    */
   prefill?: Record<string, string>;
+  /**
+   * The form's fields, so the panel can show the form itself (owner,
+   * 2026-12-11: "panel should have nice UI for (semi)structured input that
+   * then gets sent to github issue w/ template"). The reader fills it on
+   * the page; GitHub opens the kind's form with every field filled in, to
+   * submit. Absent: the button opens GitHub's form directly.
+   */
+  form?: FeedbackField[];
+}
+
+/** One field of a feedback kind's form, as the panel draws it. */
+export interface FeedbackField {
+  id: string;
+  label: string;
+  type: "input" | "textarea" | "dropdown" | "markdown";
+  description?: string;
+  placeholder?: string;
+  options?: string[];
+  required?: boolean;
+  /** Monospace: code, commands, output. */
+  mono?: boolean;
+  /** `markdown`: the text shown. */
+  value?: string;
 }
 
 /** A new issue of one feedback kind about the block, from the kind's form. */
@@ -343,6 +366,7 @@ export const BLOCK_URLS_JS = `function faBlockUrls(c, b) {
     (k.fields || []).forEach(function (f) { var v = values[(k.prefill && k.prefill[f]) || f]; if (v) kq.set(f, v); });
     out["kind:" + k.name] = "https://github.com/" + c.repo + "/issues/new?" + kq;
   });
+  out.facts = values;
   return out;
 }`;
 
@@ -471,13 +495,16 @@ export const EDIT_LINKS_RUNTIME = `(() => {
     const c = host.dataset.branch ? Object.assign({}, c0, { branch: host.dataset.branch }) : c0;
     if (!c.repo && !host.dataset.repo) return;
     host.dataset.ready = "1";
-    const label = host.dataset.block || host.dataset.src;
-    const u = faBlockUrls(c, { label: label, source: host.dataset.src, section: host.dataset.sec,
-      line: host.dataset.line ? Number(host.dataset.line) : undefined, repo: host.dataset.repo, page: host.dataset.page || c.page,
-      pageUrl: location.href.split("#")[0] + "#" + encodeURIComponent(label) });
+    const u = urlsOf(host, c);
     const links = host.matches("a[data-fa-link]") ? [host] : host.querySelectorAll("a[data-fa-link]");
     // Only this host's own links: a nested host (a Lean link inside a block's row) fills itself.
     for (const a of links) if ((a === host || a.closest("[data-src]") === host) && u[a.dataset.faLink]) a.href = u[a.dataset.faLink];
+  };
+  const urlsOf = (host, c) => {
+    const label = host.dataset.block || host.dataset.src;
+    return faBlockUrls(c, { label: label, source: host.dataset.src, section: host.dataset.sec,
+      line: host.dataset.line ? Number(host.dataset.line) : undefined, repo: host.dataset.repo, page: host.dataset.page || c.page,
+      pageUrl: location.href.split("#")[0] + "#" + encodeURIComponent(label) });
   };
   const fill = (root) => { addSuggest(root); addKinds(root); for (const h of (root || document).querySelectorAll("[data-src], a[data-fa-link]")) ready(h); };
   // A page that learns its repository later (the folio site reads it from its outline) says so here.
@@ -1142,6 +1169,120 @@ export const EDIT_LINKS_RUNTIME = `(() => {
       a.hidden = true;
     }
   };
+  // ── A feedback kind's form, in the panel ──
+  //
+  // Owner, 2026-12-11: "panel should have nice UI for (semi)structured input
+  // that then gets sent to github issue w/ template". A kind whose config
+  // carries its form opens it here, beside the text: the block's facts are
+  // shown, not asked for; a choice is a row of large buttons, not a menu;
+  // code is monospace. Send opens GitHub's form for the kind with every field
+  // filled in (template=<form> and one parameter per field id), for the
+  // reader to submit. A link too long for GitHub copies its longest fields to
+  // the clipboard, to paste. Ctrl/⌘-click still opens GitHub's form directly.
+  const KIND_CSS = [
+    ".fa-kind-form{display:flex;flex-direction:column;gap:.85rem;margin:.25rem 0 1rem}",
+    ".fa-kind-form h4{margin:0;font-size:1.05rem}",
+    ".fa-kind-form .fk-facts{font-size:.85rem;opacity:.85;margin:0;overflow-wrap:anywhere}",
+    ".fa-kind-form label{display:flex;flex-direction:column;gap:.3rem;font-weight:600}",
+    ".fa-kind-form .fk-help{font-weight:400;font-size:.85rem;opacity:.8}",
+    ".fa-kind-form input,.fa-kind-form textarea{font:inherit;font-weight:400;padding:.55rem .6rem;border:1px solid #8889;border-radius:6px;background:transparent;color:inherit}",
+    ".fa-kind-form textarea{min-height:6rem;resize:vertical}",
+    ".fa-kind-form .fk-mono{font-family:var(--fa-font-mono,Menlo,Consolas,monospace);font-size:.88rem;min-height:8rem}",
+    ".fa-kind-form .fk-chips{display:flex;flex-wrap:wrap;gap:.4rem}",
+    ".fa-kind-form button{min-height:44px;padding:0 .9rem;border:1px solid #8889;border-radius:22px;background:transparent;color:inherit;font:inherit;cursor:pointer}",
+    ".fa-kind-form .fk-chips button[aria-checked=true]{background:var(--link,#0b5cad);border-color:var(--link,#0b5cad);color:#fff}",
+    ".fa-kind-form .fk-row{display:flex;gap:.5rem;flex-wrap:wrap}",
+    ".fa-kind-form .fk-send{background:var(--link,#0b5cad);border-color:var(--link,#0b5cad);color:#fff;font-weight:600}",
+    ".fa-kind-form .fk-status{font-size:.9rem;margin:0}.fa-kind-form .fk-status:empty{display:none}",
+    ".fa-kind-form .fk-bad{border-color:#b3261e}",
+  ].join("");
+  const kindUrlFor = (c, k, facts, vals) => {
+    const q = new URLSearchParams();
+    q.set("title", k.title + (c.content ? " [" + c.content + "]" : "") + ": " + (facts.section ? facts.section + " — " : "") + facts.block);
+    q.set("template", k.template);
+    for (const f of k.fields || []) { const v = facts[(k.prefill && k.prefill[f]) || f]; if (v) q.set(f, v); }
+    for (const id of Object.keys(vals)) if (vals[id]) q.set(id, vals[id]);
+    return "https://github.com/" + c.repo + "/issues/new?" + q;
+  };
+  const kindForm = (a) => {
+    const c = config();
+    const k = ((c && c.feedbackKinds) || []).find((x) => "kind:" + x.name === a.dataset.faLink);
+    const host = a.closest("[data-src]");
+    if (!k || !k.form || !k.form.length || !host || !c.repo) return false;
+    if (!document.getElementById("fa-kind-css")) document.head.append(el("style", { id: "fa-kind-css", textContent: KIND_CSS }));
+    const u = urlsOf(host, c);
+    const facts = Object.assign({}, u.facts, { block: host.dataset.block || host.dataset.src });
+    const prefilled = (id) => !!facts[(k.prefill && k.prefill[id]) || id] && (k.fields || []).includes(id);
+    const form = el("form", { className: "fa-kind-form", noValidate: true });
+    const back = el("button", { type: "button", textContent: "‹ Back" });
+    form.append(el("div", { className: "fk-row" }, [back]), el("h4", { textContent: k.heading }));
+    form.append(el("p", { className: "fk-facts", textContent: "About " + [facts.section, facts.block].filter(Boolean).join(" — ") + ". This is filled in for you." }));
+    const get = {};
+    for (const f of k.form) {
+      if (f.type === "markdown" || prefilled(f.id)) continue;
+      const help = f.description ? el("span", { className: "fk-help", textContent: f.description }) : null;
+      const name = f.label + (f.required ? "" : " (optional)");
+      if (f.type === "dropdown") {
+        const box = el("div", { className: "fk-chips" });
+        box.setAttribute("role", "radiogroup");
+        box.setAttribute("aria-label", f.label);
+        let chosen = "";
+        for (const o of f.options || []) {
+          const b = el("button", { type: "button", textContent: o });
+          b.setAttribute("role", "radio");
+          b.setAttribute("aria-checked", "false");
+          b.onclick = () => { chosen = o; box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", x === b ? "true" : "false")); box.classList.remove("fk-bad"); };
+          box.append(b);
+        }
+        const g = el("div", {}, [el("label", { textContent: name }, help ? [help] : []), box]);
+        get[f.id] = { field: f, value: () => chosen, node: box };
+        form.append(g);
+        continue;
+      }
+      const input = f.type === "textarea" ? el("textarea", { className: f.mono ? "fk-mono" : "" }) : el("input", { type: "text" });
+      if (f.placeholder) input.placeholder = f.placeholder;
+      if (f.mono) input.spellcheck = false;
+      input.oninput = () => input.classList.remove("fk-bad");
+      form.append(el("label", {}, [document.createTextNode(name)].concat(help ? [help] : []).concat([input])));
+      get[f.id] = { field: f, value: () => input.value.trim(), node: input };
+    }
+    const status = el("p", { className: "fk-status" });
+    status.setAttribute("role", "status");
+    const send = el("button", { type: "submit", className: "fk-send", textContent: "Continue on GitHub →" });
+    form.append(el("div", { className: "fk-row" }, [send]), status,
+      el("p", { className: "fk-help", textContent: "GitHub opens this form with everything filled in. Check it there and press Submit new issue. You need a GitHub account." }));
+    const others = Array.from(a.parentElement.children).filter((n) => n !== form && !n.hidden);
+    others.forEach((n) => { n.dataset.fkHid = "1"; n.hidden = true; });
+    const done = () => { form.remove(); others.forEach((n) => { delete n.dataset.fkHid; n.hidden = false; }); a.focus(); };
+    back.onclick = done;
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const vals = {}, missing = [];
+      for (const id of Object.keys(get)) { const v = get[id].value(); vals[id] = v; if (get[id].field.required && !v) { missing.push(get[id].field.label); get[id].node.classList.add("fk-bad"); } }
+      if (missing.length) { status.textContent = "Please fill in: " + missing.join(", ") + "."; return; }
+      let url = kindUrlFor(c, k, facts, vals);
+      if (url.length > 7000) {
+        // Too long for a link: the longest fields go to the clipboard.
+        const long = Object.keys(vals).sort((x, y) => vals[y].length - vals[x].length);
+        const moved = [];
+        while (url.length > 7000 && long.length) { const id = long.shift(); moved.push(id); vals[id] = ""; url = kindUrlFor(c, k, facts, vals); }
+        const text = moved.map((id) => get[id].value()).join("\\n\\n");
+        try { await navigator.clipboard.writeText(text); }
+        catch (err) { status.textContent = "Too long for a link, and the clipboard is blocked: copy your text, then use Ctrl-click on the button to open the form."; return; }
+        status.textContent = "Your " + moved.map((id) => get[id].field.label).join(", ") + " is on the clipboard: paste it into that field on GitHub.";
+      } else status.textContent = "Opened on GitHub. Press Submit new issue there.";
+      window.open(url, "_blank", "noopener");
+    };
+    a.after(form);
+    const first = form.querySelector("textarea, input, .fk-chips button");
+    if (first) first.focus();
+    return true;
+  };
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest('a[data-fa-link^="kind:"]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    if (kindForm(a)) e.preventDefault();
+  });
   document.addEventListener("click", (e) => {
     const a = e.target.closest && e.target.closest('a[data-fa-link="suggest"]');
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;

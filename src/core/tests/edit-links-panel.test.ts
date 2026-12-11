@@ -98,6 +98,48 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     expect(q.textContent).toContain("Ask about this section.");
   });
 
+  test("a kind with its form is filled in the panel, then GitHub opens its form with every field filled in", async () => {
+    const form = [
+      { id: "intro", label: "intro", type: "markdown", value: "Thanks" },
+      { id: "block", label: "Block", type: "input" },
+      { id: "language", label: "Language", type: "dropdown", options: ["Lean", "Rust"], required: true },
+      { id: "code", label: "Code", type: "textarea", mono: true, required: true },
+      { id: "note", label: "Note", type: "input" },
+    ];
+    const kinds = [{ name: "block-reproducer", template: "block-reproducer.yml", fields: ["block", "language", "code", "note"], title: "Reproducer", heading: "🧪 Show it with code", explain: "x", form }];
+    const { w, d, box } = page("<p>No citations.</p>", {}, { repo: "o/r", branch: "b", feedbackKinds: kinds });
+    const opened: string[] = [];
+    (w as unknown as { open: (u: string) => void }).open = (u: string) => { opened.push(u); };
+    (box.querySelector(".ba-trigger") as unknown as HTMLElement).click();
+    await settle(w);
+    (d.querySelector('a[data-fa-link="kind:block-reproducer"]') as unknown as HTMLElement).click();
+    await settle(w);
+    const f = d.querySelector(".fa-kind-form")!;
+    expect(f).not.toBeNull();
+    // The block is filled in for the reader, not asked for.
+    expect(f.querySelectorAll("input, textarea").length).toBe(2);
+    // Required fields are checked before GitHub opens.
+    (f.querySelector(".fk-send") as unknown as HTMLElement).click();
+    await settle(w);
+    expect(opened.length).toBe(0);
+    expect(f.querySelector(".fk-status")!.textContent).toContain("Language");
+    (Array.from(f.querySelectorAll(".fk-chips button")).find((b) => b.textContent === "Rust") as unknown as HTMLElement).click();
+    (f.querySelector("textarea") as unknown as HTMLTextAreaElement).value = "fn main() {}";
+    (f.querySelector(".fk-send") as unknown as HTMLElement).click();
+    await settle(w);
+    expect(opened.length).toBe(1);
+    const q = new URL(opened[0]!).searchParams;
+    expect(q.get("template")).toBe("block-reproducer.yml");
+    expect(q.get("block")).toBe("def:x");
+    expect(q.get("language")).toBe("Rust");
+    expect(q.get("code")).toBe("fn main() {}");
+    expect(q.has("note")).toBe(false);
+    // Back restores the panel's buttons.
+    (Array.from(f.querySelectorAll("button")).find((b) => b.textContent!.includes("Back")) as unknown as HTMLElement).click();
+    expect(d.querySelector(".fa-kind-form")).toBeNull();
+    expect((d.querySelector('a[data-fa-link="kind:block-reproducer"]') as unknown as HTMLElement).hidden).toBe(false);
+  });
+
   test("a block that cites nothing still links the bibliography when the page has one, and lists the page's other languages", () => {
     const { d, box } = page(`<p>No citations.</p></div><div class="fa-block">${CITE}`);
     const alt = d.createElement("link");
