@@ -111,3 +111,13 @@ Feature: Re-ingestion extraction coverage
     Given the library kind's family folio-library-extraction/v1 and its validator node
     When a record is judged by the node kind the validator names
     Then a record the writer's schema accepts passes, and one with an unknown key or a found step with no count fails
+
+  @test:scripts/tests/library/reingest-extraction.test.ts::promotion_keeps_what_the_filed_entry_holds_(re-ingest_pilot,_2026-11-15)::the_licence_and_a_kept_table_transcription_come_into_staging;_staging's_own_files_win
+  Scenario: A re-ingest keeps the filed entry's licence and table transcription in its nodes
+    When an entry is promoted over one that holds a licence and a table transcription the staged tree lacks
+    Then both are copied into staging before its nodes are built, a staged file is never replaced, and summaries and errata stay out
+
+  @test:scripts/tests/library/reingest-extraction.test.ts::promotion_records_the_summaries_kind_(re-ingest_pilot,_2026-11-15)::a_promoted_entry's_summaries_are_recorded_from_its_own_sidecar;_with_none,_nothing_is_claimed
+  Scenario: Promotion records the summaries kind
+    When an entry is promoted and holds a summaries sidecar
+    Then the record's summaries kind is set from it, the other kinds are kept, and with no sidecar nothing is claimed
