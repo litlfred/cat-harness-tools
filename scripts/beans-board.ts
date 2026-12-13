@@ -49,20 +49,33 @@
  * Usage:
  *   bun run cat-harness-tools/scripts/beans-board.ts --repo <checkout> --out <site>/beans \
  *     [--harness <cat-harness dir>] [--repo-web https://github.com/<o>/<r>] \
- *     [--title "<heading>"]
+ *     [--title "<heading>"] [--inline-bodies]
+ *
+ * ## Bean pages are THIN (owner, 2026-12-13)
+ *
+ * A bean page carries its identity, title, status, relations and a one-line
+ * description, and nothing else: it LINKS one shared stylesheet and one shared
+ * script (`assets/bean-page.css`, `assets/bean-page.js`), and the script
+ * fetches the bean's file from `raw.githubusercontent.com` and renders the
+ * body with `lib/bean-body.ts`, the renderer a full page uses. So an edited
+ * bean shows its new text with no republish (owner: *"only need republish for
+ * new beans/bean stats.. updated beans automatic refresh"*), and the board no
+ * longer repeats a 33 KB stylesheet and the bean's body on each of thousands
+ * of pages. `refs.json` tells the script which ids are beans and which paths
+ * resolve. A store that is not on github.com, or `--inline-bodies`, gets the
+ * full self-contained pages.
  *
  * @module scripts/beans-board
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { remark } from "remark";
-import remarkGfm from "remark-gfm";
-import remarkHtml from "remark-html";
 import { join, resolve } from "node:path";
 
 import { detectRepoUrl } from "../src/core/git-refs.js";
 import { readBeans } from "./beans.js";
 import { beanIndexOf } from "./lib/bean-index.ts";
+import { PREVIEW_LIMIT, beanBodySectionHtml, renderMarkdown, type BodyLinkContext } from "./lib/bean-body.ts";
+import { NAVBAR_LINKED } from "./lib/harness-rail.ts";
 import { siteDirFor, siteFileFor } from "../schemas/kg/cat-harness.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
 
@@ -253,7 +266,7 @@ export function beanNode(b: BeanPageInput, title: (id: string) => string | undef
   };
 }
 
-const PREVIEW_LIMIT = 4;
+export type { BodyLinkContext };
 const TYPE_DISPLAY: Record<string, string> = { task: "story", plan: "work plan" };
 const STATUS_RANK: Record<string, number> = { "in-progress": 0, todo: 1, draft: 2, completed: 3, scrapped: 4 };
 const TYPE_RANK: Record<string, number> = { milestone: 0, epic: 1, feature: 2, task: 3, bug: 3 };
@@ -270,137 +283,6 @@ function formatStamp(iso: string | undefined): string {
   if (!iso) return "—";
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
   return m ? `<time datetime="${esc(iso)}">${esc(m[1])} ${esc(m[2])} UTC</time>` : esc(iso);
-}
-
-const LOG_PARA_RE = /^(?:\*\*(?:Progress|Handover|Status)\s+update\b|(?:Progress|Handover|Status)\s+update\s*\(|-\s+\*\*\d{4}-\d{2}-\d{2}T)/i;
-
-/**
- * Separate trailing append-only progress/handover paragraphs from the authored
- * specification body so a long epic's prose stays scannable while every log
- * entry remains accessible right below it.
- */
-function splitTrailingLogs(raw: string): { mainMd: string; logsMd: string[] } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { mainMd: "", logsMd: [] };
-  const blocks = trimmed.split(/\n{2,}/);
-  let cut = blocks.length;
-  while (cut > 0) {
-    const cand = blocks[cut - 1]!.trim();
-    if (!cand || cand.startsWith("#") || cand.startsWith("```") || !LOG_PARA_RE.test(cand)) break;
-    cut--;
-  }
-  return {
-    mainMd: blocks.slice(0, cut).join("\n\n"),
-    logsMd: blocks.slice(cut),
-  };
-}
-
-/**
- * What a bean body may link to, so a reference written as plain text or code
- * (`qou-ijm3`, `PR #10843`, `bef0fa0fc2de`, `QOU/Foo/Bar.lean`) is a link on
- * the rendered page. Owner, 2026-12-04: *"links to bean should be clickable"*.
- */
-export interface BodyLinkContext {
-  /** The page of a bean in this store, relative to the page being drawn, or undefined. */
-  bean: (id: string) => string | undefined;
-  /** The forge address of the repository the beans are about (`https://github.com/<o>/<r>`). */
-  repoWeb?: string;
-  /** A repository path (exact, or a unique suffix) resolved to its forge address, or undefined. */
-  file?: (path: string) => string | undefined;
-}
-
-/** A bean id's shape. Only ids the store holds are linked, so a citation key never is. */
-const BEAN_ID_RE = /\b[a-z][a-z0-9]*-[a-z0-9]{3,8}\b/g;
-/**
- * A pull-request or issue reference: `PR #12`, `PR 1234`, `issue #12`, `#12`, `o/r#12`.
- * Two digits at least for a bare `#n`, so a heading-like `#1` is left alone.
- */
-const FORGE_REF_RE =
-  /\b([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)#(\d+)\b|\b(PRs?|[Pp]ull request|[Ii]ssues?|[Cc]loses|[Ff]ixes|[Rr]esolves)\s+#?(\d{2,})\b|(?<![\w/&#])#(\d{2,})\b/g;
-const SHA_RE = /^[0-9a-f]{7,40}$/;
-const PATH_RE = /^\.?\/?([\w.@+-]+(?:\/[\w.@+-]+)*?)\/?(?::(\d+)(?:-\d+)?)?$/;
-
-type MdNode = { type: string; value?: string; url?: string; title?: null; children?: MdNode[] };
-
-/** The URL one whole reference resolves to, or undefined. */
-function refUrl(text: string, ctx: BodyLinkContext, code: boolean): string | undefined {
-  const t = text.trim();
-  const page = ctx.bean(t);
-  if (page) return page;
-  if (ctx.repoWeb) {
-    FORGE_REF_RE.lastIndex = 0;
-    const m = FORGE_REF_RE.exec(t);
-    if (m && m.index === 0 && m[0].length === t.length) return forgeUrl(m, ctx.repoWeb);
-    if (code && SHA_RE.test(t) && /\d/.test(t) && /[a-f]/.test(t)) return `${ctx.repoWeb}/commit/${t}`;
-  }
-  if (code && ctx.file) {
-    const p = PATH_RE.exec(t);
-    // A bare name (`ACCURACY.md`) resolves only as an exact root path, never by suffix.
-    if (p && (p[1]!.includes("/") || /\.[A-Za-z0-9]+$/.test(p[1]!))) {
-      const u = ctx.file(p[1]!);
-      if (u) return p[2] ? `${u}#L${p[2]}` : u;
-    }
-  }
-  return undefined;
-}
-
-function forgeUrl(m: RegExpExecArray, repoWeb: string): string {
-  if (m[1]) return `https://github.com/${m[1]}/issues/${m[2]}`;
-  if (m[4]) return `${repoWeb}/${/^p/i.test(m[3]!) ? "pull" : "issues"}/${m[4]}`;
-  return `${repoWeb}/issues/${m[5]}`;
-}
-
-/** A text node split into text and links at every bean id and forge reference. */
-function linkText(value: string, ctx: BodyLinkContext): MdNode[] {
-  const hits: { start: number; end: number; url: string }[] = [];
-  for (const m of value.matchAll(BEAN_ID_RE)) {
-    const page = ctx.bean(m[0]);
-    if (page) hits.push({ start: m.index!, end: m.index! + m[0].length, url: page });
-  }
-  if (ctx.repoWeb) {
-    for (const m of value.matchAll(FORGE_REF_RE)) {
-      hits.push({ start: m.index!, end: m.index! + m[0].length, url: forgeUrl(m as RegExpExecArray, ctx.repoWeb) });
-    }
-  }
-  if (hits.length === 0) return [{ type: "text", value }];
-  hits.sort((a, b) => a.start - b.start || b.end - a.end);
-  const out: MdNode[] = [];
-  let at = 0;
-  for (const h of hits) {
-    if (h.start < at) continue;
-    if (h.start > at) out.push({ type: "text", value: value.slice(at, h.start) });
-    out.push({ type: "link", url: h.url, title: null, children: [{ type: "text", value: value.slice(h.start, h.end) }] });
-    at = h.end;
-  }
-  if (at < value.length) out.push({ type: "text", value: value.slice(at) });
-  return out;
-}
-
-/** The remark transform: link references in text and inline code, never inside a link. */
-function linkReferences(ctx: BodyLinkContext) {
-  const walk = (node: MdNode): void => {
-    if (!node.children || node.type === "link" || node.type === "linkReference") return;
-    const next: MdNode[] = [];
-    for (const c of node.children) {
-      if (c.type === "text") next.push(...linkText(c.value ?? "", ctx));
-      else if (c.type === "inlineCode") {
-        const url = refUrl(c.value ?? "", ctx, true);
-        next.push(url ? { type: "link", url, title: null, children: [c] } : c);
-      } else {
-        walk(c);
-        next.push(c);
-      }
-    }
-    node.children = next;
-  };
-  return () => (tree: MdNode) => walk(tree);
-}
-
-function renderMarkdown(md: string, links?: BodyLinkContext): string {
-  if (!md.trim()) return "";
-  let p = remark().use(remarkGfm);
-  if (links) p = p.use(linkReferences(links));
-  return String(p.use(remarkHtml, { sanitize: true }).processSync(md));
 }
 
 /**
@@ -738,6 +620,83 @@ details.bb-more > .bb-log-list {
 `;
 
 /** One bean's page: rendered with no script, and its JSON-LD node embedded. */
+/**
+ * Where a thin bean page gets what it does not carry. All four are URLs the
+ * page uses as written: `rawUrl` absolute (the forge), the rest relative to
+ * the page.
+ */
+export interface BeanShell {
+  /** The bean's file as plain text, e.g. `https://raw.githubusercontent.com/<o>/<r>/<ref>/<file>`. */
+  rawUrl: string;
+  /** The one shared stylesheet ({@link beanPageCss}). */
+  cssHref: string;
+  /** The one shared script (`lib/bean-page-client.ts`, bundled). */
+  scriptHref: string;
+  /** The board's reference table ({@link BeanRefs}): which ids are beans, which paths resolve. */
+  refsHref: string;
+  /** The forge address of the repository the beans are about, for `PR #n` and commit links. */
+  repoWeb?: string;
+}
+
+/**
+ * The board's reference table, one file for every thin page: the bean ids the
+ * store holds, and every repository path a bean body names that resolved to a
+ * forge address when the board was built. A `files` value under the board's
+ * forge address is written relative to it (`blob/HEAD/<path>`); an absolute
+ * URL is used as it is.
+ */
+export interface BeanRefs {
+  $schema: "folio-bean-refs/v1";
+  beans: string[];
+  files: Record<string, string>;
+}
+
+/**
+ * A thin page's JSON-LD: the node's IDENTITY only (thin-page rule, "link,
+ * don't embed"). The whole node, body and relations, is `index.jsonld`.
+ */
+export function beanStub(b: BeanPageInput): Record<string, unknown> {
+  return {
+    "@context": BEAN_CONTEXT,
+    "@id": "./",
+    "@type": "schema:CreativeWork",
+    "dcterms:identifier": b.id,
+    "dcterms:title": b.title,
+    "schema:additionalType": b.type,
+    "schema:creativeWorkStatus": b.status,
+  };
+}
+
+/** One line of the body's prose, for `<meta name="description">`, at most 200 characters. */
+export function beanDescription(b: BeanPageInput): string {
+  const text = b.body
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[`*_>#|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const lead = `${displayType(b.type)}, ${displayStatus(b.status)}.`;
+  const out = text ? `${lead} ${text}` : `${lead} ${b.title}`;
+  return out.length > 200 ? `${out.slice(0, 199).replace(/\s+\S*$/, "")}…` : out;
+}
+
+/** A thin page's body section: empty, named, and filled by the shared script. */
+function shellBody(b: BeanPageInput, sh: BeanShell): string {
+  const file = b.source ? `<a href="${esc(b.source)}">its file on GitHub</a>` : `<a href="${esc(sh.rawUrl)}">its file</a>`;
+  return `<section class="bb-body" aria-live="polite" data-bb-id="${esc(b.id)}" data-bb-src="${esc(sh.rawUrl)}" data-bb-refs="${esc(sh.refsHref)}"${
+    sh.repoWeb ? ` data-bb-repo-web="${esc(sh.repoWeb)}"` : ""
+  }>
+<p class="fa-workplan-empty bb-loading">Loading the bean's text from ${file}.</p>
+<noscript><p>This page loads the bean's text with JavaScript. Read it in ${file}, or as <a href="index.jsonld">JSON-LD</a>.</p></noscript>
+</section>`;
+}
+
+/** The one stylesheet every thin bean page links: what a full page inlines, once. */
+export function beanPageCss(harness: string): string {
+  const workPlan = readFileSync(join(harness, siteDirFor(harness), "assets", "css/work-plan.css"), "utf8");
+  return `${tokenBlock(harness)}\n${STANDALONE_SHELL_CSS}\n${workPlan}\n${BEAN_PAGE_CSS}`;
+}
+
 export function beanPage(
   b: BeanPageInput,
   opts: {
@@ -750,6 +709,14 @@ export function beanPage(
     repoWeb?: string;
     /** Resolves a repository path in the body to its forge address. */
     file?: (path: string) => string | undefined;
+    /**
+     * Draw a THIN page (owner, 2026-12-13: "raw better... only need republish
+     * for new beans/bean stats.. updated beans automatic refresh"): no body
+     * and no stylesheet in the page. The body is fetched from the bean's file
+     * on the forge and rendered by the shared script; the style is the shared
+     * stylesheet. See {@link BeanShell}.
+     */
+    shell?: BeanShell;
   },
 ): string {
   const asset = (p: string) => readFileSync(join(opts.harness, siteDirFor(opts.harness), "assets", p), "utf8");
@@ -843,29 +810,7 @@ export function beanPage(
     repoWeb: opts.repoWeb,
     file: opts.file,
   };
-  const { mainMd, logsMd } = splitTrailingLogs(b.body);
-  const mainBodyHtml = renderMarkdown(mainMd, links);
-  let logsHtml = "";
-  if (logsMd.length > 0) {
-    const newestFirst = [...logsMd].reverse();
-    const visibleLogs = newestFirst.slice(0, PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m, links)}</li>`).join("");
-    const olderLogs = newestFirst.slice(PREVIEW_LIMIT).map((m) => `<li class="bb-log-item">${renderMarkdown(m, links)}</li>`).join("");
-    const extraLogs = newestFirst.length - PREVIEW_LIMIT;
-    logsHtml =
-      `<div class="bb-logs">` +
-      `<h2 class="fa-workplan-panel-title">Progress &amp; handover log (${newestFirst.length})</h2>` +
-      `<ul class="bb-log-list">${visibleLogs}</ul>` +
-      (olderLogs
-        ? `<details class="bb-more">` +
-          `<summary class="fa-workplan-action bb-more-btn">` +
-          `<span class="bb-more-closed">Show all ${newestFirst.length} log entries (+${extraLogs} more)</span>` +
-          `<span class="bb-more-open">Show less</span>` +
-          `</summary>` +
-          `<ul class="bb-log-list">${olderLogs}</ul>` +
-          `</details>`
-        : "") +
-      `</div>`;
-  }
+  const bodyHtml = opts.shell ? "" : beanBodySectionHtml(b.body, links);
 
   const metaRows: [string, string][] = [
     ["Id", `<code>${esc(b.id)}</code>`],
@@ -893,25 +838,30 @@ export function beanPage(
     ? `<span class="bb-breadcrumb-sep" aria-hidden="true">/</span> <span>${linkInline(b.parent)}</span>`
     : "";
 
-  const node = JSON.stringify(beanNode(b, opts.title), null, 2);
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(b.title)} (${esc(b.id)})</title>
-<link rel="alternate" type="application/ld+json" href="index.jsonld">
-<script type="application/ld+json">
-${inlineSafe(node, "script")}
-</script>
-<style>
+  const sh = opts.shell;
+  const node = JSON.stringify(sh ? beanStub(b) : beanNode(b, opts.title), null, 2);
+  const style = sh
+    ? `<link rel="stylesheet" href="${esc(sh.cssHref)}">
+<script src="${esc(sh.scriptHref)}" defer></script>`
+    : `<style>
 ${inlineSafe(tokenBlock(opts.harness), "style")}
 ${STANDALONE_SHELL_CSS}
 </style>
 <style>
 ${inlineSafe(asset("css/work-plan.css"), "style")}
 ${BEAN_PAGE_CSS}
-</style>
+</style>`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(b.title)} (${esc(b.id)})</title>
+${sh ? `<meta name="description" content="${esc(beanDescription(b))}">\n${NAVBAR_LINKED}\n` : ""}<link rel="alternate" type="application/ld+json" href="index.jsonld">
+<script type="application/ld+json">
+${inlineSafe(node, "script")}
+</script>
+${style}
 </head>
 <body>
 <div class="bb-shell">
@@ -924,14 +874,14 @@ ${BEAN_PAGE_CSS}
   <div class="bb-badges">
     <span class="bb-pill is-id">${esc(b.id)}</span>
     <span class="bb-pill is-type is-${esc(b.type)}">${esc(displayType(b.type))}</span>
-    <span class="bb-pill is-status is-${esc(b.status)}">${esc(displayStatus(b.status))}</span>
+    <span data-bb-field="status" class="bb-pill is-status is-${esc(b.status)}">${esc(displayStatus(b.status))}</span>
     ${b.priority ? `<span class="bb-pill is-priority is-prio-${esc(b.priority)}">priority: ${esc(b.priority)}</span>` : ""}
   </div>
   <h1>${esc(b.title)}</h1>
   <div class="bb-toolbar">
     <div class="bb-stamps">
       <span>Created ${formatStamp(b.createdAt)}</span>
-      <span>Updated ${formatStamp(b.updatedAt)}</span>
+      <span>Updated <span data-bb-field="updated_at">${formatStamp(b.updatedAt)}</span></span>
     </div>
     <div class="bb-actions">${actions}</div>
   </div>
@@ -956,10 +906,7 @@ ${sortedChildren.length > 0 ? `<section class="fa-workplan-panel bb-hero" aria-l
   ${collapsibleRelList(sortedChildren, true)}
 </section>` : ""}
 <div class="fa-workplan-panel">
-<section class="bb-body">
-${mainBodyHtml || (!logsHtml ? `<p class="fa-workplan-empty">No description recorded.</p>` : "")}
-${logsHtml}
-</section>
+${sh ? shellBody(b, sh) : `<section class="bb-body">\n${bodyHtml}\n</section>`}
 </div>
 </main>
 </div>
@@ -968,7 +915,33 @@ ${logsHtml}
 `;
 }
 
-function main(): void {
+/** The shared files of a thin board, relative to `--out`. */
+export const BEAN_ASSETS = { css: "assets/bean-page.css", js: "assets/bean-page.js", refs: "refs.json" } as const;
+
+/**
+ * The raw-file base of a bean store on GitHub (`https://raw.githubusercontent.com/<o>/<r>/refs/heads/<ref>`),
+ * or undefined when the store is not on github.com. `raw.githubusercontent.com`
+ * answers any origin (`Access-Control-Allow-Origin: *`) for a public repository.
+ */
+export function rawBaseOf(fileWeb: string | undefined, fileRef: string | undefined): string | undefined {
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(fileWeb ?? "");
+  if (!m || !fileRef) return undefined;
+  return `https://raw.githubusercontent.com/${m[1]}/${m[2]}/refs/heads/${fileRef.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/** `lib/bean-page-client.ts`, bundled for the browser and minified. */
+async function bundleBeanClient(): Promise<string> {
+  const r = await Bun.build({
+    entrypoints: [join(import.meta.dir, "lib", "bean-page-client.ts")],
+    target: "browser",
+    format: "iife",
+    minify: true,
+  });
+  if (!r.success) throw new Error(`beans-board: the bean page script did not bundle: ${r.logs.map(String).join("; ")}`);
+  return await r.outputs[0]!.text();
+}
+
+async function main(): Promise<void> {
   const repo = resolve(arg("repo") ?? process.cwd());
   const out = arg("out");
   if (!out) {
@@ -1011,7 +984,24 @@ function main(): void {
     `${doc.fileWeb}/${verb}/${encodeURI(doc.fileRef)}/${file.split("/").map(encodeURIComponent).join("/")}`;
   // The repository the beans are about, for PR, issue, commit and path links.
   const repoWebBase = repoWeb.replace(/\.git$/, "").replace(/\/$/, "");
-  const files = fileResolver(repo, repoWebBase);
+  const resolveFile = fileResolver(repo, repoWebBase);
+  // Thin pages, unless told otherwise or the store is not on GitHub (no raw host).
+  const rawBase = process.argv.includes("--inline-bodies") ? undefined : rawBaseOf(doc.fileWeb, doc.fileRef);
+  // Every path a body names that resolves, recorded for the browser, which has no tree to resolve against.
+  const resolved: Record<string, string> = {};
+  const files = resolveFile && rawBase
+    ? (p: string) => {
+        const u = resolveFile(p);
+        // Stored relative to the forge address when under it; the script puts it back.
+        if (u) resolved[p] = u.startsWith(`${repoWebBase}/`) ? u.slice(repoWebBase.length + 1) : u;
+        return u;
+      }
+    : resolveFile;
+  if (rawBase) {
+    mkdirSync(join(out, "assets"), { recursive: true });
+    writeFileSync(join(out, BEAN_ASSETS.css), beanPageCss(harness));
+    writeFileSync(join(out, BEAN_ASSETS.js), await bundleBeanClient());
+  }
   for (const it of doc.items) {
     const b: BeanPageInput = {
       ...it,
@@ -1031,9 +1021,26 @@ function main(): void {
         children: children.get(it.id) ?? [],
         repoWeb: repoWebBase,
         file: files,
+        ...(rawBase && it.file
+          ? {
+              shell: {
+                rawUrl: `${rawBase}/${it.file.split("/").map(encodeURIComponent).join("/")}`,
+                cssHref: `../${BEAN_ASSETS.css}`,
+                scriptHref: `../${BEAN_ASSETS.js}`,
+                refsHref: `../${BEAN_ASSETS.refs}`,
+                repoWeb: repoWebBase,
+              },
+            }
+          : {}),
       }),
     );
+    // The browser renders the body; walk it here only to record which paths resolve.
+    if (rawBase && files) renderMarkdown(b.body, { bean: () => undefined, repoWeb: repoWebBase, file: files });
     writeFileSync(join(dir, "index.jsonld"), JSON.stringify(beanNode(b, (id) => titles.get(id)), null, 2) + "\n");
+  }
+  if (rawBase) {
+    const refs: BeanRefs = { $schema: "folio-bean-refs/v1", beans: doc.items.map((i) => i.id).sort(), files: resolved };
+    writeFileSync(join(out, BEAN_ASSETS.refs), JSON.stringify(refs) + "\n");
   }
   const open = beans.filter((b) => b.status === "todo" || b.status === "in-progress" || b.status === "draft").length;
   console.log(
@@ -1041,4 +1048,4 @@ function main(): void {
   );
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();
