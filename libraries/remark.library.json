@@ -17,8 +17,8 @@
   "usedBy": [
     "pipeline/markdown-ast.ts",
     "schemas/ui/render-output.ts",
-    "scripts/beans-board.ts",
     "scripts/journeys/render.ts",
+    "scripts/lib/bean-body.ts",
     "scripts/publish-instance-files.ts"
   ]
 }
