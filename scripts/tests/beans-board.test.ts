@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { BeanNode } from "../beans.ts";
-import { beanNode, beanPage, boardPage, type BeanPageInput } from "../beans-board.ts";
+import { BEAN_ASSETS, beanNode, beanPage, boardPage, rawBaseOf, type BeanPageInput } from "../beans-board.ts";
+import { beanBodySectionHtml, parseBeanFile } from "../lib/bean-body.ts";
 import { BEAN_INDEX_SCHEMA, beanIndexOf } from "../lib/bean-index.ts";
 import { HARNESS_ROOT } from "../lib/roots.ts";
 
@@ -187,5 +188,60 @@ describe("references in a bean body are links (owner, 2026-12-04)", () => {
 
   test("the id in a child or neighbour row is a link too", () => {
     expect(html).toMatch(/bb-rel-row.*<a href="\.\.\/qou-bbbb\/"><code>qou-bbbb<\/code><\/a><\/li>/);
+  });
+});
+
+describe("thin bean pages: the body comes from the forge (owner, 2026-12-13)", () => {
+  const b: BeanPageInput = {
+    id: "x-th01", title: "Thin <one>", status: "todo", type: "task", priority: "normal", parent: "",
+    blocking: [], blockedBy: [], body: "Long **body** that must not be in the page. qou-zzzz", source: "https://example.test/blob/b/x.md",
+  };
+  const shell = {
+    rawUrl: "https://raw.githubusercontent.com/o/r/refs/heads/cat/b/beans/defs/x-th01--t.md",
+    cssHref: `../${BEAN_ASSETS.css}`, scriptHref: `../${BEAN_ASSETS.js}`, refsHref: `../${BEAN_ASSETS.refs}`,
+    repoWeb: "https://github.com/o/r",
+  };
+  const html = beanPage(b, { boardTitle: "Work plan", harness: HARNESS_ROOT, title: () => undefined, children: [], shell });
+
+  test("links the shared stylesheet and script, and inlines neither", () => {
+    expect(html).not.toContain("<style");
+    expect(html).toContain('<link rel="stylesheet" href="../assets/bean-page.css">');
+    expect(html).toContain('<script src="../assets/bean-page.js" defer></script>');
+    expect(html).toContain('<meta name="folio-navbar" content="linked">');
+  });
+
+  test("carries the identity, not the body: JSON-LD stub, static title and a description", () => {
+    expect(html).toContain("<h1>Thin &lt;one&gt;</h1>");
+    expect(html).not.toContain("<strong>body</strong>");
+    expect(html).not.toContain("dcterms:description");
+    expect(html).toContain('"dcterms:identifier": "x-th01"');
+    expect(html).toMatch(/<meta name="description" content="story, todo\. Long body that must not be in the page\./);
+    expect(html).toContain(`data-bb-src="${shell.rawUrl}"`);
+    expect(html).toContain('data-bb-refs="../refs.json"');
+    expect(html).toContain("<noscript>");
+  });
+
+  test("is a few KB, not tens", () => {
+    expect(html.length).toBeLessThan(6000);
+  });
+
+  test("the raw base is the branch on raw.githubusercontent.com, and only for github.com", () => {
+    expect(rawBaseOf("https://github.com/litlfred/qou", "cat/cat-harness/beans")).toBe(
+      "https://raw.githubusercontent.com/litlfred/qou/refs/heads/cat/cat-harness/beans",
+    );
+    expect(rawBaseOf("https://gitlab.com/o/r", "main")).toBeUndefined();
+    expect(rawBaseOf(undefined, "main")).toBeUndefined();
+  });
+
+  test("the browser draws the same body a full page draws", () => {
+    const file = "---\n# x\ntitle: 'It''s new'\nstatus: in-progress\nupdated_at: 2026-12-13T10:00:00Z\n---\n\nSome **text** and qou-aaaa.\n";
+    const { fields, body } = parseBeanFile(file);
+    expect(fields.title).toBe("It's new");
+    expect(fields.status).toBe("in-progress");
+    expect(fields.updated_at).toBe("2026-12-13T10:00:00Z");
+    const links = { bean: (id: string) => (id === "qou-aaaa" ? "../qou-aaaa/" : undefined) };
+    const full = beanPage({ ...b, body }, { boardTitle: "W", harness: HARNESS_ROOT, title: (id) => (id === "qou-aaaa" ? "A" : undefined), children: [] });
+    expect(full).toContain(beanBodySectionHtml(body, links));
+    expect(beanBodySectionHtml(body, links)).toContain('<a href="../qou-aaaa/">qou-aaaa</a>');
   });
 });

@@ -2417,6 +2417,10 @@ export const BASE_GRAPH_TYPOLOGIES: Readonly<Record<string, GraphTypologyDef>> =
       // (`extraction.json`, schemas/library/entry-extraction.ts), written by
       // every re-derive since the reingest record (issue #2186).
       "folio-library-extraction/v1": {},
+      // Where a re-split entry's old page sections and page sentences are now
+      // (`section-map.json`, schemas/library/entry-section-map.ts), written at
+      // promotion so old citations still resolve (owner, 2026-11-15).
+      "folio-library-section-map/v1": {},
       // A recorded meeting or talk, and one transcript per language
       // (bean `folio-assistant-1r0p`, `schemas/library/recording.ts`).
       "folio-recording/v1": {},
