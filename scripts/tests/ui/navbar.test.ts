@@ -33,7 +33,7 @@ import {
 } from "../../lib/navbar.js";
 import { NAVBAR_LINKED, NAVBAR_ROW_CSS, NAVBAR_ROW_INLINE, NAVBAR_ROW_JS, declinesNavbar, expandRail, injectRail, railDataJson, railPageOf, wantsLinkedRail, railModel, withNavbarRow } from "../../lib/harness-rail.js";
 import { injectRailOnce } from "../../lib/rail-once.js";
-import { HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, contentsTreeOf, documentIndexOf, liveRows, numberedHeading, visualiserLabelOf, wireNavResize } from "../../lib/navbar.js";
+import { HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, contentsTreeOf, documentIndexOf, liveRows, numberedHeading, visualiserLabelOf, wireNavFolds, wireNavResize } from "../../lib/navbar.js";
 import { BLANK_AVATAR } from "../../../schemas/ui/blank-avatar.js";
 import { thinPageHtml } from "../../thin-page.js";
 import {
@@ -279,6 +279,20 @@ describe("at rest it is a strip, and opens three ways", () => {
     expect(NAV_COLLAPSED_PX).toBe(NAV_PAD_PX * 2 + NAV_GLYPH_PX);
     expect(css).toContain(`width:${NAV_COLLAPSED_PX}px`);
     expect(css).toContain(`body{padding-inline-start:${NAV_COLLAPSED_PX}px}`);
+  });
+
+  it("a fold's triangle is big enough to see and to tap (owner, 2026-12-14)", () => {
+    // "triangels are small and hard to see. hard to click on touch schreen".
+    // An 18px glyph at full ink, a 28px button, and an invisible ::before that
+    // widens the target to 44 x 44 (SC 2.5.5).
+    expect(css).toContain("min-width:28px;min-height:28px;font-size:18px");
+    expect(css).toContain(".fa-nav-twisty::before{content:\"\";position:absolute;inset:-8px}");
+    expect(css).toMatch(/cursor:pointer;opacity:1\}/);
+    // On a touch screen a folding row is 44px tall, so the target stays inside it.
+    expect(css).toContain("@media (pointer:coarse){.fa-nav-row--fold>a,.fa-nav-row--fold>.fa-nav-dead{min-height:44px");
+    // A folding row with no link toggles from anywhere on it.
+    expect(css).toContain(".fa-nav-row--fold>.fa-nav-dead{cursor:pointer}");
+    expect(wireNavFolds.toString()).toContain(".fa-nav-row--fold > .fa-nav-dead");
   });
 
   it("mirrors on a right-to-left page: no physical left or right edge (owner, 2026-11-12)", () => {

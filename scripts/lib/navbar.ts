@@ -613,9 +613,22 @@ export function navbarCss(): string {
     `.fa-nav-kids .fa-nav-kids .fa-nav-kids .fa-nav-row--fold>.fa-nav-twisty{--fa-nav-twisty-x:74px}`,
     `.fa-nav-row--fold>a,.fa-nav-row--fold>.fa-nav-dead{overflow:hidden}`,
     `.fa-nav-row--fold>a .fa-nav-label,.fa-nav-row--fold>.fa-nav-dead .fa-nav-label{overflow:hidden}`,
-    `.fa-nav-twisty{display:none;align-items:center;justify-content:center;min-width:24px;min-height:24px;`,
-    `margin-inline-end:${NAV_PAD_PX - 4}px;padding:0;background:none;border:0;border-radius:4px;color:inherit;cursor:pointer;opacity:.75}`,
+    // BIG ENOUGH TO SEE AND TO TAP (owner, 2026-12-14: *"triangels are small
+    // and hard to see. hard to click on touch schreen"*). The glyph is 18px at
+    // full ink, not 13px at .75. The button stays 28px so no mark or label
+    // moves, and an invisible ::before widens what it answers to 44 x 44 (::after is its tooltip) (SC
+    // 2.5.5), reaching over the indent and the mark beside it, which have no
+    // action of their own.
+    `.fa-nav-twisty{display:none;align-items:center;justify-content:center;min-width:28px;min-height:28px;font-size:18px;line-height:1;`,
+    `margin-inline-end:${NAV_PAD_PX - 4}px;padding:0;background:none;border:0;border-radius:4px;color:inherit;cursor:pointer;opacity:1}`,
+    `.fa-nav-twisty::before{content:"";position:absolute;inset:-8px}`,
     `.fa-nav-twisty:hover,.fa-nav-twisty:focus-visible{opacity:1;background:var(--fa-nav-hover)}`,
+    // On a touch screen each folding row is a full 44px tall, so the target
+    // above never reaches into the row before or after it, and the glyph grows.
+    `@media (pointer:coarse){.fa-nav-row--fold>a,.fa-nav-row--fold>.fa-nav-dead{min-height:44px;box-sizing:border-box}`,
+    `.fa-nav-twisty{font-size:22px}}`,
+    // A folding row that goes nowhere toggles from anywhere on it.
+    `.fa-nav-row--fold>.fa-nav-dead{cursor:pointer}`,
     `.fa-nav-twisty>span{display:inline-block;transition:transform .12s}`,
     `.fa-nav-twisty[aria-expanded="true"]>span{transform:rotate(90deg)}`,
     // RIGHT-TO-LEFT (owner, 2026-11-12: *"in RTL, the LHS navbar needs to be
@@ -1067,7 +1080,13 @@ export function wireNavFolds(doc: Document): void {
       setPop(pop, pop.getAttribute("aria-expanded") !== "true");
       return;
     }
-    const b = t && typeof t.closest === "function" ? t.closest("button.fa-nav-twisty") : null;
+    let b = t && typeof t.closest === "function" ? t.closest("button.fa-nav-twisty") : null;
+    // A folding row with no link of its own is all toggle (owner, 2026-12-14:
+    // the chevron alone was too small to tap).
+    if (!b && t && typeof t.closest === "function") {
+      const dead = t.closest(".fa-nav-row--fold > .fa-nav-dead");
+      b = dead && dead.parentElement ? dead.parentElement.querySelector(":scope > button.fa-nav-twisty") : null;
+    }
     if (!b) return;
     const list = doc.getElementById(b.getAttribute("aria-controls") || "");
     if (!list) return;
