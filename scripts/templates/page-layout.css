@@ -43,6 +43,8 @@ body:has(.fa-page-bar) .fa-glass-band:not([data-fa-band-tools]){display:none!imp
 .fa-page-foot a{color:var(--fa-pl-link)}
 /* Not stuck, on a narrow screen the bar's title would sit under the Folio tab (top middle): the bar leaves the tab its row, as a viewer reserves it. */
 @media (max-width:49.99rem){body:has(.fa-glass-handle):not(:has(.fa-nav-icons .fa-nav-folio)) .fa-page-bar{padding-top:2.25rem}}
+/* ONE ROW ON A PHONE (qou-uimb, 2026-12-11): at 390 px the title, search and language picker wrapped onto two rows, ~50 px of the first screen. Without a document name the title shrinks and wraps inside its own box instead. */
+@media (max-width:40rem){.fa-page-bar:not(:has(.fa-page-bar-doc)){flex-wrap:nowrap}.fa-page-bar:not(:has(.fa-page-bar-doc)) .fa-page-bar-home{flex:1 1 auto;min-width:0;max-width:none;white-space:normal;line-height:1.25}}
 @media (max-width:40rem){.fa-page-bar{padding:.5rem .75rem}.fa-page-main{padding:.75rem .75rem 2rem}.fa-page-main h1{font-size:var(--fa-text-lg,1.25rem)}.fa-page-foot{padding:1rem .75rem}}
 /* THE RAIL SCROLLS ITSELF, NEVER THE PAGE (owner, 2026-11-17: "When the pointer is over the navbar/rail and you scroll, the page scrolls, not the
    navbar"). The rail (`navbar.css`) is `overflow:hidden` with only its middle region scrolling, so a wheel over its top or bottom, or past the end of

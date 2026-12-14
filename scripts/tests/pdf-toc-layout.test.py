@@ -511,5 +511,33 @@ def main() -> int:
     return 1 if failed else 0
 
 
+def test_lists_of_figures_tables_and_boxes_are_not_contents():
+    # 10665-75211 (re-ingest pilot, 2026-11-15): its Part 1 contents pages
+    # carry "Chapters", "Annexes", then "Figures", "Boxes" and "Tables", and
+    # their captions were read as sections. Only the chapters and annexes are.
+    contents = [ln(2, 40, "Contents", size=14, bold=True), ln(2, 60, "Chapters", bold=True)]
+    entries = [("1. National context for eHealth", 1), ("2. Framework for a national eHealth vision", 4)]
+    for i, (t, pg) in enumerate(entries):
+        contents.append(ln(2, 80 + 20 * i, f"{t} {'.' * 20} {pg}"))
+    contents.append(ln(2, 140, "Annexes", bold=True))
+    contents.append(ln(2, 160, f"A. Examples of eHealth {'.' * 20} 6"))
+    contents.append(ln(2, 200, "Figures", bold=True))
+    for i, (t, pg) in enumerate([("1. National context for eHealth development", 2), ("2. eHealth components", 5)]):
+        contents.append(ln(2, 220 + 20 * i, f"{t} {'.' * 20} {pg}"))
+    contents.append(ln(2, 280, "Boxes", bold=True))
+    contents.append(ln(2, 300, f"1. Examples of eHealth outcomes {'.' * 20} 3"))
+    page3 = [ln(3, 60, "Tables", bold=True)] + [
+        ln(3, 80 + 20 * i, f"{t} {'.' * 20} {pg}")
+        for i, (t, pg) in enumerate([("1. Examples of the impact of eHealth", 2), ("2. Context and focus", 5), ("3. Role of components", 5),
+                                     ("4. Governance functions", 6), ("5. Stakeholder roles", 6)])]
+    lines = [ln(1, 100, "A Toolkit", size=20)] + contents + page3
+    for t, pg in entries + [("A. Examples of eHealth", 6)]:
+        lines += [ln(pg + 3, 80, t, size=14, bold=True)] + body(pg + 3, 120, 3)
+    titles = [h.title for h in H.contents_headings(lines)]
+    assert titles == ["National context for eHealth", "Framework for a national eHealth vision", "Examples of eHealth"], titles
+    assert H.RE_LIST_TITLE.match("List of tables") and H.RE_LIST_TITLE.match("Liste des figures")
+    assert not H.RE_LIST_TITLE.match("Tables and figures in the annex 12")
+
+
 if __name__ == "__main__":
     sys.exit(main())

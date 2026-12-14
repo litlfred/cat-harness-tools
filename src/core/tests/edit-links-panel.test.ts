@@ -26,12 +26,12 @@ const REAL = {
   ],
 };
 
-function page(body: string, fetched: Record<string, unknown> = {}) {
+function page(body: string, fetched: Record<string, unknown> = {}, cfg: Record<string, unknown> = { repo: "o/r", branch: "b" }) {
   const w = new HD!.Window({ url: "https://example.test/en/doc/" });
   const d = w.document;
   d.body.innerHTML = `<div class="main-content"><div class="fa-block"><p><a id="def:x"></a>` +
     compactActionsHtml({ label: "def:x", source: "folio/p/c/x.md" }) + `</p>${body}</div></div>`;
-  d.head.innerHTML = `<script type="application/json" id="fa-edit-cfg">{"repo":"o/r","branch":"b"}</script>`;
+  d.head.innerHTML = `<script type="application/json" id="fa-edit-cfg">${JSON.stringify(cfg)}</script>`;
   const seen: string[] = [];
   const fetch = (u: string) => {
     seen.push(String(u));
@@ -62,6 +62,82 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     const plain = page("<p>No citations.</p>");
     (plain.box.querySelector(".ba-trigger") as unknown as HTMLElement).click();
     expect(Array.from(plain.d.querySelectorAll(".bp-tab")).some((t) => t.textContent!.includes("Refs"))).toBe(false);
+  });
+
+  test("reopening the panel keeps ONE suggest link (owner, 2026-12-11: \"why two suggest a change?\")", async () => {
+    const { w, d, box } = page("<p>No citations.</p>");
+    const trigger = box.querySelector(".ba-trigger") as unknown as HTMLElement;
+    for (let i = 0; i < 3; i++) {
+      trigger.click();
+      await settle(w);
+      (d.querySelector(".fa-block-panel .bp-close, .fa-block-panel [aria-label=Close]") as unknown as HTMLElement | null)?.click();
+      await settle(w);
+    }
+    trigger.click();
+    await settle(w);
+    expect(d.querySelectorAll('a[data-fa-link="suggest"]').length).toBe(1);
+  });
+
+  test("the folio's feedback kinds are one button each, in order, replacing the one 📣 link, and stay one set on reopening", async () => {
+    const kinds = [
+      { name: "block-question", template: "block-question.yml", fields: ["block"], title: "Question", heading: "❓ Ask a question", explain: "Ask about this section." },
+      { name: "block-error", template: "block-error.yml", fields: ["block"], title: "Error", heading: "⚠ Report an error", explain: "Something is wrong." },
+    ];
+    const { w, d, box } = page("<p>No citations.</p>", {}, { repo: "o/r", branch: "b", feedbackKinds: kinds });
+    const trigger = box.querySelector(".ba-trigger") as unknown as HTMLElement;
+    trigger.click();
+    await settle(w);
+    trigger.click();
+    await settle(w);
+    const shown = Array.from(d.querySelectorAll(".fa-block-panel a[data-fa-link]")).filter((a) => !(a as unknown as HTMLElement).hidden);
+    expect(shown.map((a) => (a as unknown as HTMLElement).dataset.faLink)).toEqual(["suggest", "kind:block-question", "kind:block-error", "edit"]);
+    const q = d.querySelector('a[data-fa-link="kind:block-question"]')!;
+    expect(q.getAttribute("href")).toContain("https://github.com/o/r/issues/new?");
+    expect(q.getAttribute("href")).toContain("template=block-question.yml");
+    expect(q.textContent).toContain("Ask a question");
+    expect(q.textContent).toContain("Ask about this section.");
+  });
+
+  test("a kind with its form is filled in the panel, then GitHub opens its form with every field filled in", async () => {
+    const form = [
+      { id: "intro", label: "intro", type: "markdown", value: "Thanks" },
+      { id: "block", label: "Block", type: "input" },
+      { id: "language", label: "Language", type: "dropdown", options: ["Lean", "Rust"], required: true },
+      { id: "code", label: "Code", type: "textarea", mono: true, required: true },
+      { id: "note", label: "Note", type: "input" },
+    ];
+    const kinds = [{ name: "block-reproducer", template: "block-reproducer.yml", fields: ["block", "language", "code", "note"], title: "Reproducer", heading: "🧪 Show it with code", explain: "x", form }];
+    const { w, d, box } = page("<p>No citations.</p>", {}, { repo: "o/r", branch: "b", feedbackKinds: kinds });
+    const opened: string[] = [];
+    (w as unknown as { open: (u: string) => void }).open = (u: string) => { opened.push(u); };
+    (box.querySelector(".ba-trigger") as unknown as HTMLElement).click();
+    await settle(w);
+    (d.querySelector('a[data-fa-link="kind:block-reproducer"]') as unknown as HTMLElement).click();
+    await settle(w);
+    const f = d.querySelector(".fa-kind-form")!;
+    expect(f).not.toBeNull();
+    // The block is filled in for the reader, not asked for.
+    expect(f.querySelectorAll("input, textarea").length).toBe(2);
+    // Required fields are checked before GitHub opens.
+    (f.querySelector(".fk-send") as unknown as HTMLElement).click();
+    await settle(w);
+    expect(opened.length).toBe(0);
+    expect(f.querySelector(".fk-status")!.textContent).toContain("Language");
+    (Array.from(f.querySelectorAll(".fk-chips button")).find((b) => b.textContent === "Rust") as unknown as HTMLElement).click();
+    (f.querySelector("textarea") as unknown as HTMLTextAreaElement).value = "fn main() {}";
+    (f.querySelector(".fk-send") as unknown as HTMLElement).click();
+    await settle(w);
+    expect(opened.length).toBe(1);
+    const q = new URL(opened[0]!).searchParams;
+    expect(q.get("template")).toBe("block-reproducer.yml");
+    expect(q.get("block")).toBe("def:x");
+    expect(q.get("language")).toBe("Rust");
+    expect(q.get("code")).toBe("fn main() {}");
+    expect(q.has("note")).toBe(false);
+    // Back restores the panel's buttons.
+    (Array.from(f.querySelectorAll("button")).find((b) => b.textContent!.includes("Back")) as unknown as HTMLElement).click();
+    expect(d.querySelector(".fa-kind-form")).toBeNull();
+    expect((d.querySelector('a[data-fa-link="kind:block-reproducer"]') as unknown as HTMLElement).hidden).toBe(false);
   });
 
   test("a block that cites nothing still links the bibliography when the page has one, and lists the page's other languages", () => {
