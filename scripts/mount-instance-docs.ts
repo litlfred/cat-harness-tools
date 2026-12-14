@@ -781,6 +781,9 @@ function foreignScope(platformBase: string, instance?: string): ForeignScope {
   return s;
 }
 
+/** The narrow-viewport rules every railed page links: wide content scrolls in its own box, never the page. */
+export const NARROW_VIEWPORT_CSS_FILE = "assets/css/narrow-viewport.css";
+
 /** The attribute marking the platform UI a foreign page loads, so a second pass adds none. */
 export const PLATFORM_UI_ATTR = "data-fa-platform-ui";
 
@@ -810,6 +813,11 @@ export function withPlatformUi(html: string, chromeRoot: string, platformBase?: 
   const tags =
     (platformBase ? `<meta name="fa-platform-base" content="${platformBase.replace(/"/g, "&quot;")}" ${PLATFORM_UI_ATTR}>` : "") +
     `<link rel="stylesheet" href="${chromeRoot}/assets/css/docs-ui.css" ${PLATFORM_UI_ATTR}>` +
+    // The narrow-viewport rules too (bean `2r2n`): a theme page links them from
+    // its head, and a standalone page that got only docs-ui panned sideways on
+    // a phone (a paper's one-page `index.hydrated.html`, 2047 px wide at 412;
+    // owner, 2026-12-14, the site on a phone, qou bean `uimb`).
+    `<link rel="stylesheet" href="${chromeRoot}/${NARROW_VIEWPORT_CSS_FILE}" ${PLATFORM_UI_ATTR}>` +
     `<script src="${chromeRoot}/assets/js/docs-ui.js" defer ${PLATFORM_UI_ATTR}></script>`;
   // And the reader's saved scheme, before first paint: the light bulb sets it
   // on any page of the site, and without this a folio's page painted in the
@@ -869,7 +877,7 @@ export function withPinnedData(html: string, toRoot: string): string {
  *
  * The rail's shared DATA (`assets/navbar/rail-*.js`, `row-*.js`) is already
  * written into the site, and the scheme snippet is inlined
- * (`withSavedScheme`), so these six files are the rest of it.
+ * (`withSavedScheme`), so these seven files are the rest of it.
  */
 export const PINNED_CHROME_FILES: readonly string[] = [
   "assets/js/navbar.js",
@@ -878,6 +886,7 @@ export const PINNED_CHROME_FILES: readonly string[] = [
   "assets/css/navbar-row.css",
   "assets/js/docs-ui.js",
   "assets/css/docs-ui.css",
+  NARROW_VIEWPORT_CSS_FILE,
 ];
 
 /**
