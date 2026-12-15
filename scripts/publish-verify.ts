@@ -50,7 +50,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 
 import jsonld from "jsonld";
 
@@ -565,6 +565,26 @@ export const SEARCH_COVERAGE_FLOOR = 0.5;
 /** What `head_custom.html` writes on a page whose front matter sets `search_exclude: true` (#2233). */
 export const SEARCH_EXCLUDE_MARKER = '<meta name="fa-search-exclude" content="true">';
 
+/** The manifest's `base` when the split's files were moved off the site (`search-offload.ts`), else undefined. */
+function offloadedTo(dir: string): string | undefined {
+  try {
+    const m = JSON.parse(readFileSync(join(dir, SCOPES_DIR, "manifest.json"), "utf-8")) as SearchManifest;
+    return typeof m.base === "string" && m.base !== "" ? m.base : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The locales the split's manifest says it did not index, or none when there is no readable manifest. */
+function readManifestLocales(dir: string): string[] {
+  try {
+    const m = JSON.parse(readFileSync(join(dir, SCOPES_DIR, "manifest.json"), "utf-8")) as SearchManifest;
+    return Array.isArray(m.unindexedLocales) ? m.unindexedLocales.filter((l) => typeof l === "string" && l !== "") : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The site search index is a DOWNSTREAM output (bean `fq5u`): Jekyll writes
  * it implicitly, nothing checked it, and an empty one would have shipped
@@ -590,7 +610,16 @@ export const SEARCH_INDEX: Verifier = {
     // a page the index failed to cover, so it is not in the denominator. It
     // is COUNTED, so a mass exclusion is visible rather than silent.
     let excluded = 0;
+    // A page under a locale the split does not index (`unindexedLocales`,
+    // owner 2026-12-15: "remove non-EN search") searches the source
+    // language's scope: not a page this index failed to cover either.
+    const unindexed = new Set(readManifestLocales(dir));
+    let otherLocale = 0;
     const boxPages = treeFiles(dir, ".html").filter((f) => {
+      if (unindexed.has(relative(dir, f).split(sep)[0]!)) {
+        otherLocale += 1;
+        return false;
+      }
       const html = readFileSync(f, "utf-8");
       if (!html.includes('id="search-input"')) return false;
       if (html.includes(SEARCH_EXCLUDE_MARKER)) {
@@ -599,9 +628,10 @@ export const SEARCH_INDEX: Verifier = {
       }
       return true;
     });
-    if (boxPages.length === 0 && excluded === 0) throw new Error("no page in the tree carries the theme's search box");
+    if (boxPages.length === 0 && excluded === 0 && otherLocale === 0) throw new Error("no page in the tree carries the theme's search box");
     const file = join(dir, SEARCH_INDEX_PATH);
     const at = SEARCH_INDEX_PATH;
+    if (!existsSync(file) && offloadedTo(dir)) return { checked: 0, outOfScope: 1, findings: [], note: `kept off the site, at ${offloadedTo(dir)} (search-offload): not verified here` };
     if (!existsSync(file)) return { checked: 1, outOfScope: 0, findings: [{ verifier: id, file: at, detail: `missing — ${boxPages.length} page(s) offer a search box that would search nothing` }] };
     let data: unknown;
     try {
@@ -636,7 +666,7 @@ export const SEARCH_INDEX: Verifier = {
     for (const u of dangling.slice(0, 20)) findings.push({ verifier: id, file: at, detail: `indexes ${u}, which is not in the tree` });
     if (dangling.length > 20) findings.push({ verifier: id, file: at, detail: `…and ${dangling.length - 20} more indexed page(s) not in the tree` });
     if (pages.size < SEARCH_COVERAGE_FLOOR * boxPages.length)
-      findings.push({ verifier: id, file: at, detail: `indexes ${pages.size} page(s) while ${boxPages.length} offer a search box (${excluded} more are excluded from search on purpose) — below the ${SEARCH_COVERAGE_FLOOR} floor, so the index is truncated or stale` });
+      findings.push({ verifier: id, file: at, detail: `indexes ${pages.size} page(s) while ${boxPages.length} offer a search box (${excluded} more are excluded from search on purpose, ${otherLocale} search the source language) — below the ${SEARCH_COVERAGE_FLOOR} floor, so the index is truncated or stale` });
     return { checked: 1, outOfScope: 0, findings };
   },
 };
@@ -715,6 +745,9 @@ export const SEARCH_SCOPES: Verifier = {
     } catch (e) {
       return { checked: 1, outOfScope: 0, findings: [{ verifier: id, file: manifestAt, detail: `not JSON: ${(e as Error).message}` }] };
     }
+    // Offloaded (search-offload): the scope files are on the store the manifest's
+    // `base` names, not in this tree, so the partition is judged before the move.
+    if (manifest.base) return { checked: 0, outOfScope: 1, findings: [], note: `scope files kept off the site, at ${manifest.base}: not verified here` };
     const findings: Finding[] = [];
     const text = readFileSync(source, "utf-8");
     const hash = createHash("sha256").update(text).digest("hex");

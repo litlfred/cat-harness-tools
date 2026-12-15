@@ -129,6 +129,7 @@ import { reviewSiteSize, SITE_SIZE_FILE } from "./site-size.ts";
 import { langTabs, UN_LOCALES } from "./lib/lang-tabs.ts";
 import { writeLocaleFallback404 } from "./lib/locale-fallback-404.ts";
 import { describeSplit, SCOPES_DIR, SOURCE_PATH as SEARCH_SOURCE, splitSite } from "./search-split.ts";
+import { offloadSearch } from "./search-offload.ts";
 import { PREVIEW_PREFIX, PREVIEW_PREFIXES, previewPath } from "./lib/preview-prefix.ts";
 import { rootPublishKeep } from "./lib/root-prune.ts";
 import { applyPreset, PRESET_NAME, skipReason } from "./lib/site-presets.ts";
@@ -1729,6 +1730,15 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
   console.log(`qa: the build's reports are shown on ${placed.length ? placed.join(", ") : "no QA page (this site holds none)"}`);
 
   o.beforePublish?.(site);
+
+  // The search indexes leave the site for the layer's declared branch store,
+  // read back from raw GitHub (owner, 2026-12-15: off gh-pages, "use existing
+  // infra"; `search-offload.ts`). A root publish only: a preview serves the
+  // split it built, and a layer that declares no store keeps search in the site.
+  if (o.publish && !staging) {
+    const off = offloadSearch(site, root);
+    console.log(off.state === "offloaded" ? `search: ${off.files} file(s), ${(off.bytes / 1e6).toFixed(1)} MB, read from ${off.base}` : `search: kept in the site — ${off.reason}`);
+  }
 
   // The size review (owner, 2026-11-10: "add size review as part of authoring process"):
   // advisory, printed on every build, its report beside the build and never in the site.
