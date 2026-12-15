@@ -293,10 +293,14 @@ describe("a document page's bar names the document — owner, 2026-12-04", () =>
     expect(documentTitleOf(`<html><body><h1>Landing</h1></body></html>`)).toBeUndefined();
   });
 
-  test("the bar reads 'site: document', and the locale slot stays last", () => {
+  test("the bar names the document alone, a link to its top, with no site name before it (owner, 2026-12-15), and the locale slot stays last", () => {
     const out = withSiteBar(DOC("Ring Theory"), { toRoot: "../..", title: "mathlib4", document: "Ring Theory" });
-    expect(out).toMatch(/<a class="fa-page-bar-home" href="..\/..\/">mathlib4<\/a><span class="fa-page-bar-doc"><span aria-hidden="true">: <\/span>Ring Theory<\/span><span class="fa-page-bar-locale"/);
-    expect(withSiteBar(DOC("Ring Theory"), { toRoot: "../..", title: "mathlib4" })).not.toContain("fa-page-bar-doc");
+    expect(out).toMatch(/<a class="fa-page-bar-doc" href="#top" title="Ring Theory">Ring Theory<\/a><span class="fa-page-bar-locale"/);
+    expect(out).not.toContain("fa-page-bar-home");
+    expect(out).not.toContain(">mathlib4<");
+    const site = withSiteBar(DOC("Ring Theory"), { toRoot: "../..", title: "mathlib4" });
+    expect(site).not.toContain("fa-page-bar-doc");
+    expect(site).toContain('<a class="fa-page-bar-home" href="../../">mathlib4</a>');
   });
 
   test("the layout puts the language picker at the bar's far end", () => {
