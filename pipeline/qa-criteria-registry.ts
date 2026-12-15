@@ -2262,6 +2262,61 @@ const DEVILS_ADVOCATE: QaCriterionDefinition[] = [
   { id: "da-referee-verdict", domain: "devils-advocate", description: "Block-level rollup; carries the 'verdict' field + the strongest objection in 'referee_argument'.", default_severity: "major", depends_on: ["md", "ts", "lean"], automated: false }
 ];
 
+// ── Domain: misstatement ────────────────────────────────────────
+//
+// Owner, 2026-12-15: a QA audit that asks of every KG node "are there
+// misstatements in this node?", as a general process and criterion with
+// overlays per instance. Found by hand first: a paper named a two-component
+// link a "Whitehead-pair" that a census lookup shows is a different 2-bridge
+// link. Nothing in the sweep asked that question, because every existing
+// criterion reads a node against its own declarations (its schema, its
+// siblings, its proof), and a misnamed object is consistent with all of them.
+//
+// THE QUESTION is about assertions of fact the node makes about something
+// outside itself — the name or identity of an object, a quoted value, an
+// attribution to a source, a count or date, what another node says — checked
+// against an AUTHORITY for that kind of assertion (a computation, a registry,
+// the cited source), never against the node's own say-so.
+//
+// THE RUBRIC is not here. The process, the assertion kinds, the verdict
+// codes and the independence rule are core's skill `misstatement-audit`
+// (folio-assistant-core, skills/review/misstatement-audit.md). Overlays —
+// which authority answers which assertion kind in one instance's subject
+// (knot and link censuses for a mathematics folio, code systems for a DAK) —
+// are skills of the instances that know those authorities, and any part of
+// an overlay a script can settle is its own automated criterion, declared
+// here with `checker_contributed` and scoped by `adapters` / `profiles`.
+//
+// `automated: false`: whether a sentence asserts something false about the
+// world is a judgement. A lookup can say a link is b(14,3); only a reader can
+// say the sentence called it something else. Agent-adjudicated, by a reviewer
+// who did not write the node.
+//
+// Overlap, said once: `da-false-claim` asks whether the node's PRINCIPAL
+// proposition is false, adversarially; `da-citation-misuse` whether a cited
+// work supports what it is cited for. This criterion reads every factual
+// assertion the node makes along the way. A finding that is also one of
+// those is recorded here and names the other id, not adjudicated twice.
+
+const MISSTATEMENT: QaCriterionDefinition[] = [
+  {
+    id: "misstatement",
+    domain: "misstatement",
+    description:
+      "Are there misstatements in this node? Every assertion of fact it makes " +
+      "about something outside itself — an object's name or identity, a " +
+      "quoted value, an attribution, a count or date, what another node says — " +
+      "is true when checked against an authority for that kind of assertion " +
+      "(a computation, a registry, the cited source), not against the node " +
+      "itself. Agent-adjudicated by a reviewer who did not author the node; " +
+      "each finding names the assertion, the authority consulted and what it " +
+      "returned. Process and verdict codes: core skill `misstatement-audit`.",
+    default_severity: "major",
+    depends_on: ["md", "ts"],
+    automated: false,
+  },
+];
+
 // ── Domain: expo (Milnor exposition raters) ─────────────────────
 //
 // Agent-judged exposition criteria held to John Milnor's expository
@@ -2703,6 +2758,7 @@ export const QA_CRITERIA_REGISTRY: QaCriterionDefinition[] = [
   ...BIBLIOGRAPHY,
   ...SCRIPT_QUALITY,
   ...DEVILS_ADVOCATE,
+  ...MISSTATEMENT,
   ...EXPO,
   ...DAK,
   ...TRAP,
