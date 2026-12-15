@@ -192,3 +192,48 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     expect(real.querySelector("details.bp-ref-more")!.textContent).toContain("Theorem 2");
   });
 });
+
+// Owner, 2026-12-15: "triple dots to hard to see. also not on the top of the
+// paper. I also don't want this translation deail in paper title area b/c
+// should be under [...]".
+describe.skipIf(!HD)("the page's own ⋮ at its title", () => {
+  function titled(withH1 = true) {
+    const w = new HD!.Window({ url: "https://example.test/en/doc/" });
+    const d = w.document;
+    d.body.innerHTML = `<div class="main-content">${withH1 ? "<h1>The Paper</h1>" : ""}` +
+      `<div class="fa-translation-badges"><span>6/6 languages</span></div>` +
+      `<div class="fa-block"><p><a id="def:x"></a>` + compactActionsHtml({ label: "def:x", source: "folio/p/c/x.md" }) + `</p><p>Text.</p></div></div>`;
+    d.head.innerHTML = `<script type="application/json" id="fa-edit-cfg">{"repo":"o/r","branch":"b"}</script>`;
+    new Function("window", "document", "location", "history", "navigator", "CSS", EDIT_LINKS_RUNTIME)(
+      w, d, w.location, w.history, w.navigator, { escape: (s: string) => s.replace(/["\\]/g, "\\$&") },
+    );
+    return { w, d };
+  }
+
+  test("the title gets a named ⋮ that opens the panel on the page's languages, with the badges moved in and the panel naming the page", () => {
+    const { d } = titled();
+    const b = d.querySelector("h1 > button.fa-title-menu") as unknown as HTMLElement;
+    expect(b).toBeTruthy();
+    expect(b.getAttribute("aria-label")).toContain("languages");
+    expect(d.documentElement.classList.contains("fa-bp-title-menu")).toBe(true);
+    b.click();
+    const panel = d.querySelector(".fa-block-panel")!;
+    expect(panel.querySelector(".bp-head h3")!.textContent).toBe("The Paper");
+    expect(panel.querySelector(".bp-head .bp-sub")!.textContent).toBe("This page");
+    expect(panel.querySelector('.bp-tab[data-pane="languages"]')).toBeTruthy();
+    expect(panel.querySelector(".bp-body .fa-translation-badges")).toBeTruthy();
+  });
+
+  test("with the title's ⋮ drawn, the badges are not drawn under the title, and every ⋮ is drawn at full strength", () => {
+    const { d } = titled();
+    const css = d.getElementById("fa-bp-link-css")!.textContent!;
+    expect(css).toContain("html.fa-bp.fa-bp-title-menu .fa-translation-badges:not(.bp-body .fa-translation-badges){display:none}");
+    expect(css).toContain("html.fa-bp .block-actions>.ba-trigger{opacity:1;font-weight:900");
+  });
+
+  test("a page with no title draws no title ⋮ and keeps its badges where they are", () => {
+    const { d } = titled(false);
+    expect(d.querySelector(".fa-title-menu")).toBeNull();
+    expect(d.documentElement.classList.contains("fa-bp-title-menu")).toBe(false);
+  });
+});
