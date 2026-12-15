@@ -33,7 +33,7 @@ import {
 } from "../../lib/navbar.js";
 import { NAVBAR_LINKED, NAVBAR_ROW_CSS, NAVBAR_ROW_INLINE, NAVBAR_ROW_JS, declinesNavbar, expandRail, injectRail, railDataJson, railPageOf, wantsLinkedRail, railModel, withNavbarRow } from "../../lib/harness-rail.js";
 import { injectRailOnce } from "../../lib/rail-once.js";
-import { HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, contentsTreeOf, documentIndexOf, liveRows, numberedHeading, visualiserLabelOf, wireNavFolds, wireNavResize } from "../../lib/navbar.js";
+import { CONTENTS_INDICES_CLASS, HOME_GLYPH, NAVBAR_CSS, NAV_RESIZE_MAX_PX, NAV_RESIZE_MIN_PX, NAV_WIDTH_KEY, contentsTreeOf, documentIndexOf, liveRows, numberedHeading, visualiserLabelOf, wireNavFolds, wireNavResize } from "../../lib/navbar.js";
 import { BLANK_AVATAR } from "../../../schemas/ui/blank-avatar.js";
 import { thinPageHtml } from "../../thin-page.js";
 import {
@@ -745,6 +745,23 @@ describe("the document index — `documentIndexOf`", () => {
     expect(items[2]!.children![0]!.icon).toBe("II.7");
     // The contents wins over the page's flat headings.
     expect(documentIndexOf(html)!.items).toEqual(items);
+  });
+
+  it("contentsTreeOf ends with the card's back-matter indices, any page link a safe one", () => {
+    // Owner, 2026-12-15: "need indices like bibliography, glossary in the TOC and LHS navbar".
+    const html = page(
+      `<nav class="fa-contents" aria-label="Contents"><ol><li><a href="#chap:a">Alpha</a></li><li><a href="#chap:b">Beta</a></li></ol>` +
+        `<details class="fa-contents-more"><summary>Tables (1)</summary><ol><li><a href="#tab:1">Table 1. Data</a></li></ol></details>` +
+        `<details class="fa-contents-more" open><summary>Indices</summary><ol class="${CONTENTS_INDICES_CLASS}">` +
+        `<li><a href="../bib/references/">Bibliography</a></li><li><a href="#sec:glossary">Glossary &amp; notation</a></li><li><a href="javascript:alert(1)">Bad</a></li>` +
+        `</ol></details></nav><h2 id="x">Flat</h2>`,
+    );
+    expect(contentsTreeOf(html)!.map((i) => [i.label, i.href])).toEqual([
+      ["Alpha", "#chap:a"],
+      ["Beta", "#chap:b"],
+      ["Bibliography", "../bib/references/"],
+      ["Glossary & notation", "#sec:glossary"],
+    ]);
   });
 
   it("numberedHeading leaves a heading with no number, or nothing but a number, alone", () => {

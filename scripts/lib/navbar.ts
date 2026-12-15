@@ -53,6 +53,7 @@
  */
 
 import { BLANK_AVATAR } from "../../schemas/ui/blank-avatar.js";
+import { safeHref } from "../../schemas/ui/safe-url.js";
 import {
   NAV_COLLAPSED_PX,
   NAV_MARK_PX as NAV_GLYPH_PX,
@@ -1996,7 +1997,33 @@ export function contentsTreeOf(html: string): NavItem[] | undefined {
   };
   const items = rows(roots, undefined, 0);
   const count = (xs: readonly NavItem[]): number => xs.reduce((a, x) => a + 1 + count(x.children ?? []), 0);
-  return count(items) < 2 ? undefined : items;
+  if (count(items) < 2) return undefined;
+  return [...items, ...contentsIndicesOf(body)];
+}
+
+/** The class of the card's list of back-matter indices (folio-assistant-core `CONTENTS_INDICES_CLASS`). */
+export const CONTENTS_INDICES_CLASS = "fa-contents-indices";
+
+/**
+ * The card's back-matter indices — a bibliography, a glossary, an index of
+ * definitions — as rows after the document's own (owner, 2026-12-15: "need
+ * indices like bibliography, glossary in the TOC and LHS navbar"). They are
+ * the one list after the document's that the rail takes: the figures and
+ * tables run to hundreds of rows, the indices to a handful. A row may link
+ * another page (the bibliography is its own), so any href the card holds is
+ * taken, once {@link safeHref} allows it. Top-level rows, never folded: a
+ * reader looks for "Glossary" by name, not under a disclosure.
+ */
+function contentsIndicesOf(card: string): NavItem[] {
+  const m = new RegExp(`<ol\\b[^>]*\\bclass="[^"]*\\b${CONTENTS_INDICES_CLASS}\\b[^"]*"[^>]*>([\\s\\S]*?)</ol>`, "i").exec(card);
+  if (!m) return [];
+  const out: NavItem[] = [];
+  for (const a of m[1]!.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = safeHref(decodeText(a[1]!));
+    const label = decodeText(a[2]!);
+    if (href && label) out.push({ href, label, icon: "\u00b7" });
+  }
+  return out;
 }
 
 /** A fold's name: what its rows are, by their depth. */
