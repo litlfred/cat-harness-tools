@@ -43,6 +43,8 @@ import {
   postBuildPages,
   relUrlOfPage,
   withPageEntries,
+  withoutLocales,
+  localeMeta,
   documentScopeId,
   publishedKgSearch,
   KG_SEARCH_PAGE,
@@ -565,7 +567,7 @@ describe("a document's text is a scope of its own — owner, 2026-11-28", () => 
     expect(documentScopeId("/")).toBe("doc-root");
   });
 
-  test("a one-page copy is indexed at the shell beside it, each language its own scope", () => {
+  test("a one-page copy is indexed at the shell beside it, in the source language only", () => {
     const repo = mkdtempSync(join(tmpdir(), "search-split-doc-repo-"));
     const dir = mkdtempSync(join(tmpdir(), "search-split-doc-site-"));
     try {
@@ -584,14 +586,41 @@ describe("a document's text is a scope of its own — owner, 2026-11-28", () => 
       const out = splitSite(dir, repo, { harnessRoot: HARNESS_ROOT, wholeSiteBudget: 0 })!;
       const byId = new Map(out.manifest.scopes.map((s) => [s.id, s]));
       expect(byId.get("doc-en-qou")).toMatchObject({ kind: "document", entries: 3 });
-      expect(byId.get("doc-fr-qou")).toMatchObject({ kind: "document", entries: 3 });
-      const fr = JSON.parse(readFileSync(join(dir, byId.get("doc-fr-qou")!.path), "utf-8")) as Record<string, { relUrl: string; content: string }>;
-      expect(Object.values(fr).map((e) => e.relUrl)).toEqual(["/fr/qou/", "/fr/qou/#chap:intro", "/fr/qou/#sec:1-1"]);
-      expect(Object.values(fr)[1]!.content).toContain("masse");
+      // Owner, 2026-12-15: "remove non-EN search". The French copy is a page, not an index.
+      expect(byId.has("doc-fr-qou")).toBe(false);
+      const en = JSON.parse(readFileSync(join(dir, byId.get("doc-en-qou")!.path), "utf-8")) as Record<string, { relUrl: string; content: string }>;
+      expect(Object.values(en).map((e) => e.relUrl)).toEqual(["/en/qou/", "/en/qou/#chap:intro", "/en/qou/#sec:1-1"]);
+      expect(readFileSync(join(dir, SOURCE_PATH), "utf-8")).not.toContain("masse");
+      expect(out.manifest.sourceLocale).toBe("en");
+      expect(out.manifest.unindexedLocales).toContain("fr");
+      expect(out.manifest.sourcePrefixed).toBe(true);
       expect(out.manifest.scopes.reduce((n, s) => n + s.entries, 0)).toBe(out.manifest.source.entries);
     } finally {
       rmSync(repo, { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("withoutLocales — the site is searched in its source language (owner, 2026-12-15)", () => {
+  const idx = {
+    0: { relUrl: "/en/qou/", title: "paper" },
+    1: { relUrl: "/fr/qou/#sec:1", title: "article" },
+    2: { relUrl: "/zh/", title: "home" },
+    3: { relUrl: "/en/lean/d/x/", title: "decl" },
+    4: { relUrl: "/french/", title: "a section named like a locale, but not one" },
+  };
+  test("drops the target locales' pages and what `drop` names, keeping keys and order", () => {
+    const out = JSON.parse(withoutLocales(JSON.stringify(idx), new Set(["fr", "zh"]), (u) => u.startsWith("/en/lean/"))) as Record<string, { relUrl: string }>;
+    expect(Object.keys(out)).toEqual(["0", "4"]);
+  });
+  test("nothing to drop returns the same text, byte for byte", () => {
+    const text = JSON.stringify(idx);
+    expect(withoutLocales(text, new Set(["ru"]))).toBe(text);
+  });
+});
+
+test("localeMeta says whether the source language's pages carry its prefix", () => {
+  expect(localeMeta(JSON.stringify({ 0: { relUrl: "/en/x/" } }), "en", ["fr"]).sourcePrefixed).toBe(true);
+  expect(localeMeta(JSON.stringify({ 0: { relUrl: "/x/" }, 1: { relUrl: "/enx/" } }), "en", ["fr"]).sourcePrefixed).toBe(false);
 });

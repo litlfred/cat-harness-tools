@@ -228,3 +228,24 @@ test("a prebuilt index that will not load falls back to building from the entrie
   await page.keyboard.type("zebra");
   await expect(page.locator("#search-results")).toContainText("No results");
 });
+
+// Owner, 2026-12-15: the indexes leave the site for the layer's branch store
+// (search-offload.ts), and only the source language is indexed. The manifest
+// stays in the site; its `base` says where the scope files are, and a page in
+// an unindexed locale searches the source language's scope.
+test("an offloaded manifest's scopes are read from its base, and an unindexed locale searches the source language", async ({ page }) => {
+  const PAPER = { 3: entry("Paper", "Trust in the paper.", "/en/paper/") };
+  const manifest = {
+    ...MANIFEST,
+    scopes: [...MANIFEST.scopes, { id: "doc-en-paper", kind: "document", path: "assets/js/search/doc-en-paper.json", entries: 1, bytes: 1 }],
+    base: "http://replica.test/folio-assistant/store/0123/search-index/",
+    sourceLocale: "en",
+    unindexedLocales: ["fr"],
+  };
+  const { fetched } = await load(page, "/fr/paper/", true, { manifest, serve: { "/store/0123/search-index/assets/js/search/doc-en-paper.json": PAPER } });
+  await search(page, "paper");
+  await expect(results(page)).not.toHaveCount(0);
+  expect(fetched("/store/0123/search-index/assets/js/search/doc-en-paper.json")).toBe(1);
+  expect(fetched("/assets/js/search/_platform.json")).toBe(0);
+  expect(fetched("/assets/js/search-data.json")).toBe(0);
+});
