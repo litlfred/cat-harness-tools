@@ -1485,7 +1485,9 @@ ${REALISATION_VIEW_JS}
     });
   };
   panes.refs = {
-    icon: "📚",
+    // An open book: the stack of books read as a blob at gutter size
+    // (owner, 2026-12-15: "biblio does not look like a book").
+    icon: "📖",
     title: "References",
     short: "Refs",
     // Every block has the pane when the document has a bibliography, cited
@@ -1626,7 +1628,10 @@ ${REALISATION_VIEW_JS}
     // Owner, 2026-12-03 (qou#11022): ONE icon beside a block. The ∀ and 🔖
     // stay in the box (their facts and the bookmark state live there) but show
     // only as tray buttons in the panel.
-    "html.fa-bp .block-actions>.ba-ic:not(.ba-trigger),html.fa-bp .fa-block-panel .block-actions>.ba-ic{display:none}" +
+    // Owner, 2026-12-15: "should also have badge when lean is there" and
+    // "biblio does not look like a book": the ∀ (a Lean declaration) and the
+    // 📖 (cited sources) show again under the ⋮, as badges of what the block has.
+    "html.fa-bp .block-actions>.ba-ic:not(.ba-trigger):not(.ba-lean):not(.ba-refs),html.fa-bp .fa-block-panel .block-actions>.ba-ic{display:none}" +
     "html.fa-bp .block-actions>.ba-trigger{font-weight:700}" +
     ".ba-trigger .ba-qa{position:absolute;right:-3px;bottom:-3px;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 2px var(--body-background-color,#fff)}" +
     ".ba-qa.bp-s-pass,.bp-dot.bp-s-pass{background:#2e7d32}.ba-qa.bp-s-warn,.bp-dot.bp-s-warn{background:#b35900}.ba-qa.bp-s-fail,.bp-dot.bp-s-fail{background:#c62828}.ba-qa.bp-s-unknown,.bp-dot.bp-s-unknown{background:#8a8d99}" +
@@ -1703,8 +1708,11 @@ ${REALISATION_VIEW_JS}
     "html.fa-bp .fa-hot+.fa-sec-actions>.ba-ic" + ON +
     // Its feedback link is the panel's content, not a second icon on the page.
     "html.fa-bp .fa-sec-actions>a{display:none}html.fa-bp .fa-block-panel .fa-sec-actions>a{display:block;margin:.5rem 0;padding:.55rem .7rem;border:1px solid #8885;border-radius:8px;text-decoration:none}" +
-    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean{width:20px;height:20px;border:0;background:none;font-size:13px;opacity:.75;filter:none}" +
+    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean,html.fa-bp .block-actions>.ba-refs{width:20px;height:20px;border:0;background:none;font-size:13px;opacity:.75;filter:none}" +
     "html.fa-bp .block-actions>.ba-trigger .ba-n{top:-4px;right:-6px;font-size:9px;padding:0 3px}" +
+    // The ∀ and 📖 badges under the ⋮ are shorter than it, so a short block's
+    // column stays about as tall as the block (owner, 2026-12-15).
+    "html.fa-bp .main-content .block-actions>.ba-lean,html.fa-bp .main-content .block-actions>.ba-refs{height:16px;line-height:16px;font-size:12px}" +
     "html.fa-bp .block-actions:hover>.ba-trigger,html.fa-bp .ba-trigger:focus-visible,html.fa-bp .ba-trigger[aria-expanded=true],html.fa-bp :not(.main-content,.fa-doc,main):hover>.block-actions>.ba-trigger,html.fa-bp p:has(+.fa-blk:hover)>.block-actions>.ba-trigger" + ON +
     // Owner, 2026-11-09: "anchor is only highlighted on the content block it
     // is in, but not feedback and bookmark ... always highlighted on any
@@ -1714,13 +1722,17 @@ ${REALISATION_VIEW_JS}
     // The ∀ lights with its block like the 📣, in its status colour.
     "html.fa-bp .block-actions:hover>.ba-lean,html.fa-bp .ba-lean:focus-visible,html.fa-bp .ba-lean[aria-expanded=true],html.fa-bp :not(.main-content,.fa-doc,main):hover>.block-actions>.ba-lean,html.fa-bp p:has(+.fa-blk:hover)>.block-actions>.ba-lean" + ON +
     "html.fa-bp .block-actions>.ba-lean{font-weight:700;font-family:serif}html.fa-bp .ba-lean[data-status=compiled]{color:#2e7d32}html.fa-bp .ba-lean[data-status=drafted]{color:#6a1b9a}html.fa-bp .ba-lean[data-status=stubbed]{color:#c62828}" +
+    ":root[data-fa-scheme=dark] .ba-lean[data-status=compiled]{color:#81c784}:root[data-fa-scheme=dark] .ba-lean[data-status=drafted]{color:#ce93d8}:root[data-fa-scheme=dark] .ba-lean[data-status=stubbed]{color:#ef9a9a}" +
+    // The 📖 badge lights with its block like the ∀.
+    "html.fa-bp .block-actions:hover>.ba-refs,html.fa-bp .ba-refs:focus-visible,html.fa-bp .ba-refs[aria-expanded=true],html.fa-bp :not(.main-content,.fa-doc,main):hover>.block-actions>.ba-refs,html.fa-bp p:has(+.fa-blk:hover)>.block-actions>.ba-refs" + ON +
+    ".ba-refs svg{width:1em;height:1em;vertical-align:-.12em}" +
     "html.fa-bp .block-actions:hover>.ba-bookmark,html.fa-bp .ba-bookmark:focus-visible,html.fa-bp .ba-bookmark[aria-pressed=true],html.fa-bp :not(.main-content,.fa-doc,main):hover>.block-actions>.ba-bookmark,html.fa-bp p:has(+.fa-blk:hover)>.block-actions>.ba-bookmark" + ON +
     // Owner, 2026-11-08: "pin icon does not get highlighted on hover". A
     // pressed 🔖 is always in full colour, so hovering it changed nothing.
     // Every gutter icon now lights a tinted tile under the pointer, pressed
     // or not, so the one you are about to press is always the one that shows.
-    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean,html.fa-bp .main-content .anchor-heading{border-radius:5px;transition:background-color .12s}" +
-    "html.fa-bp .block-actions>.ba-trigger:hover,html.fa-bp .block-actions>.ba-bookmark:hover,html.fa-bp .block-actions>.ba-lean:hover,html.fa-bp .main-content .anchor-heading:hover{opacity:1;filter:none;background:color-mix(in srgb,var(--link,#0b5cad) 18%,transparent)}" +
+    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean,html.fa-bp .block-actions>.ba-refs,html.fa-bp .main-content .anchor-heading{border-radius:5px;transition:background-color .12s}" +
+    "html.fa-bp .block-actions>.ba-trigger:hover,html.fa-bp .block-actions>.ba-bookmark:hover,html.fa-bp .block-actions>.ba-lean:hover,html.fa-bp .block-actions>.ba-refs:hover,html.fa-bp .main-content .anchor-heading:hover{opacity:1;filter:none;background:color-mix(in srgb,var(--link,#0b5cad) 18%,transparent)}" +
     // Owner, 2026-11-09: "no indication if a bookmark has been selected or
     // not". Hovering a block lights every gutter icon in full colour, so a
     // pressed 🔖 looked the same as one that was not. A pressed 🔖 now keeps
@@ -1749,8 +1761,8 @@ ${REALISATION_VIEW_JS}
     // text and off the right edge of the window (smart-trust-demo, 11-11).
     "html.fa-bp .main-content .fa-sec-actions{right:-3rem;margin:0}" +
     "html.fa-bp .fa-page-main.main-content:has(>.fa-sec-actions){margin-right:3.25rem}" +
-    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean{width:30px;height:30px;font-size:20px}" +
-    "html.fa-bp .block-actions>.ba-trigger .ba-n{top:-5px;right:-8px;font-size:12px;padding:0 4px}}" +
+    "html.fa-bp .block-actions>.ba-trigger,html.fa-bp .block-actions>.ba-bookmark,html.fa-bp .block-actions>.ba-lean,html.fa-bp .block-actions>.ba-refs{width:30px;height:30px;font-size:20px}" +
+    "html.fa-bp .block-actions>.ba-trigger .ba-n{top:-5px;right:-8px;font-size:12px;padding:0 4px}html.fa-bp .main-content .block-actions>.ba-lean,html.fa-bp .main-content .block-actions>.ba-refs{height:22px;line-height:22px;font-size:16px}}" +
     "html.fa-bp .main-content .fa-hot>.anchor-heading svg,html.fa-bp .main-content :hover>.anchor-heading svg,html.fa-bp .main-content .anchor-heading:focus svg" + ON +
     ".fa-block-panel a[data-fa-link][hidden]{display:none}" +
     ".fa-block-panel .bp-copy{font:inherit;font-size:.82rem;margin:.1rem .35rem .3rem 0;padding:.3rem .6rem;border:1px solid #8886;border-radius:6px;background:none;color:inherit;cursor:pointer}" +
@@ -1818,7 +1830,7 @@ ${REALISATION_VIEW_JS}
     const t = [];
     if (box.querySelector(":scope > a[data-fa-link]")) t.push("edit");
     for (const k of TAIL) if (panes[k] && panes[k].render && (!panes[k].has || panes[k].has(box))) t.push(k);
-    for (const b of box.querySelectorAll(":scope > .ba-ic:not(.ba-link):not(.ba-bookmark):not(.ba-lean)")) {
+    for (const b of box.querySelectorAll(":scope > .ba-ic:not(.ba-link):not(.ba-bookmark):not(.ba-lean):not(.ba-refs)")) {
       const k = b.dataset.pane;
       if (k && k !== "edit" && panes[k] && panes[k].render && !t.includes(k)) t.push(k);
     }
@@ -1983,7 +1995,7 @@ ${REALISATION_VIEW_JS}
   // The one icon a block shows: 📣 when it has links, else the first pane's
   // own icon. The 📣 carries the count of the other panes (public comments).
   const retrigger = (box) => {
-    const ics = Array.from(box.querySelectorAll(":scope > .ba-ic:not(.ba-link):not(.ba-bookmark):not(.ba-lean)"));
+    const ics = Array.from(box.querySelectorAll(":scope > .ba-ic:not(.ba-link):not(.ba-bookmark):not(.ba-lean):not(.ba-refs)"));
     // Owner, 2026-12-04: "all RHS icons going into single icon w/ complex
     // panel ... should be condensed". The ∀ and 🔖 no longer show beside the
     // block; the one trigger opens a panel holding them. A block with a Lean
@@ -2008,6 +2020,7 @@ ${REALISATION_VIEW_JS}
       if (!bn) { bn = el("b", { className: "ba-n" }); t.append(bn); }
       bn.textContent = String(n);
       t.title = panes.edit.title + " (" + n + " comment" + (n === 1 ? "" : "s") + ")";
+      bn.title = n + " public comment" + (n === 1 ? "" : "s") + " on this block";
     } else if (bn) bn.remove();
   };
   // 🔗 Link (owner, 2026-11-02: "should be an anchor link (on right icon
@@ -2038,6 +2051,25 @@ ${REALISATION_VIEW_JS}
     b.append(el("span", { textContent: "\u2200" }));
     box.insertBefore(b, box.querySelector(":scope > .ba-bookmark"));
     retrigger(box);
+  };
+  // 📖 References badge (owner, 2026-12-15: "biblio does not look like a
+  // book"): under the ⋮ for a block that cites a source, drawn as a book
+  // outline in the text colour so it reads at gutter size in either scheme.
+  // It opens the References pane, as the tab of that name does.
+  const BOOK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 3.6C6.6 2.6 4.6 2.3 2 2.5v10c2.6-.2 4.6.1 6 1.1 1.4-1 3.4-1.3 6-1.1v-10c-2.6-.2-4.6.1-6 1.1zM8 3.6v10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+  const refsIcon = (box) => {
+    if (box.querySelector(":scope > .ba-refs")) return;
+    const n = refsOf(box).length;
+    if (!n) return;
+    const t = n === 1 ? "References: the source this block cites" : "References: the " + n + " sources this block cites";
+    const b = el("button", { className: "ba-ic ba-refs", type: "button", title: t });
+    b.dataset.pane = "refs";
+    b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-label", t);
+    const g = el("span", {});
+    g.innerHTML = BOOK_SVG;
+    b.append(g);
+    box.insertBefore(b, box.querySelector(":scope > .ba-bookmark"));
   };
   const copyLink = (b) => {
     const url = location.href.replace(/#.*$/, "") + "#" + encodeURIComponent(b.dataset.anchor).replace(/%3A/g, ":").replace(/%2F/g, "/");
@@ -2222,6 +2254,7 @@ ${REALISATION_VIEW_JS}
       }
       if (label) bookmarkIcon(box, label);
       leanIcon(box);
+      refsIcon(box);
       // A block with no links and no layer pane still gets its one icon when
       // it has a Lean declaration or quality checks to show.
       if (!box.querySelector(":scope > .ba-trigger") && (box.dataset.lean || (label && qaBase()))) icon(box, "menu");
