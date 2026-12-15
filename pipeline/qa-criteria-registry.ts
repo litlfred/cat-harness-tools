@@ -2262,6 +2262,91 @@ const DEVILS_ADVOCATE: QaCriterionDefinition[] = [
   { id: "da-referee-verdict", domain: "devils-advocate", description: "Block-level rollup; carries the 'verdict' field + the strongest objection in 'referee_argument'.", default_severity: "major", depends_on: ["md", "ts", "lean"], automated: false }
 ];
 
+// ── Domain: misstatement ────────────────────────────────────────
+//
+// Owner, 2026-12-15: a QA audit that asks of every KG node "are there
+// misstatements in this node?", as a general process and criterion with
+// overlays per instance. Found by hand first: a paper named a two-component
+// link a "Whitehead-pair" that a census lookup shows is a different 2-bridge
+// link. Nothing in the sweep asked that question, because every existing
+// criterion reads a node against its own declarations (its schema, its
+// siblings, its proof), and a misnamed object is consistent with all of them.
+//
+// THE QUESTION is about every assertion the node makes — the name or
+// identity of an object, a quoted value, an attribution, a scope word, a
+// status word, a comparison, the inputs behind a prediction, what another
+// node says — checked against an AUTHORITY for that kind of assertion (a
+// computation, a registry, the cited source, the upstream node), never
+// against the node's own say-so. The owner asked for it to be thorough, and
+// to catch LOOSE statements as well as false ones (same day): a first
+// review of one abstract found eleven, among them "no fitted constants"
+// beside a fitted one and a 9.7σ miss called a "closer match".
+//
+// THE RUBRIC is not here. The process, the assertion kinds, the verdict
+// codes and the independence rule are core's skill `misstatement-audit`
+// (folio-assistant-core, skills/review/misstatement-audit.md). Overlays —
+// which authority answers which assertion kind in one instance's subject
+// (knot and link censuses for a mathematics folio, code systems for a DAK) —
+// are skills of the instances that know those authorities, and any part of
+// an overlay a script can settle is its own automated criterion, declared
+// here with `checker_contributed` and scoped by `adapters` / `profiles`.
+//
+// `automated: false`: whether a sentence asserts something false about the
+// world is a judgement. A lookup can say a link is b(14,3); only a reader can
+// say the sentence called it something else. Agent-adjudicated, by a reviewer
+// who did not write the node.
+//
+// Overlap, said once: `da-false-claim` asks whether the node's PRINCIPAL
+// proposition is false, adversarially; `da-citation-misuse` whether a cited
+// work supports what it is cited for. This criterion reads every factual
+// assertion the node makes along the way. A finding that is also one of
+// those is recorded here and names the other id, not adjudicated twice.
+
+const MISSTATEMENT: QaCriterionDefinition[] = [
+  {
+    id: "misstatement",
+    domain: "misstatement",
+    description:
+      "Are there misstatements in this node? A thorough review of every " +
+      "assertion it makes — an object's name or identity, a quoted value, an " +
+      "attribution, a scope word (no, all, only), a status word or its " +
+      "absence, a comparison, the inputs behind a prediction, a qualifier " +
+      "(up to scale, on a range) — checked against an authority for that kind " +
+      "(a computation, a registry, the cited source, the upstream node), not " +
+      "against the node itself. Each assertion is coded correct, false, " +
+      "overclaim (including a missing or stale status word), loose (true only " +
+      "under a reading the text does not state) or unverifiable. " +
+      "Agent-adjudicated by a reviewer who did not author the node; each " +
+      "finding names the assertion, the authority consulted and what it " +
+      "returned. Process: core skill `misstatement-audit`.",
+    default_severity: "major",
+    depends_on: ["md", "ts"],
+    automated: false,
+  },
+  {
+    id: "misstatement-knot-link-census",
+    domain: "misstatement",
+    // A seed check of the mathematics overlay. The rule is here; the checker
+    // and the SnapPy probe whose witness it reads are the science layer's
+    // (https://github.com/litlfred/folio-assistant-sci/blob/main/pipeline/qa-checkers-misstatement.ts).
+    // See `checker_contributed`.
+    checker_contributed: true,
+    description:
+      "Each place the prose says two things are the same knot or link — a " +
+      "nickname beside a census name, a braid word and the link it closes " +
+      "to, a quoted volume and its object — agrees with SnapPy, as recorded " +
+      "in the knot-link census witness. `warn`, naming the line and what " +
+      "SnapPy found, on a disagreement; `warn` when the block changed since " +
+      "the witness or is not in it, never a pass on an unchecked block; " +
+      "`n/a` when the block names no knot or link. A candidate for " +
+      "`misstatement`, never its verdict.",
+    default_severity: "major",
+    profiles: ["paper"],
+    depends_on: ["md"],
+    automated: true,
+  },
+];
+
 // ── Domain: expo (Milnor exposition raters) ─────────────────────
 //
 // Agent-judged exposition criteria held to John Milnor's expository
@@ -2703,6 +2788,7 @@ export const QA_CRITERIA_REGISTRY: QaCriterionDefinition[] = [
   ...BIBLIOGRAPHY,
   ...SCRIPT_QUALITY,
   ...DEVILS_ADVOCATE,
+  ...MISSTATEMENT,
   ...EXPO,
   ...DAK,
   ...TRAP,
