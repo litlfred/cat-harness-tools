@@ -2455,6 +2455,15 @@ const VISUAL: QaCriterionDefinition[] = [
 // pdflatex error class that a corpus scan shows recurring. Cosmetic
 // issues (overfull/underfull boxes) never abort a build and would
 // drown the signal.
+//
+// The same bar, for the site: a defect a reader of the rendered page SEES —
+// a raw `:val[…]` token, a red KaTeX error, TeX source as text, a label
+// printed twice — that a corpus scan shows recurring. Owner, 2026-12-15, of a
+// qou block on the site: "need QA to check for these rendering errros". The
+// first scan of qou (5,598 blocks) found 340 repeated kind labels, 21 `:val`
+// tokens inside math and 11 blocks with TeX as text. These checkers run the
+// site renderer's own value substitution, so a verdict is about the page,
+// not the source (`pipeline/qa-checkers-render.ts`).
 
 const RENDER: QaCriterionDefinition[] = [
   {
@@ -2478,6 +2487,76 @@ const RENDER: QaCriterionDefinition[] = [
     // The rule stays here; the checker is the science layer's (bean saqd):
     // it checks LaTeX math environments. See `checker_contributed`.
     checker_contributed: true,
+  },
+  {
+    id: "render-value-resolves",
+    domain: "render",
+    description:
+      "Every value reference in the block's `.md` (`:val[…]`, `{{ … }}`) " +
+      "resolves when the site renderer substitutes it: no `:val[…]` token, " +
+      "`⟦unresolved: …⟧` or `[TODO name]` marker survives. When no value " +
+      "registry is configured, every `:val[…]` fails, because the renderer " +
+      "then prints it raw (in math, as italic letters with the underscores " +
+      "read as subscripts, or as a red KaTeX error).",
+    default_severity: "critical",
+    depends_on: ["md"],
+    source_file: "pipeline/qa-checkers-render.ts",
+    automated: true,
+  },
+  {
+    id: "render-value-outside-math",
+    domain: "render",
+    description:
+      "No `:val[…]` directive sits inside `$…$` or `$$…$$`. Inside math the " +
+      "token renders only where a renderer runs the math-text substitution " +
+      "pass; anywhere else KaTeX receives the token itself. Write the value " +
+      "outside the math (`$q_0 \\approx$ :val[x]`) or as a Liquid " +
+      "`{{ … }}` reference, which is resolved before any math is parsed.",
+    default_severity: "major",
+    depends_on: ["md"],
+    source_file: "pipeline/qa-checkers-render.ts",
+    automated: true,
+  },
+  {
+    id: "render-tex-outside-math",
+    domain: "render",
+    description:
+      "After value substitution, the prose of the block holds no TeX control " +
+      "word (`\\alpha`, `\\approx`, `\\emph`, `\\v{C}`): outside math the " +
+      "site shows it as text. `\\cite`, `\\ref` and `\\eqref`, which the " +
+      "renderers turn into links, are allowed.",
+    default_severity: "major",
+    depends_on: ["md"],
+    source_file: "pipeline/qa-checkers-render.ts",
+    automated: true,
+  },
+  {
+    id: "render-math-parses",
+    domain: "render",
+    description:
+      "After value substitution and the site's own TeX rewrites, every math " +
+      "span of the block parses in KaTeX. A span that does not is shown as " +
+      "red source text. 'Undefined control sequence' is not counted: a " +
+      "folio's macros are declared on its paper, which a per-block check " +
+      "does not read. Without KaTeX installed the result is `n/a`.",
+    default_severity: "major",
+    depends_on: ["md"],
+    source_file: "pipeline/qa-checkers-render.ts",
+    automated: true,
+  },
+  {
+    id: "render-kind-label-once",
+    domain: "render",
+    description:
+      "The body does not open with the block's own kind label as a lead-in " +
+      "(`**Conjecture.**`, `*Proof.*`, `**Proposition (name).**`). The " +
+      "renderers already print the kind above or before the body, so the " +
+      "reader sees it twice. A name in the lead-in belongs in the block's " +
+      "`title`.",
+    default_severity: "minor",
+    depends_on: ["md", "ts"],
+    source_file: "pipeline/qa-checkers-render.ts",
+    automated: true,
   },
 ];
 
