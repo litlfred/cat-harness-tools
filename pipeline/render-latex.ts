@@ -43,6 +43,7 @@ import {
   substituteValuesInMath,
 } from "./render-value";
 import { kindHeading } from "../schemas/content/translation.ts";
+import { MATH_BLOCK_KINDS } from "../schemas/content/block-kinds.ts";
 import { injectMarkdown, translateBlockFields, translateManifestText } from "./po-inject";
 
 export interface LatexTranslationOptions {
@@ -1071,6 +1072,17 @@ export const ENV_NAMES: Record<string, string> = {
 };
 
 /**
+ * The LaTeX environment of a block kind: the table above, or, for a
+ * paper-profile kind a layer declares in its `block-kinds/` graph and the
+ * table does not list, the kind's own name. The layer that declares such a
+ * kind declares its environment in its paper preamble (`\newtheorem{<kind>}`),
+ * so a new paper kind renders without a line here.
+ */
+export function envNameOf(kind: string): string | undefined {
+  return ENV_NAMES[kind] ?? (MATH_BLOCK_KINDS.includes(kind) ? kind : undefined);
+}
+
+/**
  * Render a single block to LaTeX.
  *
  * @param block - The typed block manifest
@@ -1288,7 +1300,7 @@ export function renderBlock(
 
     default: {
       // Environment blocks (definition, theorem, etc.)
-      const envName = ENV_NAMES[block.kind];
+      const envName = envNameOf(block.kind);
       if (!envName) throw new Error(`Unknown block kind: ${block.kind}`);
 
       const titleArg = "title" in block && block.title ? `[{${escapeLatex(block.title)}}]` : "";
