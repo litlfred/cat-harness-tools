@@ -64,6 +64,22 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     expect(Array.from(plain.d.querySelectorAll(".bp-tab")).some((t) => t.textContent!.includes("Refs"))).toBe(false);
   });
 
+  test("a block that cites a source gets a book badge under the ⋮, which opens References (owner, 2026-12-15)", () => {
+    const { d, box } = page(CITE);
+    const b = box.querySelector(":scope > .ba-refs") as unknown as HTMLElement;
+    expect(b).not.toBeNull();
+    expect(b.getAttribute("aria-label")).toBe("References: the 2 sources this block cites");
+    expect(b.querySelector("svg")).not.toBeNull();
+    expect(b.classList.contains("ba-trigger")).toBe(false);
+    b.click();
+    expect(d.querySelector(".fa-block-panel .bp-tab[aria-selected=true], .fa-block-panel .bp-tab.on")?.textContent ?? d.querySelector(".fa-block-panel")!.textContent).toContain("Refs");
+  });
+
+  test("a block that cites nothing has no book badge", () => {
+    const { box } = page(`<p>No citation.</p>`);
+    expect(box.querySelector(":scope > .ba-refs")).toBeNull();
+  });
+
   test("reopening the panel keeps ONE suggest link (owner, 2026-12-11: \"why two suggest a change?\")", async () => {
     const { w, d, box } = page("<p>No citations.</p>");
     const trigger = box.querySelector(".ba-trigger") as unknown as HTMLElement;
