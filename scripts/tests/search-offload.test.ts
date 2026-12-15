@@ -10,13 +10,15 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { MANIFEST_SCHEMA, publishRoute } from "../branch-store.ts";
 import { MANIFEST_PATH, offloadedPaths, offloadSearch, rawBase } from "../search-offload.ts";
-import { SCOPES_DIR, SOURCE_PATH, type SearchManifest } from "../search-split.ts";
+import { createHash } from "node:crypto";
+
+import { buildIndex, SCOPES_DIR, SOURCE_PATH, type SearchManifest } from "../search-split.ts";
 
 const NOGPG = ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t"];
 const BRANCH = "cat/fixture/search-index";
@@ -34,9 +36,10 @@ afterEach(() => {
   for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+const WHOLE = '{"0":{"title":"a","relUrl":"/a/"},"1":{"title":"b","relUrl":"/en/x/"}}';
 const MANIFEST: SearchManifest = {
   $schema: "folio-search-manifest/v1",
-  source: { path: SOURCE_PATH, sha256: "a".repeat(64), entries: 2, bytes: 10 },
+  source: { path: SOURCE_PATH, sha256: createHash("sha256").update(WHOLE).digest("hex"), entries: 2, bytes: WHOLE.length },
   scopes: [
     { id: "_platform", kind: "platform", path: `${SCOPES_DIR}/_platform.json`, entries: 1, bytes: 5 },
     { id: "doc-en-x", kind: "document", path: `${SCOPES_DIR}/doc-en-x.json`, entries: 1, bytes: 5, index: { path: `${SCOPES_DIR}/doc-en-x.idx.json`, bytes: 3 } },
@@ -44,7 +47,7 @@ const MANIFEST: SearchManifest = {
 };
 
 /** A remote, a checkout that may declare the store, a seeded branch unless `seed` is false, and a built site. */
-function fixture(opts: { declare?: boolean; seed?: boolean } = {}) {
+function fixture(opts: { declare?: boolean; seed?: boolean; manifest?: SearchManifest } = {}) {
   const base = mkdtempSync(join(tmpdir(), "search-offload-"));
   made.push(base);
   const bare = join(base, "remote.git");
@@ -77,11 +80,11 @@ function fixture(opts: { declare?: boolean; seed?: boolean } = {}) {
   );
   const site = join(base, "_site");
   const files: Record<string, string> = {
-    [SOURCE_PATH]: '{"0":{},"1":{}}',
-    [MANIFEST.scopes[0]!.path]: '{"a":{}}',
-    [MANIFEST.scopes[1]!.path]: '{"b":{}}',
-    [MANIFEST.scopes[1]!.index!.path]: "{}",
-    [MANIFEST_PATH]: JSON.stringify(MANIFEST),
+    [SOURCE_PATH]: WHOLE,
+    [MANIFEST.scopes[0]!.path]: '{"a":{"title":"a","relUrl":"/a/"}}',
+    [MANIFEST.scopes[1]!.path]: '{"b":{"title":"b","relUrl":"/en/x/"}}',
+    [MANIFEST.scopes[1]!.index!.path]: JSON.stringify(buildIndex({ b: { title: "b", relUrl: "/en/x/" } })),
+    [MANIFEST_PATH]: JSON.stringify(opts.manifest ?? MANIFEST),
   };
   for (const [p, t] of Object.entries(files)) {
     mkdirSync(dirname(join(site, p)), { recursive: true });
@@ -110,9 +113,9 @@ describe("rawBase and offloadedPaths", () => {
 });
 
 describe("offloadSearch — owner, 2026-12-15: search off gh-pages, on existing infrastructure", () => {
-  test("moves the split onto the route branch and pins the manifest to the pushed commit", () => {
+  test("moves the split onto the route branch and pins the manifest to the pushed commit", async () => {
     const f = fixture();
-    const r = offloadSearch(f.site, f.root, { origin: ORIGIN, log: () => {}, publish: (id, m, o) => publishRoute(id, m, { ...o, store: f.store }) });
+    const r = await offloadSearch(f.site, f.root, { origin: ORIGIN, log: () => {}, publish: (id, m, o) => publishRoute(id, m, { ...o, store: f.store }) });
     expect(r.state).toBe("offloaded");
     const sha = f.tip();
     expect(r.state === "offloaded" && r.base).toBe(`https://raw.githubusercontent.com/acme/folio/${sha}/${ROUTE}/`);
@@ -123,19 +126,30 @@ describe("offloadSearch — owner, 2026-12-15: search off gh-pages, on existing 
     const m = JSON.parse(readFileSync(join(f.site, MANIFEST_PATH), "utf-8")) as SearchManifest;
     expect(m.base).toBe(`https://raw.githubusercontent.com/acme/folio/${sha}/${ROUTE}/`);
     expect(m.scopes).toEqual(MANIFEST.scopes);
+    // Nothing is left behind in the checkout but the keep marker.
+    expect(readdirSync(join(f.root, ROUTE))).toEqual([".gitkeep"]);
   });
 
-  test("a layer that declares no store keeps search in the site, untouched", () => {
+  test("a layer that declares no store keeps search in the site, untouched", async () => {
     const f = fixture({ declare: false });
-    const r = offloadSearch(f.site, f.root, { origin: ORIGIN, log: () => {} });
+    const r = await offloadSearch(f.site, f.root, { origin: ORIGIN, log: () => {} });
     expect(r.state).toBe("kept");
     for (const p of offloadedPaths(MANIFEST)) expect(existsSync(join(f.site, p))).toBe(true);
     expect((JSON.parse(readFileSync(join(f.site, MANIFEST_PATH), "utf-8")) as SearchManifest).base).toBeUndefined();
   });
 
-  test("a publish that fails puts every file back and leaves the manifest as the split wrote it", () => {
+  test("a split that does not verify is never moved: no verifier could see it afterwards", async () => {
+    const f = fixture({ manifest: { ...MANIFEST, source: { ...MANIFEST.source, sha256: "0".repeat(64) } } });
+    const r = await offloadSearch(f.site, f.root, { origin: ORIGIN, log: () => {}, publish: (id, m, o) => publishRoute(id, m, { ...o, store: f.store }) });
+    expect(r.state).toBe("kept");
+    expect(r.state === "kept" && r.reason).toContain("does not verify");
+    for (const p of offloadedPaths(MANIFEST)) expect(existsSync(join(f.site, p))).toBe(true);
+    expect(f.onBranch(SOURCE_PATH)).toBeUndefined();
+  });
+
+  test("a publish that fails puts every file back and leaves the manifest as the split wrote it", async () => {
     const f = fixture({ seed: false });
-    const r = offloadSearch(f.site, f.root, { origin: ORIGIN, log: () => {}, publish: (id, m, o) => publishRoute(id, m, { ...o, store: f.store }) });
+    const r = await offloadSearch(f.site, f.root, { origin: ORIGIN, log: () => {}, publish: (id, m, o) => publishRoute(id, m, { ...o, store: f.store }) });
     expect(r.state).toBe("kept");
     for (const p of offloadedPaths(MANIFEST)) expect(existsSync(join(f.site, p))).toBe(true);
     expect((JSON.parse(readFileSync(join(f.site, MANIFEST_PATH), "utf-8")) as SearchManifest).base).toBeUndefined();

@@ -29,9 +29,11 @@
  *
  * ## What it never does
  *
- * - Publish a manifest that points at nothing. If the push is refused or
- *   fails, the files go back into the site and the manifest is left as the
- *   split wrote it: search keeps working from the site, and the run says why.
+ * - Publish a manifest that points at nothing. The files are COPIED to the
+ *   store and leave the site only after the push succeeded; on any refusal,
+ *   failure or throw the site and its manifest are as the split left them,
+ *   and the run says why. The split is verified (`search-scopes`) before it
+ *   moves, since no verifier can see it afterwards.
  * - Choose a store. A layer that declares no such directory keeps its search
  *   in the site, and the run says so (the artifact store's rule: no
  *   declaration is no store, never a default host).
@@ -40,10 +42,11 @@
  *   bun run cat-harness-tools/scripts/search-offload.ts --dir <built site> --repo <checkout> [--id search-index] [--dry-run]
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { originUrl, publishRoute, resolveTipLocation, type TipLocation } from "./branch-store.ts";
+import { SEARCH_SCOPES } from "./publish-verify.ts";
 import { SCOPES_DIR, SOURCE_PATH, type SearchManifest } from "./search-split.ts";
 
 /** The directory id a layer declares for its search store, unless told otherwise. */
@@ -97,7 +100,7 @@ function remoteTip(loc: TipLocation, repo: string): string | undefined {
  * Move the split's files from `site` into the declared store directory of
  * the checkout at `repo`, publish it, and write the manifest's `base`.
  */
-export function offloadSearch(site: string, repo: string, opts: OffloadOptions = {}): OffloadResult {
+export async function offloadSearch(site: string, repo: string, opts: OffloadOptions = {}): Promise<OffloadResult> {
   const log = opts.log ?? ((l: string) => console.log(l));
   const id = opts.id ?? SEARCH_STORE_ID;
   const mp = join(site, MANIFEST_PATH);
@@ -113,43 +116,57 @@ export function offloadSearch(site: string, repo: string, opts: OffloadOptions =
   }
 
   const paths = offloadedPaths(manifest).filter((p) => existsSync(join(site, p)));
-  const big = paths.filter((p) => readFileSync(join(site, p)).length > MAX_FILE_BYTES);
+  const big = paths.filter((p) => statSync(join(site, p)).size > MAX_FILE_BYTES);
   if (big.length > 0) return { state: "kept", reason: `${big.join(", ")} over ${MAX_FILE_BYTES} bytes, which GitHub refuses: narrow what is indexed first` };
+  const bytes = paths.reduce((n, p) => n + statSync(join(site, p)).size, 0);
+  if (opts.dryRun) return { state: "kept", reason: `dry run: would move ${paths.length} file(s), ${(bytes / 1e6).toFixed(1)} MB, to ${loc.branch}:${loc.path}` };
 
-  // Wholesale: the directory holds exactly this split, as `publishRoute` expects.
-  // A `.gitkeep` stays: the declared directory must exist for the declaration to
-  // resolve it (`resolveDirectories` is existence-filtered).
+  // Judged BEFORE the move, here rather than by a later verifier: once offloaded,
+  // `search-scopes` and `search-index` cannot see the files, so a stale or
+  // overlapping split would otherwise reach readers unjudged.
+  const judged = await SEARCH_SCOPES.run(site, { bases: [] });
+  if (judged.findings.length > 0) {
+    return { state: "kept", reason: `the split does not verify (${judged.findings.slice(0, 3).map((f) => f.detail).join("; ")}); search stays in the site` };
+  }
+
+  // COPY, publish, and only then remove from the site: whatever throws or fails
+  // on the way, the site still holds every file and the manifest is untouched.
+  // A `.gitkeep` stays in the store directory: the declared directory must exist
+  // for the declaration to resolve it (`resolveDirectories` is existence-filtered).
   const store = join(repo, loc.path);
-  for (const name of existsSync(store) ? readdirSync(store) : []) if (name !== ".gitkeep") rmSync(join(store, name), { recursive: true, force: true });
-  let bytes = 0;
-  for (const p of paths) {
-    const to = join(store, p);
-    mkdirSync(dirname(to), { recursive: true });
-    bytes += readFileSync(join(site, p)).length;
-    renameSync(join(site, p), to);
-  }
-  const putBack = () => {
-    for (const p of paths) if (existsSync(join(store, p))) renameSync(join(store, p), join(site, p));
+  const clearStore = () => {
+    for (const name of existsSync(store) ? readdirSync(store) : []) if (name !== ".gitkeep") rmSync(join(store, name), { recursive: true, force: true });
   };
-  if (opts.dryRun) {
-    putBack();
-    return { state: "kept", reason: `dry run: would move ${paths.length} file(s), ${(bytes / 1e6).toFixed(1)} MB, to ${loc.branch}:${loc.path}` };
+  const tipOf = opts.tipOf ?? remoteTip;
+  try {
+    clearStore();
+    for (const p of paths) {
+      const to = join(store, p);
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(join(site, p), to);
+    }
+    const before = tipOf(loc, repo);
+    const r = (opts.publish ?? publishRoute)(id, `Search index for ${manifest.source.sha256.slice(0, 12)}`, { repoRoot: repo });
+    if (r.state !== "pushed" && r.state !== "unchanged") return { state: "kept", reason: `${loc.branch}: ${r.state}: ${r.reason}; search stays in the site` };
+    // `unchanged` carries no commit: the tip read before the publish is the one
+    // it compared against, and only if nothing moved it since.
+    let commit: string | undefined = "commit" in r && r.commit ? r.commit : undefined;
+    if (!commit) {
+      const after = tipOf(loc, repo);
+      if (before && after === before) commit = after;
+      else return { state: "kept", reason: `${loc.branch} moved while this ran (${before?.slice(0, 12)} → ${after?.slice(0, 12)}), so no commit is known to hold this split; search stays in the site` };
+    }
+    const base = rawBase(opts.origin ?? originUrl(repo), commit, loc.path);
+    if (!base) return { state: "kept", reason: `could not name the pushed commit of ${loc.branch} on a github.com origin; search stays in the site` };
+    writeFileSync(mp, JSON.stringify({ ...manifest, base }, null, 2) + "\n");
+    for (const p of paths) rmSync(join(site, p), { force: true });
+    log(`search offload: ${paths.length} file(s), ${(bytes / 1e6).toFixed(1)} MB → ${base}`);
+    return { state: "offloaded", base, files: paths.length, bytes, pushed: r.state === "pushed" };
+  } catch (e) {
+    return { state: "kept", reason: `${(e as Error).message}; search stays in the site` };
+  } finally {
+    clearStore();
   }
-
-  const r = (opts.publish ?? publishRoute)(id, `Search index for ${manifest.source.sha256.slice(0, 12)}`, { repoRoot: repo });
-  if (r.state !== "pushed" && r.state !== "unchanged") {
-    putBack();
-    return { state: "kept", reason: `${loc.branch}: ${r.state}: ${r.reason}; search stays in the site` };
-  }
-  const commit = ("commit" in r && r.commit) || (opts.tipOf ?? remoteTip)(loc, repo);
-  const base = commit ? rawBase(opts.origin ?? originUrl(repo), commit, loc.path) : undefined;
-  if (!base) {
-    putBack();
-    return { state: "kept", reason: `could not name the pushed commit of ${loc.branch} on a github.com origin; search stays in the site` };
-  }
-  writeFileSync(mp, JSON.stringify({ ...manifest, base }, null, 2) + "\n");
-  log(`search offload: ${paths.length} file(s), ${(bytes / 1e6).toFixed(1)} MB → ${base}`);
-  return { state: "offloaded", base, files: paths.length, bytes, pushed: r.state === "pushed" };
 }
 
 if (import.meta.main) {
@@ -163,6 +180,6 @@ if (import.meta.main) {
     console.error("usage: search-offload.ts --dir <built site> [--repo <checkout>] [--id search-index] [--dry-run]");
     process.exit(2);
   }
-  const r = offloadSearch(resolve(dir), resolve(flag("--repo") ?? "."), { ...(flag("--id") ? { id: flag("--id")! } : {}), dryRun: args.includes("--dry-run") });
+  const r = await offloadSearch(resolve(dir), resolve(flag("--repo") ?? "."), { ...(flag("--id") ? { id: flag("--id")! } : {}), dryRun: args.includes("--dry-run") });
   console.log(r.state === "offloaded" ? `offloaded to ${r.base}` : `kept in the site: ${r.reason}`);
 }

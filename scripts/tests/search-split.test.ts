@@ -44,6 +44,7 @@ import {
   relUrlOfPage,
   withPageEntries,
   withoutLocales,
+  localeMeta,
   documentScopeId,
   publishedKgSearch,
   KG_SEARCH_PAGE,
@@ -592,6 +593,7 @@ describe("a document's text is a scope of its own — owner, 2026-11-28", () => 
       expect(readFileSync(join(dir, SOURCE_PATH), "utf-8")).not.toContain("masse");
       expect(out.manifest.sourceLocale).toBe("en");
       expect(out.manifest.unindexedLocales).toContain("fr");
+      expect(out.manifest.sourcePrefixed).toBe(true);
       expect(out.manifest.scopes.reduce((n, s) => n + s.entries, 0)).toBe(out.manifest.source.entries);
     } finally {
       rmSync(repo, { recursive: true, force: true });
@@ -616,4 +618,9 @@ describe("withoutLocales — the site is searched in its source language (owner,
     const text = JSON.stringify(idx);
     expect(withoutLocales(text, new Set(["ru"]))).toBe(text);
   });
+});
+
+test("localeMeta says whether the source language's pages carry its prefix", () => {
+  expect(localeMeta(JSON.stringify({ 0: { relUrl: "/en/x/" } }), "en", ["fr"]).sourcePrefixed).toBe(true);
+  expect(localeMeta(JSON.stringify({ 0: { relUrl: "/x/" }, 1: { relUrl: "/enx/" } }), "en", ["fr"]).sourcePrefixed).toBe(false);
 });

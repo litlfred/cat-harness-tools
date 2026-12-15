@@ -163,6 +163,12 @@ export interface SearchManifest {
   sourceLocale?: string;
   unindexedLocales?: string[];
   /**
+   * Whether the source language's pages sit under `/<sourceLocale>/`. When
+   * they do not, a page under an unindexed `/<locale>/` drops that segment to
+   * find its scope instead of renaming it.
+   */
+  sourcePrefixed?: boolean;
+  /**
    * Where the scope files and the whole index are READ from, when they are
    * kept off the site (`search-offload.ts`): an absolute URL ending in `/`,
    * against which every `path` here resolves. Absent: they are in the site.
@@ -455,7 +461,7 @@ export function render(
   wholeSiteBudget: number = 0,
   kgSearch?: string,
   documents: ReadonlySet<string> = new Set(),
-  meta: Pick<SearchManifest, "sourceLocale" | "unindexedLocales"> = {},
+  meta: Pick<SearchManifest, "sourceLocale" | "unindexedLocales" | "sourcePrefixed"> = {},
 ): Map<string, string> {
   const index = JSON.parse(sourceText) as Record<string, SearchEntry>;
   const files = new Map<string, string>();
@@ -740,6 +746,14 @@ export function withoutLocales(sourceText: string, locales: ReadonlySet<string>,
   return removed === 0 ? sourceText : JSON.stringify(out);
 }
 
+/** The manifest's locale fields: the source language, the locales not indexed, and whether any indexed page sits under `/<source>/`. */
+export function localeMeta(sourceText: string, source: string, targets: readonly string[]): Pick<SearchManifest, "sourceLocale" | "unindexedLocales" | "sourcePrefixed"> {
+  const index = JSON.parse(sourceText) as Record<string, SearchEntry>;
+  const prefix = `/${source}/`;
+  const sourcePrefixed = Object.values(index).some((e) => typeof e.relUrl === "string" && e.relUrl.startsWith(prefix));
+  return { sourceLocale: source, unindexedLocales: [...targets].sort(), sourcePrefixed };
+}
+
 /** What {@link splitSite} did to one built site. */
 export interface SplitOutcome {
   manifest: SearchManifest;
@@ -780,7 +794,7 @@ export function splitSite(
     opts.wholeSiteBudget ?? WHOLE_SITE_BUDGET_BYTES,
     publishedKgSearch(site),
     documents,
-    targets.length > 0 ? { sourceLocale: sourceLocale(harness), unindexedLocales: [...targets].sort() } : {},
+    targets.length > 0 ? localeMeta(sourceText, sourceLocale(harness), targets) : {},
   );
   for (const [rel, body] of scoped) files.set(rel, body);
   const stale: string[] = [];

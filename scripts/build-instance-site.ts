@@ -1736,7 +1736,7 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
   // infra"; `search-offload.ts`). A root publish only: a preview serves the
   // split it built, and a layer that declares no store keeps search in the site.
   if (o.publish && !staging) {
-    const off = offloadSearch(site, root);
+    const off = await offloadSearch(site, root);
     console.log(off.state === "offloaded" ? `search: ${off.files} file(s), ${(off.bytes / 1e6).toFixed(1)} MB, read from ${off.base}` : `search: kept in the site — ${off.reason}`);
   }
 
