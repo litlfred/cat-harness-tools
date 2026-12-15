@@ -2272,11 +2272,15 @@ const DEVILS_ADVOCATE: QaCriterionDefinition[] = [
 // criterion reads a node against its own declarations (its schema, its
 // siblings, its proof), and a misnamed object is consistent with all of them.
 //
-// THE QUESTION is about assertions of fact the node makes about something
-// outside itself — the name or identity of an object, a quoted value, an
-// attribution to a source, a count or date, what another node says — checked
-// against an AUTHORITY for that kind of assertion (a computation, a registry,
-// the cited source), never against the node's own say-so.
+// THE QUESTION is about every assertion the node makes — the name or
+// identity of an object, a quoted value, an attribution, a scope word, a
+// status word, a comparison, the inputs behind a prediction, what another
+// node says — checked against an AUTHORITY for that kind of assertion (a
+// computation, a registry, the cited source, the upstream node), never
+// against the node's own say-so. The owner asked for it to be thorough, and
+// to catch LOOSE statements as well as false ones (same day): a first
+// review of one abstract found eleven, among them "no fitted constants"
+// beside a fitted one and a 9.7σ miss called a "closer match".
 //
 // THE RUBRIC is not here. The process, the assertion kinds, the verdict
 // codes and the independence rule are core's skill `misstatement-audit`
@@ -2303,14 +2307,18 @@ const MISSTATEMENT: QaCriterionDefinition[] = [
     id: "misstatement",
     domain: "misstatement",
     description:
-      "Are there misstatements in this node? Every assertion of fact it makes " +
-      "about something outside itself — an object's name or identity, a " +
-      "quoted value, an attribution, a count or date, what another node says — " +
-      "is true when checked against an authority for that kind of assertion " +
-      "(a computation, a registry, the cited source), not against the node " +
-      "itself. Agent-adjudicated by a reviewer who did not author the node; " +
-      "each finding names the assertion, the authority consulted and what it " +
-      "returned. Process and verdict codes: core skill `misstatement-audit`.",
+      "Are there misstatements in this node? A thorough review of every " +
+      "assertion it makes — an object's name or identity, a quoted value, an " +
+      "attribution, a scope word (no, all, only), a status word or its " +
+      "absence, a comparison, the inputs behind a prediction, a qualifier " +
+      "(up to scale, on a range) — checked against an authority for that kind " +
+      "(a computation, a registry, the cited source, the upstream node), not " +
+      "against the node itself. Each assertion is coded correct, false, " +
+      "overclaim (including a missing or stale status word), loose (true only " +
+      "under a reading the text does not state) or unverifiable. " +
+      "Agent-adjudicated by a reviewer who did not author the node; each " +
+      "finding names the assertion, the authority consulted and what it " +
+      "returned. Process: core skill `misstatement-audit`.",
     default_severity: "major",
     depends_on: ["md", "ts"],
     automated: false,
