@@ -139,10 +139,11 @@ export interface SiteBarOptions {
   /** The site's name, the bar's home link. */
   title: string;
   /**
-   * The document this page renders, shown after the site's name as
-   * "mathlib4: Ring Theory" (owner, 2026-12-04, on a many-volume folio: the
-   * bar read "mathlib4" on every volume). Absent on a page that is not one
-   * document's page. See {@link documentTitleOf}.
+   * The document this page renders, shown IN PLACE of the site's name
+   * (owner, 2026-12-04, on a many-volume folio: the bar read "mathlib4" on
+   * every volume; 2026-12-15: "dont need site name (QOU:) before the paper
+   * title"). Absent on a page that is not one document's page. See
+   * {@link documentTitleOf}.
    */
   document?: string;
   /**
@@ -166,9 +167,12 @@ export interface SiteBarOptions {
  */
 export function withSiteBar(html: string, o: SiteBarOptions): string {
   if (hasPageBar(html)) return html;
-  const home =
-    `<a class="fa-page-bar-home" href="${esc(o.toRoot)}/">${esc(o.title)}</a>` +
-    (o.document ? `<span class="fa-page-bar-doc"><span aria-hidden="true">: </span>${esc(o.document)}</span>` : "");
+  // A document's page names the document alone, a link to its own top
+  // (owner, 2026-12-15: "dont need site name (QOU:) before the paper title").
+  // The rail's home mark stays the way to the site's landing.
+  const home = o.document
+    ? `<a class="fa-page-bar-doc" href="#top" title="${esc(o.document)}">${esc(o.document)}</a>`
+    : `<a class="fa-page-bar-home" href="${esc(o.toRoot)}/">${esc(o.title)}</a>`;
   let out = html;
   const theme = /<div id="main-header" class="main-header"[^>]*>/.exec(out);
   if (theme) {

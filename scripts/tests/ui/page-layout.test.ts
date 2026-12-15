@@ -118,8 +118,8 @@ describe.skipIf(!HD)("page-layout.js: the breadcrumb under a document's title (o
     const w = new HD!.Window({ url: "https://example.test/doc/" });
     const d = w.document;
     d.body.innerHTML =
-      `<div class="fa-page-bar"><a class="fa-page-bar-home" href="./">Site</a>` +
-      (withDoc ? `<span class="fa-page-bar-doc"><span aria-hidden="true">: </span>Paper</span>` : "") +
+      `<div class="fa-page-bar">` +
+      (withDoc ? `<a class="fa-page-bar-doc" href="#top">Paper</a>` : `<a class="fa-page-bar-home" href="./">Site</a>`) +
       `</div><main class="fa-page-main">` +
       `<nav class="fa-contents" aria-label="Contents"><details class="fa-contents-card" open><summary class="fa-contents-title"><strong>Contents</strong></summary><ol>` +
       `<li><details class="fa-contents-sub"><summary><a href="#v1">Vol 1 Foundations</a></summary><ol>` +
