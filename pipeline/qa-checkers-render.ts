@@ -159,7 +159,8 @@ export function checkRenderTexOutsideMath(p: CheckerPaths): CheckerResult {
   const md = readMd(p.md);
   if (md === undefined) return { result: "n/a", hits: [] };
   if (!md.includes("\\")) return { result: "pass", hits: [] };
-  const out = renderedMarkdown(md);
+  // After the site's rewrites: `\text{boson $\oplus$ fermion}` is math there.
+  const out = siteTexRewrites(renderedMarkdown(md));
   const hits: CheckerHit[] = [];
   for (const s of spans(out)) {
     if (s.kind !== "prose") continue;

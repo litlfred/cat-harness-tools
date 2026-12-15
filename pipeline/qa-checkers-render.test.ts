@@ -78,6 +78,9 @@ describe("render-tex-outside-math", () => {
     expect(r.result).toBe("fail");
     expect(r.hits.map((h) => h.text).join()).toContain("\\alpha");
   });
+  test("a nested $ inside \\text{} is math, as the site rewrites it", () => {
+    expect(checkRenderTexOutsideMath(block("$a \\to \\text{boson $\\oplus$ fermion}$")).result).toBe("pass");
+  });
   test("passes math, citations with options, refs and inline code", () => {
     const md = "In $\\alpha$, see \\cite[\\S 3]{k} and \\ref{x}; `\\foo` is code.";
     expect(checkRenderTexOutsideMath(block(md)).result).toBe("pass");
