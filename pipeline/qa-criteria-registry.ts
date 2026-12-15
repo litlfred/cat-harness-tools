@@ -2323,6 +2323,28 @@ const MISSTATEMENT: QaCriterionDefinition[] = [
     depends_on: ["md", "ts"],
     automated: false,
   },
+  {
+    id: "misstatement-knot-link-census",
+    domain: "misstatement",
+    // A seed check of the mathematics overlay. The rule is here; the checker
+    // and the SnapPy probe whose witness it reads are the science layer's
+    // (https://github.com/litlfred/folio-assistant-sci/blob/main/pipeline/qa-checkers-misstatement.ts).
+    // See `checker_contributed`.
+    checker_contributed: true,
+    description:
+      "Each place the prose says two things are the same knot or link — a " +
+      "nickname beside a census name, a braid word and the link it closes " +
+      "to, a quoted volume and its object — agrees with SnapPy, as recorded " +
+      "in the knot-link census witness. `warn`, naming the line and what " +
+      "SnapPy found, on a disagreement; `warn` when the block changed since " +
+      "the witness or is not in it, never a pass on an unchecked block; " +
+      "`n/a` when the block names no knot or link. A candidate for " +
+      "`misstatement`, never its verdict.",
+    default_severity: "major",
+    profiles: ["paper"],
+    depends_on: ["md"],
+    automated: true,
+  },
 ];
 
 // ── Domain: expo (Milnor exposition raters) ─────────────────────
