@@ -86,3 +86,23 @@ Feature: Shared page layout
     Then nothing is reported written
     When the script file is overwritten with "stale" and the layout is written again
     Then only the script is reported written
+
+  @test:scripts/tests/ui/page-layout.test.ts::page-layout.js:_the_breadcrumb_under_a_document's_title_(owner,_2026-12-15)::names_the_volume,_chapter_and_section_at_the_top_of_the_view,_and_follows_the_reader_as_they_scroll
+  Scenario: A document page's bar names where the reader is, and follows the scroll
+    Given a document page whose contents card nests a volume, a chapter and a section
+    When the reader scrolls each one up to the bar in turn
+    Then the bar's breadcrumb reads the volume, then the volume and chapter, then all three
+    And each step links to its place and the last is the current location
+    And a target not yet drawn is skipped, and scrolling back to the top empties the trail
+
+  @test:scripts/tests/ui/page-layout.test.ts::page-layout.js:_the_breadcrumb_under_a_document's_title_(owner,_2026-12-15)::is_drawn_only_on_a_document's_page:_a_bar_naming_the_document,_over_a_page_with_its_own_contents
+  Scenario: The breadcrumb is drawn only on a document's page
+    Given a page with a contents card whose bar does not name a document
+    Then no breadcrumb is drawn
+
+  @test:scripts/tests/ui/page-layout.test.ts::page-layout.js:_the_breadcrumb_under_a_document's_title_(owner,_2026-12-15)::keeps_its_row_while_empty,_in_the_bar's_own_colours,_and_is_not_drawn_where_the_bar_scrolls_away
+  Scenario: The breadcrumb keeps its row, takes the bar's colours, and hides where the bar is not stuck
+    Given the page-layout stylesheet
+    Then the breadcrumb row keeps one line's height while empty
+    And its links take the bar's own colour and show a focus outline
+    And below 50rem it is not drawn

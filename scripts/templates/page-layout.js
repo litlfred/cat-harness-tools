@@ -1,5 +1,5 @@
 // page-layout.js: the scrolling half of page-layout.css (cat-harness-tools
-// `scripts/page-layout.ts`, which says why). Three things, each a no-op on a
+// `scripts/page-layout.ts`, which says why). Five things, each a no-op on a
 // page that does not need it. Plain ES5, no dependencies, idempotent.
 //
 // 1. The stuck bar's height as `--fa-page-bar-h` on <html>, which the
@@ -14,6 +14,8 @@
 //    `body{max-width:…;margin:0 auto}`) is drawn full width anyway, from the
 //    rail's edge to the window's and flush with the top, as on every other
 //    page (owner, 2026-10-15: "the top bar must be FULL WIDTH").
+// 5. On a document's page, a breadcrumb under the bar's title naming the
+//    volume, chapter and section at the top of the view (see `crumbs`).
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -130,7 +132,138 @@
     (window.requestAnimationFrame || setTimeout)(fullBleed);
   }
 
+  // 5. THE BREADCRUMB UNDER A DOCUMENT'S TITLE (owner, 2026-12-15: "a
+  //    breadcrumbs subtitle to paper title that changes based on the content
+  //    blocks at the top of the display view... like 'Vol 1: Foundations /
+  //    Chapter 2 Models of QU'"). Only on a document page: a bar that names
+  //    the document (`.fa-page-bar-doc`) over a page that carries its own
+  //    contents (`nav.fa-contents`, the same tree the rail's "On this page"
+  //    is read from, `contentsTreeOf`). Each entry's chain of ancestors is
+  //    the trail; the entry shown is the last one whose target has scrolled
+  //    up to the bar. A lazy page draws its sections later, so a target not
+  //    yet on the page is skipped, and looked up again on the next scroll.
+  //    The trail is links, so a reader can jump back to the volume or the
+  //    chapter; it is not a live region, which would announce every scroll.
+  function contentsChains(nav) {
+    var out = [];
+    function ownLink(li) {
+      for (var i = 0; i < li.children.length; i++) {
+        var c = li.children[i];
+        if (c.tagName === "A") return c;
+        if (c.tagName === "DETAILS") {
+          var s = c.querySelector("summary");
+          var a = s && s.querySelector("a");
+          if (a) return a;
+        }
+      }
+      return null;
+    }
+    function ownList(li) {
+      for (var i = 0; i < li.children.length; i++) {
+        var c = li.children[i];
+        if (c.tagName === "OL") return c;
+        if (c.tagName === "DETAILS") {
+          for (var j = 0; j < c.children.length; j++) if (c.children[j].tagName === "OL") return c.children[j];
+        }
+      }
+      return null;
+    }
+    function walk(ol, chain) {
+      for (var i = 0; i < ol.children.length; i++) {
+        var li = ol.children[i];
+        if (li.tagName !== "LI") continue;
+        var a = ownLink(li);
+        var href = a && a.getAttribute("href");
+        var next = chain;
+        if (href && href.charAt(0) === "#" && href.length > 1) {
+          var id;
+          try { id = decodeURIComponent(href.slice(1)); } catch (_e) { id = href.slice(1); }
+          next = chain.concat([{ id: id, href: href, link: a }]);
+          out.push({ id: id, chain: next, el: null });
+        }
+        var sub = ownList(li);
+        if (sub) walk(sub, next);
+      }
+    }
+    // Only the document's own list: the card's first <ol>, not its lists of
+    // figures and tables (`details.fa-contents-more`).
+    var first = nav.querySelector("ol");
+    if (first) walk(first, []);
+    return out;
+  }
+
+  function crumbs() {
+    var b = bar();
+    var doc = b && b.querySelector(".fa-page-bar-doc");
+    var nav = document.querySelector("nav.fa-contents");
+    if (!doc || !nav || b.querySelector(".fa-page-crumb")) return;
+    var entries = contentsChains(nav);
+    if (entries.length < 2) return;
+    var trail = document.createElement("nav");
+    trail.className = "fa-page-crumb";
+    trail.setAttribute("aria-label", "Where you are in the document");
+    var list = document.createElement("ol");
+    trail.appendChild(list);
+    b.appendChild(trail);
+
+    var shown = null;
+    function label(link) {
+      // The entry's own words, as the contents card draws them (its math
+      // included), without ids that would repeat the card's.
+      var span = document.createElement("span");
+      for (var n = link.firstChild; n; n = n.nextSibling) span.appendChild(n.cloneNode(true));
+      var withIds = span.querySelectorAll("[id]");
+      for (var k = 0; k < withIds.length; k++) withIds[k].removeAttribute("id");
+      return span;
+    }
+    function draw(entry) {
+      if (entry === shown) return;
+      shown = entry;
+      while (list.firstChild) list.removeChild(list.firstChild);
+      if (!entry) return;
+      for (var i = 0; i < entry.chain.length; i++) {
+        var step = entry.chain[i];
+        var li = document.createElement("li");
+        var a = document.createElement("a");
+        a.setAttribute("href", step.href);
+        a.appendChild(label(step.link));
+        if (i === entry.chain.length - 1) a.setAttribute("aria-current", "location");
+        li.appendChild(a);
+        list.appendChild(li);
+      }
+    }
+    function visible(el) {
+      return el.getClientRects().length > 0;
+    }
+    function update() {
+      queued = false;
+      var line = b.getBoundingClientRect().bottom + 8;
+      var at = null;
+      // Document order is reading order, so the first target still below the
+      // line ends the search.
+      for (var i = 0; i < entries.length; i++) {
+        var e = entries[i];
+        if (!e.el || !e.el.isConnected) e.el = document.getElementById(e.id);
+        if (!e.el || !visible(e.el)) continue;
+        if (e.el.getBoundingClientRect().top > line) break;
+        at = e;
+      }
+      draw(at);
+    }
+    var queued = false;
+    function queue() {
+      if (queued) return;
+      queued = true;
+      (window.requestAnimationFrame || setTimeout)(update);
+    }
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
+    window.addEventListener("hashchange", queue);
+    update();
+  }
+
   function start() {
+    crumbs();
     fullBleed();
     window.addEventListener("resize", queueBleed);
     if (bar() && bar().parentElement === document.body) {
