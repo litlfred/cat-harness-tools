@@ -2379,14 +2379,51 @@ ${REALISATION_VIEW_JS}
     e.preventDefault();
     state.step(e.key === "ArrowLeft" ? -1 : 1);
   });
+  // ── THE PAGE'S OWN ⋮, AT ITS TITLE ────────────────────────────────────
+  // Owner, 2026-12-15: "triple dots to hard to see. also not on the top of
+  // the paper. I also don't want this translation detail in paper title area
+  // b/c should be under [...]". Every ⋮ is drawn at full strength in the text
+  // colour, heavier and larger; the document's title gets a ⋮ of its own,
+  // which opens the panel on the page's languages and translation QA; and
+  // once that ⋮ is there the page's translation badges are no longer drawn
+  // under the title: the Languages pane is where they are read (it moves them
+  // in, \`panes.languages\`).
+  const PAGE_MENU_CSS =
+    "html.fa-bp .block-actions>.ba-trigger{opacity:1;font-weight:900;font-size:17px;color:var(--body-heading-color,currentColor)}" +
+    "html.fa-bp .fa-title-menu{float:right;margin:.1em 0 0 .5rem;width:32px;height:32px;padding:0;border:0;border-radius:5px;background:none;color:inherit;font:900 22px/1 system-ui,sans-serif;cursor:pointer}" +
+    "html.fa-bp .fa-title-menu:hover{background:color-mix(in srgb,var(--link,#0b5cad) 18%,transparent)}" +
+    "html.fa-bp .fa-title-menu:focus-visible{outline:2px solid var(--link,#0b5cad);outline-offset:1px}" +
+    "html.fa-bp.fa-bp-title-menu .fa-translation-badges:not(.bp-body .fa-translation-badges){display:none}";
+  const firstBox = () => Array.from(document.querySelectorAll(".block-actions[data-block]")).find((b) => !b.closest(".fa-block-panel, nav, .side-bar") && tabsOf(b).length);
+  const titleMenu = () => {
+    const h = document.querySelector(".main-content h1, .fa-doc h1, main h1");
+    if (!h || h.querySelector(".fa-title-menu") || h.closest(".fa-block-panel, nav, .side-bar") || !firstBox()) return;
+    const name = (h.textContent || "").replace(/\\s+/g, " ").trim();
+    const b = el("button", { className: "fa-title-menu", type: "button", textContent: "⋮", title: "This page: its languages and translation QA" });
+    b.setAttribute("aria-label", "Actions on this page: languages and translation QA");
+    b.setAttribute("aria-haspopup", "dialog");
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const box = firstBox();
+      if (!box) return;
+      open(box, tabsOf(box).includes("languages") ? "languages" : "edit", b);
+      if (!panel) return;
+      // The panel speaks for the page here, not for the block it borrowed.
+      const t = panel.querySelector(".bp-head h3"), sub = panel.querySelector(".bp-head .bp-sub");
+      if (t && name) t.textContent = name;
+      if (sub) sub.textContent = "This page";
+    };
+    h.prepend(b);
+    document.documentElement.classList.add("fa-bp-title-menu");
+  };
   if (typeof document.documentElement === "object" && document.documentElement && document.documentElement.classList) {
     document.documentElement.classList.add("fa-bp");
     if (!document.getElementById("fa-bp-link-css")) {
-      const st = el("style", { id: "fa-bp-link-css", textContent: LINK_CSS + TITLE_CSS });
+      const st = el("style", { id: "fa-bp-link-css", textContent: LINK_CSS + TITLE_CSS + PAGE_MENU_CSS });
       (document.head || document.documentElement).append(st);
     }
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { sectionBoxes(); icons(); });
-    else { sectionBoxes(); icons(); }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { sectionBoxes(); icons(); titleMenu(); });
+    else { sectionBoxes(); icons(); titleMenu(); }
     // A lazy page fills its blocks after load, so a page with none yet looks again.
     let dockTries = 0;
     const dock = () => {
