@@ -134,6 +134,7 @@ import { buildInstanceSite, declaredIriBase, linkedDataSteps, recipeFromConfig, 
 import { makeRecord, RECORD_FILE } from "./preview-record.ts";
 import { findReport, injectSite } from "./preview-qa.ts";
 import { reviewSiteSize, SITE_SIZE_FILE } from "./site-size.ts";
+import { ensureShare404, sharePreview } from "./staging-share.ts";
 import { isPreviewPath, PREVIEW_PREFIX, previewPath } from "./lib/preview-prefix.ts";
 import { ensurePublishBranch } from "./lib/publish-branch.ts";
 import { editedMountsIn, relayAdvice } from "./remote-mount.ts";
@@ -489,11 +490,18 @@ function renderLog(script: Script, pages: string, o: { kind: string; path: strin
   execFileSync("bun", ["run", script("render-log.ts"), "--dir", pages, "--event", "rendered", "--kind", o.kind, "--path", o.path, "--slug", o.slug, "--branch", o.branch, "--commit", o.sha, "--run", o.runUrl], { input: JSON.stringify({ summary: o.summary }), stdio: ["pipe", "inherit", "inherit"] });
 }
 
-/** A preview: `branches/<slug>/` replaced wholesale (bean `85im`), and its render-log entry. */
-export function composePreview(pages: string, site: string, o: { slug: string; branch: string; sha: string; runUrl: string; script: Script }): Composed {
+/**
+ * A preview: `branches/<slug>/` replaced wholesale (bean `85im`), holding only
+ * the files that differ from the live site beside it (`staging-share.ts`:
+ * the rest are served from the live site by the preview's worker), and its
+ * render-log entry. Refused when what is left is over
+ * `MAX_PREVIEW_STORED_BYTES` (`staging-share.ts`).
+ */
+export function composePreview(pages: string, site: string, o: { slug: string; branch: string; sha: string; runUrl: string; script: Script; log?: (s: string) => void }): Composed {
   const dest = join(pages, PREVIEW_PREFIX, o.slug);
   rmSync(dest, { recursive: true, force: true });
   cpSync(site, dest, { recursive: true });
+  sharePreview(pages, dest, o.slug, o.log ?? (() => {}));
   renderLog(o.script, pages, { kind: "staging-preview", path: previewPath(o.slug), slug: o.slug, branch: o.branch, sha: o.sha, runUrl: o.runUrl, summary: "folio staging preview published (built locally by an agent)" });
   return { commit: previewCommitMessage(o.slug, o.sha, o.runUrl), add: [previewPath(o.slug), "_render-log"] };
 }
@@ -512,6 +520,10 @@ export function composeMain(
   // The text is then on the thrown error's `stderr`.
   o: { branch: string; sha: string; runUrl: string; script: Script; stderr?: "inherit" | "pipe" },
 ): Composed {
+  // The live site's 404 page installs a preview's worker, so a deep link into
+  // a preview reaches the live copy of a page the preview shares.
+  // An empty build is publish-main-site's to refuse, so it gains no 404 here.
+  if (builtSomething(site)) ensureShare404(site);
   execFileSync("bun", ["run", o.script("publish-main-site.ts"), "--site", site, "--pages", pages, "--commit", o.sha], { stdio: ["ignore", "inherit", o.stderr ?? "inherit"] });
   renderLog(o.script, pages, { kind: "main-site", path: "/", slug: o.branch, branch: o.branch, sha: o.sha, runUrl: o.runUrl, summary: `${o.branch}'s site published at the root (built locally by an agent)` });
   return { commit: mainCommitMessage(o.sha, o.branch, o.runUrl), add: ["."] };
@@ -981,7 +993,7 @@ export async function stageLocal(o: StageOptions): Promise<StageResult> {
 
   const compose = target === "main"
     ? (pages: string) => composeMain(pages, site, { branch, sha, runUrl, script })
-    : (pages: string) => composePreview(pages, site, { slug, branch, sha, runUrl, script });
+    : (pages: string) => composePreview(pages, site, { slug, branch, sha, runUrl, script, log });
   const r = await pushLoop({ repo, publishBranch: inputs.publish_branch, ...(o.dryRun ? { dryRun: true } : {}), gate: target === "preview", attempts: 3, compose, url, log });
   return done(r);
 }

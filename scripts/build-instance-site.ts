@@ -87,7 +87,7 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { publishSite } from "@litlfred/bootstrap-tools/scripts/publish-site.ts";
 import { siteDirFor, siteFileFor } from "../schemas/kg/cat-harness.ts";
@@ -126,6 +126,8 @@ import { instanceRoots, writeMissingVisualisers } from "./visualiser-writers.ts"
 import { legacyNotice, readInstanceConfig, type InstanceConfigRead } from "./instance-config.ts";
 import { PC_PREFIX } from "./publish-main-site.ts";
 import { reviewSiteSize, SITE_SIZE_FILE } from "./site-size.ts";
+import { ensureShare404, sharePreview } from "./staging-share.ts";
+import { runStripPreviewSeo } from "./strip-preview-seo.ts";
 import { langTabs, UN_LOCALES } from "./lib/lang-tabs.ts";
 import { writeLocaleFallback404 } from "./lib/locale-fallback-404.ts";
 import { describeSplit, SCOPES_DIR, SOURCE_PATH as SEARCH_SOURCE, splitSite } from "./search-split.ts";
@@ -1754,6 +1756,23 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     // against either version, and the running one is checked for support.
     if (!publishSite.toString().includes("o.into")) {
       throw new Error("the mounted bootstrap-tools' publish-site predates --into/--keep (bootstrap-tools#16): publishing would replace the whole branch; re-pin bootstrap-tools to adea857 or later");
+    }
+    if (staging) {
+      // A preview stores only what differs from the live site, and its
+      // worker serves the rest (`staging-share.ts`; qou-uipv, 2026-12-16:
+      // full-copy previews took qou's gh-pages past GitHub Pages' 1 GB limit
+      // on 2026-12-15, and the live site stopped deploying). Its pages first
+      // lose the SEO identity claims a preview must not make
+      // (`strip-preview-seo.ts`), which is also what lets them match the live
+      // pages they copy. With no live root to compare with, nothing is
+      // published: a whole copy is what broke the deploy.
+      console.log(`seo: ${runStripPreviewSeo({ site }).text}`);
+      const live = publishedTree ?? publishedRoot(o.remote, "gh-pages", keep);
+      if (live === undefined) throw new Error("could not read the live site on gh-pages to share this preview's unchanged files with it; not deployed");
+      sharePreview(live, site, basename(staging), (l) => console.log(l));
+    } else {
+      // The live 404 page installs a preview's worker, for a deep link into a preview.
+      console.log(`404: preview worker bootstrap ${ensureShare404(site)}`);
     }
     const opts: Parameters<typeof publishSite>[0] & { into?: string; keep?: string[] } = staging
       ? { site, remote: o.remote, into: staging, message, name: "Claude", email: "noreply@anthropic.com" }

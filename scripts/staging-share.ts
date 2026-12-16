@@ -259,6 +259,93 @@ function mb(n: number): string {
   return `${(n / 1048576).toFixed(1)} MB`;
 }
 
+/**
+ * The preview's storage after {@link applyShare}: what it removed and what is
+ * left. `keptBytes` is what the publish branch, and so the Pages deploy, holds
+ * for this preview.
+ */
+export interface ShareResult extends SharePlan {
+  keptBytes: number;
+}
+
+/**
+ * Remove the files `preview` shares with the live site at `root`, and write
+ * the worker that serves them and `shared.json`. What `apply` does, as a
+ * function a publisher calls on the preview it just composed
+ * (`stage-local.ts` `composePreview`; qou-uipv, 2026-12-16: eight full-copy
+ * previews took qou's gh-pages to 6.2 GB on 2026-12-15, over GitHub Pages'
+ * 1 GB site limit, and the live site stopped deploying for 17 hours).
+ */
+export function applyShare(root: string, preview: string, slug: string): ShareResult {
+  const plan = planShare(root, preview, slug);
+  for (const rel of plan.shared) rmSync(join(preview, rel));
+  writeFileSync(join(preview, "staging-sw.js"), workerSource(searchStateOf(preview)));
+  writeFileSync(join(preview, "shared.json"), JSON.stringify({ version: 1, shared: plan.shared.length, kept: plan.kept }, null, 2) + "\n");
+  let keptBytes = 0;
+  for (const rel of filesUnder(preview)) keptBytes += statSync(join(preview, rel)).size;
+  return { ...plan, keptBytes };
+}
+
+/**
+ * The most a preview may store on the publish branch once its shared files
+ * are removed. GitHub Pages refuses a site over 1 GB, and every preview is
+ * deployed with the live site, so one preview that kept most of a large site
+ * would stop the live site deploying (qou, 2026-12-15: eight full-copy
+ * previews, 6.2 GB, no deploy for 17 hours). A change that really alters this
+ * much is reviewed from its build, not from a preview.
+ */
+export const MAX_PREVIEW_STORED_BYTES = 200 * 1024 ** 2;
+
+/**
+ * {@link applyShare} for a publisher: say what was shared, and refuse a
+ * preview that still stores more than {@link MAX_PREVIEW_STORED_BYTES}.
+ */
+export function sharePreview(live: string, preview: string, slug: string, log: (s: string) => void): ShareResult {
+  const r = applyShare(live, preview, slug);
+  log(`· staging-share: ${r.shared.length} file(s) (${mb(r.bytesShared)}) are the live site's and served from it; ${r.kept} kept (${mb(r.keptBytes)})`);
+  if (r.keptBytes > MAX_PREVIEW_STORED_BYTES) {
+    throw new Error(`the preview would store ${mb(r.keptBytes)} on the publish branch, over the ${mb(MAX_PREVIEW_STORED_BYTES)} a preview may hold beside a site GitHub Pages caps at 1 GB; not deployed`);
+  }
+  return r;
+}
+
+/**
+ * The part of {@link NOT_FOUND_HTML} that installs a preview's worker, for a
+ * site whose own build writes a `404.html` (qou's does). Self-contained: it
+ * adds its own message rather than needing the template's elements, and does
+ * nothing off a preview path, so the live site's own 404 page reads as before.
+ */
+export const SHARE_404_SCRIPT = `<script data-fa-share-404>(function(){
+var path=location.pathname,m=path.match(/^(.*\\/(?:branches|STAGING)\\/[^/]+\\/)/);if(!m)return;
+var root=m[1],live=root.replace(/(?:branches|STAGING)\\/[^/]+\\/$/,'')+path.slice(root.length);
+var p=document.createElement('p'),a=document.createElement('a');a.href=live;a.textContent='Open the live site\\u2019s copy of this page';
+function say(t){p.textContent=t+' ';p.appendChild(a);}
+function show(){(document.body||document.documentElement).insertBefore(p,(document.body||document.documentElement).firstChild);}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show);else show();
+var key='fa-share-404:'+path;
+if(sessionStorage.getItem(key)&&navigator.serviceWorker&&navigator.serviceWorker.controller){say('Neither this preview nor the live site has this page.');return;}
+if(!('serviceWorker' in navigator)||sessionStorage.getItem(key)){say('This preview does not carry this page, and this browser could not load the live copy.');return;}
+say('This page is unchanged on the branch; loading the live site\\u2019s copy\\u2026');
+navigator.serviceWorker.register(root+'staging-sw.js',{scope:root}).then(function(){return navigator.serviceWorker.ready;})
+  .then(function(){sessionStorage.setItem(key,'1');location.reload();})
+  .catch(function(){say('This preview does not carry this page, and it has no way to serve the live copy (it may have been removed).');});
+})();</script>`;
+
+/**
+ * Make `site`'s `404.html` install a preview's worker: the template when the
+ * site has none, else {@link SHARE_404_SCRIPT} added before `</body>` (or at
+ * the end). Idempotent. Returns what it did.
+ */
+export function ensureShare404(site: string): "written" | "injected" | "already" {
+  const f = join(site, "404.html");
+  if (!existsSync(f)) { writeFileSync(f, NOT_FOUND_HTML); return "written"; }
+  const html = readFileSync(f, "utf-8");
+  if (html.includes("staging-sw.js")) return "already";
+  const at = html.search(/<\/body>/i);
+  writeFileSync(f, at < 0 ? html + SHARE_404_SCRIPT : html.slice(0, at) + SHARE_404_SCRIPT + html.slice(at));
+  return "injected";
+}
+
 if (import.meta.main) {
   const cmd = process.argv[2];
   if (cmd === "write-404") {
@@ -267,14 +354,10 @@ if (import.meta.main) {
     console.log(`staging-share: wrote ${join(site, "404.html")}`);
   } else if (cmd === "plan" || cmd === "apply") {
     const root = need("root"), preview = need("preview"), slug = need("slug");
-    const plan = planShare(root, preview, slug);
+    const applied = cmd === "apply" ? applyShare(root, preview, slug) : undefined;
+    const plan = applied ?? planShare(root, preview, slug);
     console.log(`staging-share: ${plan.shared.length} file(s) (${mb(plan.bytesShared)}) are the live site's; ${plan.kept} kept in the preview`);
-    if (cmd === "apply") {
-      for (const rel of plan.shared) rmSync(join(preview, rel));
-      writeFileSync(join(preview, "staging-sw.js"), workerSource(searchStateOf(preview)));
-      writeFileSync(join(preview, "shared.json"), JSON.stringify({ version: 1, shared: plan.shared.length, kept: plan.kept }, null, 2) + "\n");
-      console.log(`staging-share: removed ${plan.shared.length} shared file(s); wrote staging-sw.js and shared.json`);
-    }
+    if (applied) console.log(`staging-share: removed ${applied.shared.length} shared file(s); wrote staging-sw.js and shared.json (${mb(applied.keptBytes)} kept)`);
   } else {
     console.error("usage: staging-share.ts plan|apply --root <live dir> --preview <preview dir> --slug <slug> | write-404 --site <dir>");
     process.exit(2);
