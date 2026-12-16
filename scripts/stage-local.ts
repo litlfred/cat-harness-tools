@@ -1098,7 +1098,7 @@ export async function stageDeclared(
       previewData(repo, { instance: d.instance, branch, sha, base, owner, name, ...(o.runUrl ? { runUrl: o.runUrl } : {}), ...(pr ? { pr } : {}) }, site, log);
       previewQa(repo, site, sha, log);
       writePreviewRecord(repo, site, { slug: branch.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, ""), sha, base, log });
-    } } : {}),
+    } } : { beforePublish: (site: string) => writeBuildStamp(site, buildStamp({ sha, ownerRepo, ...(o.runUrl ? { runUrl: o.runUrl } : {}) }), log) }),
     ...(scope ? { scope } : {}),
     mount: true,
     fresh: false,
@@ -1107,6 +1107,44 @@ export async function stageDeclared(
     remote,
   });
   return { kind: "folio", via: "site.build", instance: d.instance, target, url, pushed: publish, site: r.site };
+}
+
+/** The main site's build stamp, at the publish root (`docs-ui.js` `fillBuildStamp` reads it). */
+export const BUILD_STAMP_FILE = "build.json";
+
+/** Which commit the published root was built from, when, and by which run. */
+export interface BuildStamp {
+  sha: string;
+  built: string;
+  runUrl: string;
+  repository: string;
+}
+
+/**
+ * The stamp a root publish writes (qou bean `qou-uist`, 2026-12-16). Every
+ * page's footer renders "deployed dev" and fills the real stamp in the
+ * browser from `<base>/build.json` (cat-harness `footer_custom.html`), but
+ * only the platform's own docs workflow wrote that file: every site published
+ * through `site.build` answered 404, so no reader could tell which commit
+ * they were looking at. `runUrl` is the Actions run when there is one, else
+ * the commit itself: a local publish (`publish-main-local.sh`) is a real
+ * build of that commit, and the commit is what it can honestly link.
+ */
+export function buildStamp(o: { sha: string; ownerRepo: string; runUrl?: string; env?: Record<string, string | undefined>; now?: Date }): BuildStamp {
+  const env = o.env ?? process.env;
+  const server = env.GITHUB_SERVER_URL || "https://github.com";
+  const run = env.GITHUB_RUN_ID && env.GITHUB_REPOSITORY ? `${server}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` : undefined;
+  return {
+    sha: o.sha,
+    built: (o.now ?? new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    runUrl: o.runUrl || run || `${server}/${o.ownerRepo}/commit/${o.sha}`,
+    repository: o.ownerRepo,
+  };
+}
+
+export function writeBuildStamp(site: string, stamp: BuildStamp, log: (s: string) => void): void {
+  writeFileSync(join(site, BUILD_STAMP_FILE), JSON.stringify(stamp, null, 2) + "\n");
+  log(`· build stamp: ${stamp.sha.slice(0, 7)} at ${stamp.built} → ${BUILD_STAMP_FILE} (the footer of every page reads it)`);
 }
 
 /**
