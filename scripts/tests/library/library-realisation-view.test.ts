@@ -119,4 +119,44 @@ describe("library-realisation-view", () => {
   test("with no source and no rungs, no card is drawn", () => {
     expect(V.realisationsHtml(DOC, "/", null)).not.toContain("real-head");
   });
+  test("an overview lists every result with its Lean status, even with nothing realised", () => {
+    const doc = {
+      $schema: "library-realisation/v1",
+      id: "doc2",
+      statements: [],
+      overview: {
+        results: [
+          { claim: "doc2#theorem:1.2", kind: "theorem", number: "1.2", pages: "3", block: "thm-a", status: "ingest-linked", lean: [{ name: "foo_bar", status: "unconfirmed" }] },
+          { claim: "doc2#lemma:1.3", kind: "lemma", number: "1.3", status: "paper-cited" },
+          { claim: "doc2#corollary:1.5", kind: "corollary", number: "1.5", status: "proved", lean: [{ name: "X.cor", status: "proved", href: "en/lean/pkg/#/m/X/X.cor" }] },
+        ],
+        tally: { proved: 1, "ingest-linked": 1, "paper-cited": 1 },
+        notListed: { remark: 2 },
+        citedBy: { files: 3, places: [{ path: "folio/paper/lean", files: 3, href: "https://example.org/tree/main/folio/paper/lean" }] },
+      },
+    };
+    expect(LibraryRealisationSchema.safeParse(doc).success).toBe(true);
+    const html = V.realisationsHtml(doc, "/site/", (b) => `#blk-${b}`);
+    expect(html).toContain("This paper’s Lean <span class=\"note\">(3 results)</span>");
+    expect(html).toContain("3 numbered results, plus 2 remarks not listed");
+    expect(html).toContain('<a href="#blk-thm-a">Theorem 1.2</a>');
+    expect(html).toContain("<code title=\"foo_bar\">foo_bar</code> <span class=\"note\">(unconfirmed)</span>");
+    expect(html).toContain('<a href="/site/en/lean/pkg/#/m/X/X.cor"><code title="X.cor">cor</code></a>');
+    expect(html).toContain('<tr data-s="ingest-linked">');
+    expect(html).toContain('id="ovf-proved"');
+    expect(html).toContain("Unconfirmed match: <b>1</b>");
+    expect(html).toContain('<a href="https://example.org/tree/main/folio/paper/lean">');
+    // An ingest-time match is never shown as proved.
+    expect(html.match(/ov-chip ov-proved/g)?.length).toBe(1);
+    // The radios are the table's siblings, so the CSS filter reaches its rows.
+    expect(html.indexOf('id="ovf-all"')).toBeLessThan(html.indexOf('class="ov-table"'));
+  });
+
+  test("with an overview, the realised statements follow it, and the bibliography draws no overview", () => {
+    const doc = { ...DOC, overview: { results: [{ claim: "doc1#theorem:I", kind: "theorem", number: "I", status: "proved" }], tally: { proved: 1 } } };
+    const html = V.realisationsHtml(doc, "/", null);
+    expect(html).toContain('<a href="#real-doc1-theorem-I">Theorem I</a>');
+    expect(html.indexOf("ov-table")).toBeLessThan(html.indexOf("Cited results, as printed and formalised"));
+    expect(V.realisationsHtml(doc, "/", null, false)).not.toContain("ov-table");
+  });
 });

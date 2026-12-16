@@ -127,6 +127,55 @@ export const RealisedStatementSchema = z
   })
   .passthrough();
 
+/**
+ * How far a statement's formal form has got, as an overview row says it. The
+ * first three are the ladder's (`cited-result-escalation`): a link from the
+ * form names the claim. `ingest-linked` is a match ingestion made by name and
+ * nothing confirms, so a page never counts it as proved; `paper-cited` means
+ * the folio cites the source but nothing names this statement; `none`, neither.
+ */
+export const OVERVIEW_STATUSES = ["proved", "stated", "defect", "ingest-linked", "paper-cited", "none"] as const;
+export const OverviewStatusSchema = z.enum(OVERVIEW_STATUSES);
+
+/** One numbered statement of the entry: its number, kind and pages, never its text. */
+export const OverviewRowSchema = z
+  .object({
+    claim: z.string().min(1),
+    kind: z.string().optional(),
+    number: z.string().optional(),
+    pages: z.string().optional(),
+    block: z.string().optional(),
+    status: OverviewStatusSchema,
+    /** The forms that name it: linked when the producer knows their page; `unconfirmed` for an ingest-time match. */
+    lean: z
+      .array(z.object({ name: z.string().min(1), status: z.string().optional(), href: z.string().optional() }).passthrough())
+      .optional(),
+  })
+  .passthrough();
+
+/**
+ * Every statement of the entry with how far it has got, not only the realised
+ * ones (owner, 2026-12-04: a per-paper overview for every ingested paper).
+ * It lists numbers, kinds and pages only, so it quotes nothing of the source.
+ */
+export const RealisationOverviewSchema = z
+  .object({
+    results: z.array(OverviewRowSchema),
+    /** Rows by status; a status with none is left out. */
+    tally: z.partialRecord(OverviewStatusSchema, z.number().int().positive()).optional(),
+    /** Kinds counted but not listed (remarks), by kind. */
+    notListed: z.record(z.string(), z.number().int().nonnegative()).optional(),
+    /** Where the folio cites the entry: files, grouped by directory. */
+    citedBy: z
+      .object({
+        files: z.number().int().nonnegative(),
+        places: z.array(z.object({ path: z.string().min(1), files: z.number().int().positive(), href: z.string().optional() }).passthrough()),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
 export const LibraryRealisationSchema = z
   .object({
     $schema: z.literal(LIBRARY_REALISATION_SCHEMA_ID),
@@ -149,9 +198,11 @@ export const LibraryRealisationSchema = z
       .passthrough()
       .optional(),
     statements: z.array(RealisedStatementSchema),
+    overview: RealisationOverviewSchema.optional(),
   })
   .passthrough();
 
 export type LibraryRealisation = z.infer<typeof LibraryRealisationSchema>;
 export type RealisedStatement = z.infer<typeof RealisedStatementSchema>;
 export type Realisation = z.infer<typeof RealisationSchema>;
+export type RealisationOverview = z.infer<typeof RealisationOverviewSchema>;
