@@ -50,3 +50,27 @@ Feature: A staging preview shares what the live site already has
     Given the root not-found page
     Then it contains no "STAGING/<slug>/" path
     And it references "staging-sw.js"
+
+  @test:scripts/tests/sdlc/staging-share.test.ts::a_publisher_applies_the_share_(qou-uipv)::applying_removes_the_shared_files_and_writes_the_worker_and_shared.json
+  Scenario: A publisher applies the share to the preview it composed
+    Given a live site and a preview that shares one page and one stylesheet with it
+    When the share is applied
+    Then the shared files are gone from the preview, its new page stays
+    And the worker and "shared.json" are written
+
+  @test:scripts/tests/sdlc/staging-share.test.ts::a_publisher_applies_the_share_(qou-uipv)::a_preview_that_still_stores_more_than_the_cap_is_refused
+  Scenario: A preview over the stored-size cap is refused
+    Given a preview that keeps more than the cap after sharing
+    When a publisher shares it
+    Then it is refused as not deployed
+
+  @test:scripts/tests/sdlc/staging-share.test.ts::a_publisher_applies_the_share_(qou-uipv)::the_live_404_page_gains_the_worker_bootstrap_once,_and_keeps_its_own_text
+  Scenario: The live 404 page installs a preview's worker
+    Given a site whose build wrote its own "404.html"
+    When the bootstrap is ensured twice
+    Then the page keeps its text, gains the bootstrap before "</body>" once
+    And a site with no 404 page gets the template
+
+  @test:scripts/tests/sdlc/staging-share.test.ts::a_publisher_applies_the_share_(qou-uipv)::the_bootstrap_does_nothing_off_a_preview_path,_and_registers_the_preview's_worker_on_one
+  Scenario: The bootstrap acts only on a preview path
+    Then it returns at once off a preview path, registers the preview's worker on one, and names no preview

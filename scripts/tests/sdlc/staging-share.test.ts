@@ -3,11 +3,11 @@
  * Owner, 2026-10-31: "if asset not changed in staging then link to main asset".
  */
 import { describe, test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { FRAGMENT } from "../../staging-banner.ts";
-import { normaliseLiveHtml, normalisePreviewHtml, NOT_FOUND_HTML, planShare, sameAsLive, workerSource } from "../../staging-share.ts";
+import { applyShare, ensureShare404, MAX_PREVIEW_STORED_BYTES, normaliseLiveHtml, normalisePreviewHtml, NOT_FOUND_HTML, planShare, sameAsLive, SHARE_404_SCRIPT, sharePreview, workerSource } from "../../staging-share.ts";
 
 const LIVE = `<html><head>
 <link rel="canonical" href="https://x/a.html">
@@ -63,5 +63,46 @@ describe("the fallback", () => {
   test("the root 404 names no preview", () => {
     expect(NOT_FOUND_HTML).not.toMatch(/STAGING\/[a-z0-9-]+\//i);
     expect(NOT_FOUND_HTML).toContain("staging-sw.js");
+  });
+});
+
+describe("a publisher applies the share (qou-uipv)", () => {
+  test("applying removes the shared files and writes the worker and shared.json", () => {
+    const root = tree({ "a.html": LIVE, "x.css": "a{}" });
+    const preview = tree({ "index.html": PREVIEW, "a.html": PREVIEW, "x.css": "a{}", "new.html": "<p>n</p>" });
+    const r = applyShare(root, preview, "s1");
+    expect(r.shared.sort()).toEqual(["a.html", "x.css"]);
+    expect(existsSync(join(preview, "a.html"))).toBe(false);
+    expect(existsSync(join(preview, "new.html"))).toBe(true);
+    expect(readFileSync(join(preview, "staging-sw.js"), "utf-8")).toContain("self.registration.scope");
+    expect(JSON.parse(readFileSync(join(preview, "shared.json"), "utf-8"))).toEqual({ version: 1, shared: 2, kept: 2 });
+    expect(r.keptBytes).toBeGreaterThan(0);
+  });
+  test("a preview that still stores more than the cap is refused", () => {
+    const big = "x".repeat(1024);
+    const root = tree({});
+    const preview = tree({ "big.bin": big });
+    expect(MAX_PREVIEW_STORED_BYTES).toBeLessThan(1024 ** 3);
+    expect(() => sharePreview(root, preview, "s1", () => {})).not.toThrow();
+    const huge = tree({});
+    writeFileSync(join(huge, "huge.bin"), Buffer.alloc(MAX_PREVIEW_STORED_BYTES + 1));
+    expect(() => sharePreview(root, huge, "s1", () => {})).toThrow(/not deployed/);
+  });
+  test("the live 404 page gains the worker bootstrap once, and keeps its own text", () => {
+    const own = tree({ "404.html": "<html><body><h1>Lost</h1></body></html>" });
+    expect(ensureShare404(own)).toBe("injected");
+    const html = readFileSync(join(own, "404.html"), "utf-8");
+    expect(html).toContain("<h1>Lost</h1>");
+    expect(html).toContain(SHARE_404_SCRIPT);
+    expect(html.indexOf(SHARE_404_SCRIPT)).toBeLessThan(html.indexOf("</body>"));
+    expect(ensureShare404(own)).toBe("already");
+    const none = tree({});
+    expect(ensureShare404(none)).toBe("written");
+    expect(readFileSync(join(none, "404.html"), "utf-8")).toBe(NOT_FOUND_HTML);
+  });
+  test("the bootstrap does nothing off a preview path, and registers the preview's worker on one", () => {
+    expect(SHARE_404_SCRIPT).toContain("if(!m)return;");
+    expect(SHARE_404_SCRIPT).toContain("root+'staging-sw.js',{scope:root}");
+    expect(SHARE_404_SCRIPT).not.toMatch(/(?:branches|STAGING)\/[a-z0-9-]+\//i);
   });
 });
