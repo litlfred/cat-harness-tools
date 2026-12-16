@@ -1187,7 +1187,9 @@ export interface ChapterRef {
   /**
    * One paragraph saying what the Part opened by this chapter covers: its
    * scope, shown under the Part's heading and on the Part's own page in the
-   * rendered site. Only meaningful beside `partTitle`. Not printed in the PDF.
+   * rendered site. Meaningful beside `partTitle`, and on the FIRST chapter
+   * reference of a paper that declares Parts, where it is the scope of the
+   * front matter before Part I ("Vol 0"). Not printed in the PDF.
    */
   partSummary?: string;
   /**
