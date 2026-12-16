@@ -18,6 +18,7 @@ import { tmpdir } from "os";
 import {
   chaptersOf,
   discoverPapers,
+  groupChapters,
   injectSection,
   loadReadmeConfig,
   renderToc,
@@ -118,6 +119,51 @@ describe("discovery", () => {
   test("chapters keep manifest order and are classified by prefix", () => {
     const root = folio({ p: ["intro", "appendix-tables", "index-of-definitions"] });
     expect(chaptersOf(root, "p").map((c) => c.kind)).toEqual(["chapter", "appendix", "index"]);
+  });
+});
+
+describe("Parts (volumes)", () => {
+  /** A one-paper folio whose manifest is written verbatim. */
+  function withManifest(refs: string, chapters: string[]): string {
+    const root = folio({ p: chapters });
+    writeFileSync(join(root, "folio", "p", "p.ts"), `export default paper({\n  title: "P",\n  chapters: [\n${refs}\n  ],\n});\n`);
+    return root;
+  }
+
+  test("a paper with no Part keeps its flat table", () => {
+    const root = folio({ p: ["intro", "body", "appendix-a"] });
+    const groups = groupChapters(chaptersOf(root, "p"));
+    expect(groups).toHaveLength(1);
+    expect(groups[0].heading).toBeUndefined();
+    expect(groups[0].rows.map((r) => r.number)).toEqual(["0", "1", "App"]);
+    expect(renderToc(root, config()).markdown).not.toContain("####");
+  });
+
+  test("Parts group the chapters as the site numbers them; annexes are lettered and unnumbered", () => {
+    const root = withManifest(
+      [
+        `    chapterRef({ dir: "intro" }),`,
+        `    chapterRef({\n      dir: "one",\n      partTitle: "Foundations",\n    }), // trailing comment`,
+        `    chapterRef({ dir: "two" }),`,
+        `    chapterRef({ dir: "three", partTitle: 'Second' }),`,
+        `    chapterRef({ dir: "appendix-a", partTitle: "Appendices" }),`,
+        `    chapterRef({ dir: "notes" }),`,
+      ].join("\n"),
+      ["intro", "one", "two", "three", "appendix-a", "notes"],
+    );
+    const chapters = chaptersOf(root, "p");
+    expect(chapters.map((c) => c.partTitle)).toEqual([undefined, "Foundations", undefined, "Second", "Appendices", undefined]);
+    const groups = groupChapters(chapters);
+    expect(groups.map((g) => g.heading)).toEqual(["Vol 0 · Front matter", "Vol I · Foundations", "Vol II · Second", "Appendices"]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.number))).toEqual(["—", "I.1", "I.2", "II.1", "A", "B"]);
+    const md = renderToc(root, config()).markdown;
+    expect(md).toContain("#### Vol I · Foundations\n\n| # | Chapter | Source | PDF |");
+    expect(md).toContain("| B | notes title |");
+  });
+
+  test("a paper whose first chapter opens a Part has no front matter group", () => {
+    const root = withManifest(`    chapterRef({ dir: "one", partTitle: "First" }),\n    chapterRef({ dir: "two" }),`, ["one", "two"]);
+    expect(groupChapters(chaptersOf(root, "p")).map((g) => g.heading)).toEqual(["Vol I · First"]);
   });
 });
 

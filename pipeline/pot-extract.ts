@@ -957,7 +957,7 @@ export interface ManifestInput {
   defaultView?: { title?: string };
   views?: Array<{ title?: string }>;
   sections?: ManifestSectionInput[];
-  chapters?: Array<{ dir?: string; partTitle?: string }>;
+  chapters?: Array<{ dir?: string; partTitle?: string; partSummary?: string }>;
   _lines?: Record<string, number>;
 }
 
@@ -1101,7 +1101,7 @@ export function parseManifestSource(tsSource: string): ManifestInput {
  * - `caption` on `diagram`, `table`, `figure` (`msgctxt: "caption"`)
  * - `narrative.text` on `figure` (`msgctxt: "narrative.text"`)
  * - `defaultView.title` and `views[i].title` on `simulator`
- * - `abstract` and `chapters[i].partTitle` on `Paper`
+ * - `abstract`, `chapters[i].partTitle` and `chapters[i].partSummary` on `Paper`
  * - `sections[i].title` (and nested `subsections`) on `Chapter` / `Section`
  */
 export function extractFromManifest(
@@ -1243,6 +1243,14 @@ export function extractFromManifest(
           `chapters[${i}].partTitle`,
           "manifest-title",
           `Part title before chapter "${ch.dir ?? i}"`,
+        );
+      }
+      if (ch?.partSummary) {
+        pushEntry(
+          ch.partSummary,
+          `chapters[${i}].partSummary`,
+          "manifest-narrative",
+          `Scope of the Part opened by chapter "${ch.dir ?? i}"`,
         );
       }
     }
