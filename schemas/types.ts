@@ -1185,6 +1185,12 @@ export interface ChapterRef {
    */
   partTitle?: string;
   /**
+   * One paragraph saying what the Part opened by this chapter covers: its
+   * scope, shown under the Part's heading and on the Part's own page in the
+   * rendered site. Only meaningful beside `partTitle`. Not printed in the PDF.
+   */
+  partSummary?: string;
+  /**
    * Subject-matter audience role ids for this chapter reference, inherited by
    * the chapter and its blocks unless overridden (e.g. `["mathematician"]`,
    * `["physicist"]`, `["digital-health-technician"]`).

@@ -678,6 +678,7 @@ export const ChapterRefSchema = z.object({
   uri: z.string().optional(),
   dir: z.string().min(1),
   partTitle: z.string().trim().min(1).optional(),
+  partSummary: z.string().trim().min(1).optional(),
   audience: z.array(z.string().min(1)).optional(),
 });
 
