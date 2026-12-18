@@ -38,6 +38,7 @@
  * @covers folio
  */
 
+import { type LeanOf, leanIndex, proofQualifiers } from "./proof-qualifier.ts";
 import { folioDir } from "../schemas/kg/cat-harness.js";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join, dirname, basename } from "path";
@@ -105,6 +106,8 @@ export function blockToJsonLd(
   unconventional: UnconventionalRef[] = [],
   /** Registry of contributed kinds, so a persona or requirement is typed. */
   contributions?: ContributionRegistry,
+  /** Lean reference by label, so a proof node says its result is Lean verified. */
+  leanOf?: LeanOf,
 ): Record<string, unknown> {
   const b = loaded.block;
   const types = typesForKind(loaded.kind, contributions);
@@ -188,6 +191,14 @@ export function blockToJsonLd(
     if (typeof lean.sorryFree === "boolean") doc.sorryFree = lean.sorryFree;
   }
 
+  // A proof's Markdown that is only a sketch (owner, 2026-12-18: "proof
+  // sketch … not intended to be full human narrative proof").
+  if (loaded.kind === "proof") {
+    const q = proofQualifiers(b, leanOf);
+    if (q.includes("sketch")) doc.proofSketch = true;
+    if (q.includes("Lean verified")) doc.leanVerified = true;
+  }
+
   // Companions as links. Emitted only when the file is actually there, so a
   // consumer never follows a link to nothing.
   const dir = dirname(loaded.file);
@@ -249,11 +260,12 @@ async function run(): Promise<number> {
     const { blocks, failures } = await loadBlocksUnder(paperDir, contributedKinds);
     if (reportLoadFailures(failures)) anyLoadFailure = true;
 
+    const leanOf = leanIndex(new Map([...blocks].map(([k, v]) => [k, { block: v.block }])));
     for (const loaded of [...blocks.values()].sort((a, b) => a.file.localeCompare(b.file))) {
       const out = loaded.file.replace(/\.ts$/, ".jsonld");
       // The block names the context of the layer its file sits in (bean
       // folio-assistant-63q4), applied here because this is where `out` is known.
-      const next = serialise(atInstanceContext(blockToJsonLd(loaded, paper, dangling, unconventional, contributions), out));
+      const next = serialise(atInstanceContext(blockToJsonLd(loaded, paper, dangling, unconventional, contributions, leanOf), out));
       const prev = existsSync(out) ? readFileSync(out, "utf-8") : undefined;
 
       if (prev === next) {
