@@ -39,6 +39,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "path";
 import type { Block, Chapter, Paper, Section } from "../schemas/types.ts";
 import { isSectionRef } from "../adapters/manifest-entries";
 import { kindHeading } from "../schemas/content/translation.ts";
+import { type LeanOf, leanIndex, qualifyProofHeading } from "./proof-qualifier.ts";
 import { mergePoSources, poResolveContext, resolvePoSources } from "./po-resolve";
 import { injectMarkdown, parsePo, translateBlockFields, translateManifestText } from "./po-inject";
 import { dmnRefusalNote, placeDmnTable, renderDmnFile, type BlockRef, type BlockRefs } from "./render-dmn-table";
@@ -139,6 +140,13 @@ export interface MarkdownRenderOptions {
   anchors?: boolean;
   /** Heading level the chapter title is emitted at. Sections take this + 1. */
   baseHeadingLevel?: number;
+  /**
+   * The Lean reference of a block by label, so a proof can say "Lean
+   * verified" when the result it proves is (`proof-qualifier.ts`). Filled in
+   * by `renderSectionMarkdown` from its blocks; absent, only the proof's own
+   * `lean` counts.
+   */
+  leanOf?: LeanOf;
   /**
    * The heading printed directly above this block, when nothing stands
    * between them: a titled prose block whose title says the same thing prints
@@ -277,7 +285,7 @@ export function renderBlockMarkdown(
   // suppressed here as well, because stamping "**Prose.**" over every
   // paragraph is noise and a contributed node could say otherwise.
   const rawHeading = kindHeading(block.kind, locale);
-  const heading = block.kind === "prose" ? undefined : rawHeading;
+  const heading = block.kind === "prose" ? undefined : (block.kind as string) === "proof" ? qualifyProofHeading(rawHeading, block, opts.leanOf) : rawHeading;
 
   if (opts.anchors !== false && label) lines.push(`<a id="${label}"></a>`);
 
@@ -531,7 +539,8 @@ export function renderSectionMarkdown(
       : opts;
     // Only the section's first block sits directly under its heading.
     const { headingAbove: _, ...rest } = translated;
-    const blockOpts = first && !section.lead ? { ...rest, headingAbove: secTitle } : rest;
+    const withLean = { ...rest, leanOf: rest.leanOf ?? leanIndex(blocks) };
+    const blockOpts = first && !section.lead ? { ...withLean, headingAbove: secTitle } : withLean;
     first = false;
     lines.push(renderBlockMarkdown(entry, blockOpts));
     lines.push("");
