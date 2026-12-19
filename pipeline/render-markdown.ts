@@ -39,6 +39,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "path";
 import type { Block, Chapter, Paper, Section } from "../schemas/types.ts";
 import { isSectionRef } from "../adapters/manifest-entries";
 import { kindHeading } from "../schemas/content/translation.ts";
+import { type LeanOf, leanIndex, qualifyProofHeading } from "./proof-qualifier.ts";
 import { mergePoSources, poResolveContext, resolvePoSources } from "./po-resolve";
 import { injectMarkdown, parsePo, translateBlockFields, translateManifestText } from "./po-inject";
 import { dmnRefusalNote, placeDmnTable, renderDmnFile, type BlockRef, type BlockRefs } from "./render-dmn-table";
@@ -72,6 +73,60 @@ export interface LoadedBlockEntry {
    * body at `<!-- dmn:table -->`, else after it (issue #1323).
    */
   dmnTable?: string;
+  /**
+   * Links to other blocks' `.md` files, as the body writes them
+   * (`three-strand-port-cap.md`, `../other-chapter/x.md`), mapped to the
+   * label of the block that file belongs to. Rewritten to `#label` when the
+   * block renders, after translation, so a `.po` msgid still matches the
+   * source text. Set by `buildDocumentMarkdown`; a link to a file that is
+   * no block of the document is left as written.
+   */
+  fileLinks?: Map<string, string>;
+}
+
+/**
+ * Point each link to a sibling block's `.md` file at that block's anchor.
+ *
+ * Authors link blocks by file (`[the port cap](three-strand-port-cap.md)`),
+ * which works on GitHub but is dead on the site, where the block is an
+ * anchor on the document page (`#conj:three-strand-port-cap`) and its own
+ * page under `blocks/`. Images and fenced code are left alone, and so is
+ * any link `links` does not name.
+ */
+export function linkBlockFiles(md: string, links: Map<string, string> | undefined): string {
+  if (!links || links.size === 0 || !md.includes(".md")) return md;
+  return md
+    .split(/(^```[\s\S]*?^```[^\n]*$)/m)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part.replace(/((?<!!)\[[^\]\n]*\]\(\s*)([^()\s#]+\.md)(?:#[^()\s]*)?(\s*\))/g, (all, open: string, href: string, close: string) => {
+            const label = links.get(href);
+            return label ? `${open}#${label}${close}` : all;
+          }),
+    )
+    .join("");
+}
+
+/**
+ * The `.md` links in `md` that name a block of the document, as `fileLinks`
+ * wants them: `byPath` maps a block's absolute `.md` path to its label.
+ */
+export function blockFileLinks(md: string, dir: string, byPath: Map<string, string>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of md.matchAll(/(?<!!)\[[^\]\n]*\]\(\s*([^()\s#]+\.md)(?:#[^()\s]*)?\s*\)/g)) {
+    const href = m[1]!;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("/")) continue;
+    let path: string;
+    try {
+      path = resolve(dir, decodeURIComponent(href));
+    } catch {
+      continue;
+    }
+    const label = byPath.get(path);
+    if (label) out.set(href, label);
+  }
+  return out;
 }
 
 export interface MarkdownRenderOptions {
@@ -85,6 +140,13 @@ export interface MarkdownRenderOptions {
   anchors?: boolean;
   /** Heading level the chapter title is emitted at. Sections take this + 1. */
   baseHeadingLevel?: number;
+  /**
+   * The Lean reference of a block by label, so a proof can say "Lean
+   * verified" when the result it proves is (`proof-qualifier.ts`). Filled in
+   * by `renderSectionMarkdown` from its blocks; absent, only the proof's own
+   * `lean` counts.
+   */
+  leanOf?: LeanOf;
   /**
    * The heading printed directly above this block, when nothing stands
    * between them: a titled prose block whose title says the same thing prints
@@ -214,7 +276,8 @@ export function renderBlockMarkdown(
     opts.translations && opts.translations.size > 0
       ? translateBlockEntry(entry, opts.translations, opts.locale)
       : entry;
-  const { block, mdContent } = effectiveEntry;
+  const { block } = effectiveEntry;
+  const mdContent = linkBlockFiles(effectiveEntry.mdContent, entry.fileLinks);
   const lines: string[] = [];
   const label = blockLabel(block);
   const locale = opts.locale ?? "en";
@@ -222,7 +285,7 @@ export function renderBlockMarkdown(
   // suppressed here as well, because stamping "**Prose.**" over every
   // paragraph is noise and a contributed node could say otherwise.
   const rawHeading = kindHeading(block.kind, locale);
-  const heading = block.kind === "prose" ? undefined : rawHeading;
+  const heading = block.kind === "prose" ? undefined : (block.kind as string) === "proof" ? qualifyProofHeading(rawHeading, block, opts.leanOf) : rawHeading;
 
   if (opts.anchors !== false && label) lines.push(`<a id="${label}"></a>`);
 
@@ -476,7 +539,8 @@ export function renderSectionMarkdown(
       : opts;
     // Only the section's first block sits directly under its heading.
     const { headingAbove: _, ...rest } = translated;
-    const blockOpts = first && !section.lead ? { ...rest, headingAbove: secTitle } : rest;
+    const withLean = { ...rest, leanOf: rest.leanOf ?? leanIndex(blocks) };
+    const blockOpts = first && !section.lead ? { ...withLean, headingAbove: secTitle } : withLean;
     first = false;
     lines.push(renderBlockMarkdown(entry, blockOpts));
     lines.push("");
@@ -737,6 +801,17 @@ export async function buildDocumentMarkdown(
   for (const { block } of blocks.values()) {
     const label = blockLabel(block);
     if (label) refs.set(label, { title: blockTitle(block), href: `#${label}` });
+  }
+  // A link to another block's `.md` file opens that block's anchor.
+  const byPath = new Map<string, string>();
+  for (const { rootName, chDir } of dmnPending) {
+    const label = blockLabel(blocks.get(rootName)!.block);
+    if (label) byPath.set(join(chDir, `${rootName}.md`), label);
+  }
+  for (const { rootName, chDir } of dmnPending) {
+    const entry = blocks.get(rootName)!;
+    const links = blockFileLinks(entry.mdContent, chDir, byPath);
+    if (links.size > 0) entry.fileLinks = links;
   }
   for (const { rootName, chDir } of dmnPending) {
     const entry = blocks.get(rootName)!;
