@@ -3943,9 +3943,10 @@ export function writeToolDocuments(published: Record<string, unknown>, out: stri
  *   `<stub>.context.jsonld` and named by IRI: inlined, its ~13 KB was most of
  *   every subject's bytes (67 MB for cat-harness's ~1,700 subjects, measured
  *   2026-10-23).
- * - `<kind>/<id>.html` — a small page carrying the same JSON-LD in a
- *   `<script type="application/ld+json">`, with `<link rel="alternate">` to
- *   the `.jsonld`. GitHub Pages serves `<id>.html` at the extensionless path,
+ * - `<kind>/<id>.html` — a small page carrying a JSON-LD stub (the node's
+ *   `@id` and `@type`) in a `<script type="application/ld+json">`, with
+ *   `<link rel="alternate">` to the `.jsonld`, and linking the one shared
+ *   `subject-page.css` written beside the document. GitHub Pages serves `<id>.html` at the extensionless path,
  *   which is the subject IRI itself (checked on the live site 2026-10-23).
  * - `<kind>/<id>/index.html` too when the subject has subjects UNDER it (a
  *   process: `process/P/node/T`), so the bare path loads whether the host
@@ -4029,6 +4030,9 @@ export function writeSubjectDocuments(
   writeFileSync(contextFile, JSON.stringify({ "@context": published["@context"] }, null, 2) + "\n");
   written.push(contextFile);
   const contextName = basename(contextFile);
+  const cssFile = join(dir, SUBJECT_CSS_FILE);
+  writeFileSync(cssFile, SUBJECT_CSS);
+  written.push(cssFile);
   const labels = subjectLabels(graph);
   for (const { node, stem } of subjects) {
     const id = String(node["@id"]);
@@ -4062,12 +4066,13 @@ export function writeSubjectDocuments(
     const pageView = Object.fromEntries(Object.entries(doc).filter(([k]) => !(k in stamp)));
     const page = join(dir, `${stem}.html`);
     const provenance = provenanceOf(node);
-    writeFileSync(page, subjectPage(pageView, node, fragmentsOf.get(id) ?? [], `${name}.jsonld`, pageDoc, diagram, labels, provenance, extras.get(id) ?? ""));
+    const up = "../".repeat(stem.split("/").length - 1);
+    writeFileSync(page, subjectPage(pageView, node, fragmentsOf.get(id) ?? [], `${name}.jsonld`, pageDoc, diagram, labels, provenance, extras.get(id) ?? "", `${up}${SUBJECT_CSS_FILE}`));
     written.push(page);
     if (parentStems.has(stem)) {
       const index = join(dir, stem, "index.html");
       mkdirSync(dirname(index), { recursive: true });
-      writeFileSync(index, subjectPage(pageView, node, fragmentsOf.get(id) ?? [], `../${name}.jsonld`, pageDoc, diagram, labels, provenance, extras.get(id) ?? ""));
+      writeFileSync(index, subjectPage(pageView, node, fragmentsOf.get(id) ?? [], `../${name}.jsonld`, pageDoc, diagram, labels, provenance, extras.get(id) ?? "", `../${up}${SUBJECT_CSS_FILE}`));
       written.push(index);
     }
   }
@@ -4152,6 +4157,33 @@ const SUBJECT_DARK = darkRules(":root { --fg: #f5f5f7; --bg: #1c1c1e; --muted: #
 
 const SUBJECT_SEARCH_EXCLUDE = '<meta name="fa-search-exclude" content="true">';
 
+/**
+ * The styles of every subject page, written ONCE per output directory as
+ * {@link SUBJECT_CSS_FILE} and linked. They were inlined into each page until
+ * 2026-12-19: about 1.9 KB on each of ~2,850 pages for cat-harness alone
+ * (5.3 MB measured). The provenance rules are always in the file; they style
+ * only a page that has a provenance section.
+ */
+export const SUBJECT_CSS_FILE = "subject-page.css";
+export const SUBJECT_CSS = `:root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fff; --muted: #6e6e73; --line: #d2d2d7; }
+${SUBJECT_DARK}
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--fa-pl-fg, var(--fg)); background: var(--fa-pl-bg, var(--bg)); }
+.fa-page-main { box-sizing: border-box; padding: 1rem 1.5rem 3rem; max-width: 72rem; overflow-wrap: anywhere; }
+code, .iri { font-family: var(--fa-font-mono,Menlo,Consolas,monospace); font-size: 0.9em; overflow-wrap: anywhere; word-break: break-word; }
+.muted { color: var(--fa-pl-muted, var(--muted)); }
+.fa-page-main .subject-kind { margin: 0; }
+.fa-page-main h1 { margin-top: 0.25rem; }
+.subject-pin { margin-left: 0.35rem; padding: 0.1rem 0.5rem; font: inherit; font-size: 0.85em; border: 1px solid var(--fa-pl-line, var(--line)); border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+.subject-pin[aria-pressed="true"] { border-color: #2e7d32; background: #2e7d32; color: #fff; }
+table { border-collapse: collapse; width: 100%; margin: 0.5rem 0 1.5rem; table-layout: fixed; }
+th, td { text-align: left; vertical-align: top; padding: 0.3rem 0.5rem; border-top: 1px solid var(--fa-pl-line, var(--line)); overflow-wrap: anywhere; }
+th { width: 10rem; font-weight: 600; }
+.schema-fields th, .schema-fields td { width: auto; }
+.schema-prose pre { overflow-x: auto; padding: 0.5rem; border: 1px solid var(--fa-pl-line, var(--line)); }
+td .iri { font-size: 0.8em; }
+@media (max-width: 40rem) { th { width: 6.5rem; } }
+${PROVENANCE_INLINE_STYLE}`;
+
 const SUBJECT_NODE_KIND: Readonly<Record<string, string>> = {
   skill: "skills",
   translationSource: "translation-sources",
@@ -4209,8 +4241,9 @@ export async function schemaPageExtras(published: Record<string, unknown>, insta
 
 /**
  * One subject's page: its fields, its flows (each at the `id` its fragment
- * names, so `…/process/P#flow/F` lands on it), and the same JSON-LD as the
- * `.jsonld` beside it, embedded. Self-contained: no script, no stylesheet.
+ * names, so `…/process/P#flow/F` lands on it), and a JSON-LD stub naming the
+ * node, with the `.jsonld` beside it linked as `alternate`. It links the one
+ * shared stylesheet, {@link SUBJECT_CSS_FILE}, at `cssHref`; it runs no script.
  */
 export function subjectPage(
   doc: Record<string, unknown>,
@@ -4222,6 +4255,7 @@ export function subjectPage(
   labels: ReadonlyMap<string, string> = new Map(),
   provenance = "",
   extra = "",
+  cssHref = SUBJECT_CSS_FILE,
 ): string {
   const id = String(node["@id"]);
   const title = String(node.title ?? node.name ?? id.split("/").pop());
@@ -4244,8 +4278,13 @@ export function subjectPage(
       return `<section id="${escHtml(anchor)}"><h3>${escHtml(anchor)}</h3><table class="fa-page-wide">${rows(f)}</table></section>`;
     })
     .join("\n");
+  // Only the node's identity is embedded (the thin-page rule, owner Q-THIN-1:
+  // link, don't embed): its content is in the `.jsonld` the page links as
+  // `alternate`, and in the table below. The full document was embedded until
+  // 2026-12-19, a second copy of every subject's data (4.8 MB for
+  // cat-harness's ~2,850 pages); nothing read it.
   // `<` escaped so no value can close the script element early.
-  const json = JSON.stringify(doc).replace(/</g, "\\u003c");
+  const json = JSON.stringify({ "@context": doc["@context"], "@id": node["@id"], "@type": node["@type"] }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -4257,25 +4296,7 @@ ${SUBJECT_SEARCH_EXCLUDE}
 <script type="application/ld+json">
 ${json}
 </script>
-<style>
-:root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fff; --muted: #6e6e73; --line: #d2d2d7; }
-${SUBJECT_DARK}
-body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--fa-pl-fg, var(--fg)); background: var(--fa-pl-bg, var(--bg)); }
-.fa-page-main { box-sizing: border-box; padding: 1rem 1.5rem 3rem; max-width: 72rem; overflow-wrap: anywhere; }
-code, .iri { font-family: var(--fa-font-mono,Menlo,Consolas,monospace); font-size: 0.9em; overflow-wrap: anywhere; word-break: break-word; }
-.muted { color: var(--fa-pl-muted, var(--muted)); }
-.fa-page-main .subject-kind { margin: 0; }
-.fa-page-main h1 { margin-top: 0.25rem; }
-.subject-pin { margin-left: 0.35rem; padding: 0.1rem 0.5rem; font: inherit; font-size: 0.85em; border: 1px solid var(--fa-pl-line, var(--line)); border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
-.subject-pin[aria-pressed="true"] { border-color: #2e7d32; background: #2e7d32; color: #fff; }
-table { border-collapse: collapse; width: 100%; margin: 0.5rem 0 1.5rem; table-layout: fixed; }
-th, td { text-align: left; vertical-align: top; padding: 0.3rem 0.5rem; border-top: 1px solid var(--fa-pl-line, var(--line)); overflow-wrap: anywhere; }
-th { width: 10rem; font-weight: 600; }
-.schema-fields th, .schema-fields td { width: auto; }
-.schema-prose pre { overflow-x: auto; padding: 0.5rem; border: 1px solid var(--fa-pl-line, var(--line)); }
-td .iri { font-size: 0.8em; }
-@media (max-width: 40rem) { th { width: 6.5rem; } }${provenance === "" ? "" : PROVENANCE_INLINE_STYLE}
-</style>
+<link rel="stylesheet" href="${escHtml(cssHref)}">
 </head>
 <body>
 <main class="fa-page-main">
