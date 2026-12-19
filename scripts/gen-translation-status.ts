@@ -638,9 +638,15 @@ function localeLabel(locale: string): string {
   return name && name !== locale ? `${name} (${locale})` : locale;
 }
 
-/** The scoped styles of a layer's and a string set's page. */
-const SOURCE_CSS = `<style>
-.ts-node { --ts-dim: #c3c2b7; --ts-line: rgba(127,127,127,.4); --ts-ok: #3fb950; --ts-fuzzy: #f0b429; --ts-miss: #f85149; --ts-tint: rgba(127,127,127,.08); }
+/**
+ * The scoped styles of a layer's and a string set's page, written ONCE beside
+ * the translation status page as `SOURCE_CSS_FILE` and linked from every page.
+ * They were inlined into each page until 2026-12-19, which repeated about 6 KB
+ * on more than a thousand pages (owner: shrink generated pages; the bean pages
+ * made the same move in #2662).
+ */
+export const SOURCE_CSS_FILE = "translation-sources.css";
+export const SOURCE_CSS = `.ts-node { --ts-dim: #c3c2b7; --ts-line: rgba(127,127,127,.4); --ts-ok: #3fb950; --ts-fuzzy: #f0b429; --ts-miss: #f85149; --ts-tint: rgba(127,127,127,.08); }
 @media (prefers-color-scheme: light) { .ts-node { --ts-dim: #52514e; --ts-line: rgba(127,127,127,.25); --ts-ok: #1a7f37; --ts-fuzzy: #8a6100; --ts-miss: #cf222e; --ts-tint: rgba(0,0,0,.035); } }
 :root[data-fa-scheme="dark"] .ts-node { --ts-dim: #c3c2b7; --ts-line: rgba(127,127,127,.4); --ts-ok: #3fb950; --ts-fuzzy: #f0b429; --ts-miss: #f85149; --ts-tint: rgba(127,127,127,.08); }
 :root[data-fa-scheme="light"] .ts-node { --ts-dim: #52514e; --ts-line: rgba(127,127,127,.25); --ts-ok: #1a7f37; --ts-fuzzy: #8a6100; --ts-miss: #cf222e; --ts-tint: rgba(0,0,0,.035); }
@@ -695,7 +701,10 @@ const SOURCE_CSS = `<style>
 .ts-node .ts-matrix td a { display: block; text-decoration: none; }
 .ts-node .ts-matrix .ts-bar { margin: .2rem auto 0; max-width: 5rem; }
 .ts-node a { text-decoration: underline; text-underline-offset: 2px; }
-</style>`;
+`;
+
+/** The link to the shared styles, from a page `up` directories below the layer pages' parent. */
+const sourceCssLink = (up: string): string => `<link rel="stylesheet" href="${up}${SOURCE_CSS_FILE}">`;
 
 /** A stacked bar of translated / fuzzy / untranslated, labelled for a screen reader. */
 function stateBar(c: CatalogueCounts): string {
@@ -832,7 +841,7 @@ export function sourcePages(
       generator: "cat-harness-tools/scripts/gen-translation-status.ts",
       command: "bun run cat translation:status",
       frontMatter: { alternate_jsonld: iri === undefined ? undefined : `${iri}.jsonld` },
-      body: `${SOURCE_CSS}
+      body: `${sourceCssLink(`${back}../`)}
 <div class="ts-node" lang="en">
 <h1 id="ts-title">${esc(rest)} <span class="ts-dim">· ${esc(localeLabel(first.locale))}</span></h1>
 <p class="ts-sub">${esc(first.description)} · <a href="${back}">every ${esc(layer)} catalogue</a> · <a href="${back}../review.html#layer-${esc(layer)}">review these translations</a></p>
@@ -880,7 +889,7 @@ ${entries === undefined ? `<p class="ts-sub">The ${shown.template ? "template" :
     title: `Translation sources: ${layer}`,
     generator: "cat-harness-tools/scripts/gen-translation-status.ts",
     command: "bun run cat translation:status",
-    body: `${SOURCE_CSS}
+    body: `${sourceCssLink("../")}
 <div class="ts-node">
 <h1 id="ts-title">Translation sources: ${esc(layer)}</h1>
 <p class="ts-sub">${nodes.length} catalogue(s) and template(s) in ${groups.size} string set(s), across ${locales.length} language(s). <a href="../">Every layer's translation status</a>.</p>
@@ -1134,6 +1143,7 @@ function main(): void {
     if (nodes.length > 0) sourceLayers.set(name, nodes);
   }
   const sourceFiles: Array<readonly [string, () => string]> = [];
+  if (sourceLayers.size > 0) sourceFiles.push([join(pageDir, SOURCE_CSS_FILE), () => SOURCE_CSS]);
   for (const [name, nodes] of [...sourceLayers].sort(([a], [b]) => a.localeCompare(b, "en"))) {
     const { pages } = sourcePages(name, nodes, (n) => subjectIri(n.file, TRANSLATION_SUBJECT_KIND, n.id), (n) => {
       try {
