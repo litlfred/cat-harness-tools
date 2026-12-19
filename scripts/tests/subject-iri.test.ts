@@ -146,6 +146,8 @@ describe("every subject loads: its own .jsonld and page", () => {
       expect(written).toEqual(
         [
           "folio-assistant-core.context.jsonld",
+          // The pages' styles once, beside the document; each page links it.
+          "subject-page.css",
           "process/P.html",
           "process/P.jsonld",
           // A subject with subjects under it also answers as a directory.
@@ -176,15 +178,21 @@ describe("every subject loads: its own .jsonld and page", () => {
       expect(readFileSync(join(dir, "process/P.html"), "utf-8")).toContain('id="flow/F"');
       expect(existsSync(join(dir, "process/P/flow"))).toBe(false);
 
-      // The page carries the same JSON-LD, and no value can close its script early.
+      // The page carries a stub naming the node; its content is in the linked .jsonld.
       const page = readFileSync(join(dir, "skill/a.html"), "utf-8");
       expect(page).toContain('<link rel="alternate" type="application/ld+json" href="a.jsonld">');
+      expect(page).toContain('<link rel="stylesheet" href="../subject-page.css">');
+      expect(page).not.toContain("<style>");
+      expect(readFileSync(join(dir, "process/P/index.html"), "utf-8")).toContain('<link rel="stylesheet" href="../../subject-page.css">');
+      expect(readFileSync(join(dir, "process/P/node/T.html"), "utf-8")).toContain('<link rel="stylesheet" href="../../../subject-page.css">');
       // Excluded from the site search on purpose, with the marker the
       // publish check reads (fa#2683): a node page is not a page the index missed.
       expect(page).toContain(SEARCH_EXCLUDE_MARKER);
       const script = /<script type="application\/ld\+json">\n([^]*?)\n<\/script>/.exec(page)![1]!;
       expect(script).not.toContain("</script>");
-      expect(JSON.parse(script)["@graph"][0].title).toBe("</script><b>A</b>");
+      const stub = JSON.parse(script);
+      expect(stub["@id"]).toBe("https://x.test/site/folio-assistant-core/skill/a");
+      expect(stub["@graph"]).toBeUndefined();
       expect(page).toContain("&lt;/script&gt;&lt;b&gt;A&lt;/b&gt;");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -205,8 +213,8 @@ describe("every subject loads: its own .jsonld and page", () => {
         const page = readFileSync(join(dir, f), "utf-8");
         expect(page).not.toContain("feedc0de1234");
         expect(page).not.toContain('"staging"');
-        // Positive control: the page still embeds its document.
-        expect(page).toContain('"partOf"');
+        // Positive control: the page still names its node in the JSON-LD stub.
+        expect(page).toContain('<script type="application/ld+json">\n{"@context"');
       }
     } finally {
       for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
@@ -260,8 +268,9 @@ describe("every subject loads: its own .jsonld and page", () => {
       // The content column `page-layout.css` styles beside the rail, not a bare body.
       expect(step).toContain('<main class="fa-page-main">');
       // Dark by the reader's pick as well as the OS: `data-fa-scheme`, not the media query alone.
-      expect(step).toContain(':root[data-fa-scheme="dark"]');
-      expect(step).not.toMatch(/@media \(prefers-color-scheme: dark\) \{ :root \{/);
+      const css = readFileSync(join(dir, "subject-page.css"), "utf-8");
+      expect(css).toContain(':root[data-fa-scheme="dark"]');
+      expect(css).not.toMatch(/@media \(prefers-color-scheme: dark\) \{ :root \{/);
       // The parent process by its NAME, linked, at the top and in its row; the IRI under it.
       expect(step).toContain(`<p>Part of <a href="${P}">P</a></p>`);
       expect(step).toContain(`<a href="${P}">P</a><br><span class="iri muted">${P}</span>`);
