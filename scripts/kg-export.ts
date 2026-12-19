@@ -1892,7 +1892,13 @@ async function collectProcesses(
         }
         continue;
       }
-      const m = await loadProcessModel(path);
+      // A VIEW load: the export describes a process and runs nothing, so an
+      // element the engine does not run (a DAK's sub-process, business-rule
+      // task, intermediate or interrupting boundary event) is listed on
+      // `notRun` instead of refusing the file and with it the layer's whole
+      // graph (owner, 2026-12-19: jsonld:site:check failed on a WHO business
+      // process). The engine itself still never loads in view mode.
+      const m = await loadProcessModel(path, [], new Map(), { view: true });
       nodes.push({
         "@id": makeIri(doc, "process", m.id),
         "@type": termIri("Process"),
