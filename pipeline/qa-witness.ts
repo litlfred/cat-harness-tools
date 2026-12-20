@@ -16,7 +16,7 @@
  * |---|---|---|
  * | `block` | `<stem>.qa.json` beside `<stem>.md` | a content block |
  * | `translation` | `<stem>.<locale>.translation-qa.json` | a block's translation into one locale |
- * | `script` | `script-qa/<stem>.script-qa.json` | a pipeline / compute script |
+ * | `script` | `test/results/script-qa/<dir>/<stem>.script-qa.json` (legacy: `script-qa/<stem>.script-qa.json` beside it) | a pipeline / compute script |
  * | `kg` | `kg-qa/<stem>.kg-qa.json` | a BPMN process, a DMN decision, a role |
  *
  * They are NOT one schema on disk and this module does not pretend otherwise.
@@ -69,6 +69,7 @@ import {
   BLOCK_QA_RESULTS_DIR,
   TRANSLATION_QA_RESULTS_DIR,
   existingBlockQaPath,
+  existingScriptQaPath,
   translationQaPath,
 } from "./qa-paths.ts";
 import type { QaFreshness, QaWitness } from "../schemas/kg/qa-record-shapes.ts";
@@ -345,7 +346,9 @@ export function sidecarPaths(family: QaFamily, subjectPath: string, repoRoot: st
       return [...byLocale.keys()].sort().map((l) => byLocale.get(l)!);
     }
     case "script":
-      return [join(dir, "script-qa", `${stem}.script-qa.json`)].filter((p) => existsSync(p));
+      // Same contract as blocks: the results-tree copy, else the legacy one
+      // beside the script (`qa-paths.ts`).
+      return [existingScriptQaPath(repoRoot, dir, stem)].filter((p): p is string => p !== undefined);
     case "kg":
       // The SAME function the auditor writes with. Composing the path here a
       // second time is how a reader ends up looking where nothing was

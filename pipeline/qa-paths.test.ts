@@ -24,6 +24,9 @@ import {
   blockQaReadPaths,
   existingBlockQaPath,
   legacyBlockQaPath,
+  existingScriptQaPath,
+  legacyScriptQaPath,
+  scriptQaPath,
 } from "./qa-paths";
 
 function inTmp(run: (root: string) => void): void {
@@ -165,5 +168,29 @@ describe("findContentRepoRoot: where a sweep anchors (s3p2)", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("script verdicts: written to the results tree, read from both", () => {
+  it("mirrors the script's directory under test/results/script-qa", () => {
+    expect(scriptQaPath("/r", "/r/computations/qbeta", "probe"))
+      .toBe("/r/test/results/script-qa/computations/qbeta/probe.script-qa.json");
+    expect(legacyScriptQaPath("/r/computations/qbeta", "probe"))
+      .toBe("/r/computations/qbeta/script-qa/probe.script-qa.json");
+  });
+
+  it("reads the legacy sidecar when the results tree has none, and prefers the results tree", () => {
+    inTmp((root) => {
+      const dir = join(root, "computations");
+      expect(existingScriptQaPath(root, dir, "p")).toBeUndefined();
+      const legacy = legacyScriptQaPath(dir, "p");
+      mkdirSync(dirname(legacy), { recursive: true });
+      writeFileSync(legacy, "{}\n");
+      expect(existingScriptQaPath(root, dir, "p")).toBe(legacy);
+      const results = scriptQaPath(root, dir, "p");
+      mkdirSync(dirname(results), { recursive: true });
+      writeFileSync(results, "{}\n");
+      expect(existingScriptQaPath(root, dir, "p")).toBe(results);
+    });
   });
 });
