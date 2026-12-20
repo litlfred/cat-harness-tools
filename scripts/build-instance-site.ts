@@ -98,7 +98,7 @@ import { checkAnchors } from "./check-anchors.ts";
 import { shellQuote } from "./run-script.ts";
 import { overlayPath } from "./lib/layer-output.ts";
 import { chromeLayers, writeForwardingPages } from "./compose-docs.ts";
-import { ensurePublishBranch } from "./lib/publish-branch.ts";
+import { ensurePublishBranch, remoteHasBranch } from "./lib/publish-branch.ts";
 import { ownsScript, writerCommand } from "./lib/script-command.ts";
 import { editedMountsIn, relayAdvice } from "./remote-mount.ts";
 import { BESIDE_SOURCE_OUT_ENV } from "./lib/beside-source-out.ts";
@@ -1764,12 +1764,15 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
       // on 2026-12-15, and the live site stopped deploying). Its pages first
       // lose the SEO identity claims a preview must not make
       // (`strip-preview-seo.ts`), which is also what lets them match the live
-      // pages they copy. With no live root to compare with, nothing is
-      // published: a whole copy is what broke the deploy.
+      // pages they copy. A repository with no gh-pages yet has no live site
+      // to share with, so its first preview goes up whole; otherwise, with no
+      // live root to compare with, nothing is published: a whole copy beside
+      // a live site is what broke the deploy.
       console.log(`seo: ${runStripPreviewSeo({ site }).text}`);
       const live = publishedTree ?? publishedRoot(o.remote, "gh-pages", keep);
-      if (live === undefined) throw new Error("could not read the live site on gh-pages to share this preview's unchanged files with it; not deployed");
-      sharePreview(live, site, basename(staging), (l) => console.log(l));
+      if (live !== undefined) sharePreview(live, site, basename(staging), (l) => console.log(l));
+      else if (remoteHasBranch(o.remote, "gh-pages") === false) console.log("share: no gh-pages yet, so no live site to share with; this first preview is published whole");
+      else throw new Error("could not read the live site on gh-pages to share this preview's unchanged files with it; not deployed");
     } else {
       // The live 404 page installs a preview's worker, for a deep link into a preview.
       console.log(`404: preview worker bootstrap ${ensureShare404(site)}`);
