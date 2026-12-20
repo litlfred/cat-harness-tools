@@ -27,6 +27,7 @@ import {
   SOURCE_PATH,
   ID_LOOKUP_DIR,
   PREBUILT_TOKEN_BUDGET,
+  PREBUILT_MAX_BYTES,
   SECTION_BUDGET_BYTES,
   TOKENIZER_SEPARATOR,
   buildIndex,
@@ -303,6 +304,17 @@ describe("prebuilt indexes for scopes over the token budget — bean lrzn", () =
     const a = render(text, INSTANCES, LOCALES, SECTION_BUDGET_BYTES, [], 0);
     const b = render(text, INSTANCES, LOCALES, SECTION_BUDGET_BYTES, [], 0);
     expect([...a.entries()]).toEqual([...b.entries()]);
+  });
+
+  test("a prebuilt index over the byte cap is not written, and the browser builds that scope from its entries", () => {
+    const capped = render(text, INSTANCES, LOCALES, SECTION_BUDGET_BYTES, [], 0, 0, undefined, new Set(), {}, 1);
+    const m = manifestOf(capped);
+    expect(m.scopes.some((s) => s.index)).toBe(false);
+    expect([...capped.keys()].some((k) => k.endsWith(".idx.json"))).toBe(false);
+    for (const s of m.scopes) expect(capped.has(s.path)).toBe(true);
+    // The default cap (50 MiB, half GitHub's 100 MiB file limit) leaves these small indexes alone.
+    expect(PREBUILT_MAX_BYTES).toBe(50 * 1024 * 1024);
+    expect(manifestOf(render(text, INSTANCES, LOCALES, SECTION_BUDGET_BYTES, [], 0)).scopes.every((s) => s.index)).toBe(true);
   });
 
   test("the index is the one the theme's own buildSearchIndex builds, and loads to the same answers", async () => {

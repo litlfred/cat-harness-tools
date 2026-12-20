@@ -328,7 +328,10 @@ export function renderValue(
       }
     }
     const valStr = formatScalar(scalar, precision, "decimal");
-    body = errStr ? `${valStr} $\\pm$ ${errStr}` : valStr;
+    // `\pm` without dollars: both modes put the body inside math (text mode
+    // wraps it in `$…$`), so `$\pm$` closed the math early and left the
+    // error and a stray `$` in the prose.
+    body = errStr ? `${valStr} \\pm ${errStr}` : valStr;
   } else {
     const fmt = format === "measured" ? "decimal" : format;
     body = formatScalar(scalar, precision, fmt);

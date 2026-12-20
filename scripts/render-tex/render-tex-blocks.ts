@@ -28,11 +28,13 @@ import {
 import { join, dirname, basename } from "path";
 import { createHash } from "crypto";
 import { Glob } from "bun";
-import { HARNESS_ROOT } from "../lib/roots.ts";
+import { resolveWorkingInstanceRoot } from "../lib/roots.ts";
 
 // ── Config ───────────────────────────────────────────────────────
 
-const INSTANCE_ROOT = join(HARNESS_ROOT);
+// The layer being worked ON (e.g. a content repo that mounts the harness), not
+// the harness it was loaded from: its folio holds the papers to render.
+const INSTANCE_ROOT = resolveWorkingInstanceRoot().root;
 const folioDirOf = folioDirDeferred(INSTANCE_ROOT, import.meta.url);
 const PREAMBLE_PATH = join(import.meta.dir, "preamble.tex");
 
@@ -87,7 +89,8 @@ function extractTexBlocks(md: string): TexBlock[] {
   let blockIndex = 0;
 
   while (i < lines.length) {
-    if (lines[i].trimStart().startsWith("```tex")) {
+    // A ```tex fence only: ```text, ```texinfo and the like are not TeX.
+    if (/^```tex(?![A-Za-z0-9_-])/.test(lines[i].trimStart())) {
       i++;
       const texLines: string[] = [];
       while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
@@ -126,6 +129,8 @@ async function renderToSvg(
   } else {
     // Strip \[ \] wrappers if present (standalone doesn't need them for display math)
     let body = texSource;
+    // A \[ … \] source is display math: whatever is inside must stay in math mode.
+    const wasDisplayMath = /^\s*\\\[/.test(body) && /\\\]\s*$/.test(body);
     body = body.replace(/^\s*\\\[\s*/, "").replace(/\s*\\\]\s*$/, "");
 
     // Strip stray \label{}, \caption{}, \centering
@@ -135,6 +140,9 @@ async function renderToSvg(
     // Strip float wrappers (table, figure) — standalone doesn't support floats
     body = body.replace(/^\s*\\begin\{(table|figure)\*?\}(\[.*?\])?\s*/g, "");
     body = body.replace(/\s*\\end\{(table|figure)\*?\}\s*$/g, "");
+    // Strip an outer center wrapper: standalone without varwidth cannot set a
+    // list environment, and center is one ("Something's wrong--perhaps a missing \item").
+    body = body.replace(/^\s*\\begin\{center\}\s*/, "").replace(/\s*\\end\{center\}\s*$/, "");
 
     // Detect and convert top-level math environments to standalone-compatible forms
     const alignMatch = body.match(/^\s*\\begin\{(align|gather)\*?\}/);
@@ -164,7 +172,9 @@ async function renderToSvg(
       // Check if it's a tikzcd or other environment (not inside a math env)
       const hasEnvironment = /\\begin\{/.test(body);
       // Some environments (array, cases, matrix, etc.) require math mode
-      const needsMathMode = /\\begin\{(array|cases|[pbBvV]?matrix|smallmatrix)/.test(body);
+      const needsMathMode = wasDisplayMath ||
+        /^\s*\\begin\{(aligned|alignedat|gathered|split|multlined)\}/.test(body) ||
+        /\\begin\{(array|cases|[pbBvV]?matrix|smallmatrix)/.test(body);
       if (hasEnvironment && needsMathMode) {
         body = body.replace(/\n\s*\n/g, "\n");
         doc = `${preamble}\n\\begin{document}\n$\\displaystyle ${body}$\n\\end{document}\n`;
