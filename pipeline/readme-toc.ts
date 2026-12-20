@@ -151,6 +151,12 @@ export interface ChapterInfo {
   dir: string;
   title: string;
   kind: "chapter" | "appendix" | "index";
+  /**
+   * The Part this chapter opens (`partTitle` on its `chapterRef`), as the PDF
+   * and the site show it. Later chapters belong to the same Part until the
+   * next one.
+   */
+  partTitle?: string;
 }
 
 /**
@@ -206,9 +212,14 @@ export function chaptersOf(root: string, paper: string): ChapterInfo[] {
   const manifest = join(folioDir(root),  paper, `${paper}.ts`);
   if (!existsSync(manifest)) return [];
   const src = readFileSync(manifest, "utf-8");
-  const dirs = [...src.matchAll(/chapterRef\(\s*\{\s*dir:\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  const refs = [...src.matchAll(/chapterRef\(\s*\{([^}]*)\}/g)].flatMap((m) => {
+    const dir = m[1].match(/^\s*dir:\s*["']([^"']+)["']/)?.[1];
+    if (!dir) return [];
+    const part = m[1].match(/partTitle:\s*("|')((?:\\.|(?!\1).)*)\1/)?.[2]?.trim();
+    return [{ dir, partTitle: part || undefined }];
+  });
 
-  return dirs.map((dir) => {
+  return refs.map(({ dir, partTitle }) => {
     const chapterTs = join(folioDir(root),  paper, dir, `${dir}.ts`);
     let title = dir;
     if (existsSync(chapterTs)) title = matchTitle(readFileSync(chapterTs, "utf-8")) ?? dir;
@@ -217,11 +228,20 @@ export function chaptersOf(root: string, paper: string): ChapterInfo[] {
       : dir.startsWith("index-")
         ? ("index" as const)
         : ("chapter" as const);
-    return { dir, title, kind };
+    return partTitle ? { dir, title, kind, partTitle } : { dir, title, kind };
   });
 }
 
 // ── Rendering ───────────────────────────────────────────────────────────────
+
+/** I, II, III, … for Part numbers. */
+function roman(n: number): string {
+  const steps: Array<[number, string]> = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
+    [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+  let out = "";
+  for (const [v, s] of steps) while (n >= v) { out += s; n -= v; }
+  return out;
+}
 
 /** Escape the cell separator so a title containing `|` cannot break the table. */
 function cell(text: string): string {
@@ -296,7 +316,10 @@ export function renderToc(root: string, cfg: ReadmeTocConfig, fetch = false): To
 
     out.push("| # | Chapter | Source | PDF |", "|---|---------|--------|-----|");
     let number = 0;
+    let part = 0;
     for (const ch of chapters) {
+      // A Part opens with its own row, numbered as the PDF numbers Parts.
+      if (ch.partTitle) out.push(`| | **Part ${roman(++part)}: ${cell(ch.partTitle)}** | | |`);
       const label = ch.kind === "chapter" ? String(number++) : ch.kind === "appendix" ? "App" : "—";
       const pdfPath = firstPublished(
         cfg.pdfPathPatterns,

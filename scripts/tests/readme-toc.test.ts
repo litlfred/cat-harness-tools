@@ -115,6 +115,21 @@ describe("discovery", () => {
     expect(discoverPapers(root).map((p) => p.dir)).toEqual(["solo"]);
   });
 
+  test("a chapter that opens a Part carries its title, and the table gets a Part row", () => {
+    const root = folio({ p: ["intro", "mech", "more", "elem"] });
+    const m = join(root, "folio", "p", "p.ts");
+    writeFileSync(m, `export default paper({\n  title: "T",\n  chapters: [\n    chapterRef({ dir: "intro" }),\n` +
+      `    chapterRef({\n      dir: "mech",\n      partTitle: "Mechanics",\n    }), // comment\n    chapterRef({ dir: "more" }),\n` +
+      `    chapterRef({ dir: "elem", partTitle: "Elements" }),\n  ],\n});\n`);
+    expect(chaptersOf(root, "p").map((c) => [c.dir, c.partTitle])).toEqual([
+      ["intro", undefined], ["mech", "Mechanics"], ["more", undefined], ["elem", "Elements"],
+    ]);
+    const md = renderToc(root, config()).markdown;
+    const rows = md.split("\n").filter((l) => l.startsWith("| "));
+    expect(rows).toContain("| | **Part I: Mechanics** | | |");
+    expect(rows.indexOf("| | **Part II: Elements** | | |")).toBe(rows.findIndex((r) => r.includes("`elem/`")) - 1);
+  });
+
   test("chapters keep manifest order and are classified by prefix", () => {
     const root = folio({ p: ["intro", "appendix-tables", "index-of-definitions"] });
     expect(chaptersOf(root, "p").map((c) => c.kind)).toEqual(["chapter", "appendix", "index"]);
