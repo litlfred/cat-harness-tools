@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { ContributionRegistry } from "../../../schemas/content/contributions.ts";
 
 import { callerInputs, declaredSitePublishers, detectPublisher, FOLIO_PUBLISHER, isReusableWorkflow, isSitePublisher, parseUses, type PublisherWorkflows } from "../../site-publisher.ts";
-import { chooseTarget, composeMain, mainCommitMessage, parseSymref, platformScript, previewCommitMessage } from "../../stage-local.ts";
+import { chooseTarget, composeMain, composePreview, mainCommitMessage, parseSymref, platformScript, previewCommitMessage } from "../../stage-local.ts";
 
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 const put = (root: string, rel: string, text = "x") => {
@@ -189,7 +189,9 @@ describe("stage-local: the folio's main site keeps what publish-main keeps", () 
     expect(readFileSync(join(pages, "CNAME"), "utf-8")).toBe("example.org");
     expect(existsSync(join(pages, "gone.html"))).toBe(false);
     expect(readFileSync(join(pages, "index.html"), "utf-8")).toBe("<p>main");
-    expect(JSON.parse(readFileSync(join(pages, "_main-site.json"), "utf-8")).files).toEqual(["doc/index.html", "index.html"]);
+    // The live 404 page installs a preview's worker (staging-share.ts, qou-uipv).
+    expect(JSON.parse(readFileSync(join(pages, "_main-site.json"), "utf-8")).files).toEqual(["404.html", "doc/index.html", "index.html"]);
+    expect(readFileSync(join(pages, "404.html"), "utf-8")).toContain("staging-sw.js");
     const logs = readdirSync(join(pages, "_render-log"), { recursive: true }).map(String).filter((f) => f.endsWith(".jsonl"));
     const entry = logs.map((f) => readFileSync(join(pages, "_render-log", f), "utf-8")).join("");
     expect(entry).toContain('"kind":"main-site"');
@@ -208,5 +210,29 @@ describe("stage-local: the folio's main site keeps what publish-main keeps", () 
     }
     expect(refusal).toContain("is empty; refusing to publish");
     expect(readFileSync(join(pages, "index.html"), "utf-8")).toBe("last main");
+  });
+});
+
+describe("stage-local: a preview stores only what differs from the live site (qou-uipv)", () => {
+  const scripts = (n: string) => join(import.meta.dir, "..", "..", n);
+
+  test("a file the live site has byte for byte is served from it; a changed or new one is kept; the worker is written", () => {
+    const pages = tmp("stage-local-pages-");
+    put(pages, "same.css", "a{}");
+    put(pages, "doc/index.html", "<p>old");
+    const site = tmp("stage-local-site-");
+    put(site, "index.html", "<p>home");
+    put(site, "same.css", "a{}");
+    put(site, "doc/index.html", "<p>new");
+    put(site, "added/index.html", "<p>added");
+    const logged: string[] = [];
+    const c = composePreview(pages, site, { slug: "feat", branch: "feat", sha: "abc123", runUrl: "https://github.com/o/r/commit/abc123", script: scripts, log: (l) => logged.push(l) });
+    expect(c.add).toContain("branches/feat");
+    expect(existsSync(join(pages, "branches/feat/same.css"))).toBe(false);
+    expect(readFileSync(join(pages, "branches/feat/doc/index.html"), "utf-8")).toBe("<p>new");
+    expect(existsSync(join(pages, "branches/feat/added/index.html"))).toBe(true);
+    expect(existsSync(join(pages, "branches/feat/index.html"))).toBe(true);
+    expect(existsSync(join(pages, "branches/feat/staging-sw.js"))).toBe(true);
+    expect(logged.join("\n")).toContain("1 file(s)");
   });
 });

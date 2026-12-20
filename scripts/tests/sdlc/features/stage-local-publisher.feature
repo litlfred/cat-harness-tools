@@ -127,7 +127,8 @@ Feature: stage-local publisher choice and main-site publishing
     Then the commit begins "main-site: from abc123" and adds "."
     And STAGING/feat/index.html and CNAME are unchanged
     And gone.html is removed and index.html holds the new build
-    And _main-site.json lists "doc/index.html" and "index.html"
+    And _main-site.json lists "404.html", "doc/index.html" and "index.html"
+    And 404.html installs a preview's worker ("staging-sw.js")
     And a render-log .jsonl entry has kind "main-site" and path "/"
 
   @test:scripts/tests/sdlc/stage-local-publisher.test.ts::stage-local:_the_folio's_main_site_keeps_what_publish-main_keeps::an_empty_build_is_refused_before_the_root_is_touched_(bean_oisv)
@@ -136,3 +137,11 @@ Feature: stage-local publisher choice and main-site publishing
     When the main site is composed from an empty build
     Then it throws
     And index.html still holds "last main"
+
+  @test:scripts/tests/sdlc/stage-local-publisher.test.ts::stage-local:_a_preview_stores_only_what_differs_from_the_live_site_(qou-uipv)::a_file_the_live_site_has_byte_for_byte_is_served_from_it;_a_changed_or_new_one_is_kept;_the_worker_is_written
+  Scenario: A preview stores only what differs from the live site
+    Given a live site with "same.css" and "doc/index.html"
+    And a preview build with the same "same.css", a changed "doc/index.html" and a new "added/index.html"
+    When the preview "feat" is composed
+    Then "same.css" is not stored in the preview and is served from the live site
+    And the changed and new pages, the root "index.html" and the worker "staging-sw.js" are stored
