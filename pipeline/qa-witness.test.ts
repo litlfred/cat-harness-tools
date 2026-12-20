@@ -367,6 +367,36 @@ describe("readWitnessDoc — script family", () => {
       expect(doc.criteria[0]!.witnesses[0]!.changed).toEqual(["script"]);
     });
   });
+
+  test("the results-tree sidecar is read, and wins over a legacy one", () => {
+    inTmp((dir) => {
+      const sidecar = (result: string) => JSON.stringify({
+        $schema: "script-qa/v1",
+        script_path: "tools/s.ts",
+        language: "typescript",
+        source_hash: "nothashed",
+        updated_at: "2026-12-20T00:00:00.000Z",
+        criteria: {
+          does_not_default_to_float: [{
+            field_hash: { script: "nothashed" },
+            result,
+            severity: "minor",
+            reviewer: { kind: "script", id: "pipeline/script-sweep.ts" },
+            reviewed_at: "2026-12-20T00:00:00.000Z",
+          }],
+        },
+      });
+      mkdirSync(join(dir, "tools", "script-qa"), { recursive: true });
+      writeFileSync(join(dir, "tools", "s.ts"), "export const x = 1;\n");
+      writeFileSync(join(dir, "tools", "script-qa", "s.script-qa.json"), sidecar("fail"));
+      // Legacy only: still read, so an unmigrated folio is not "unaudited".
+      expect(readWitnessDoc("script", join(dir, "tools", "s.ts"), dir)!.state).toBe("fail");
+      const results = join(dir, "test", "results", "script-qa", "tools");
+      mkdirSync(results, { recursive: true });
+      writeFileSync(join(results, "s.script-qa.json"), sidecar("warn"));
+      expect(readWitnessDoc("script", join(dir, "tools", "s.ts"), dir)!.state).toBe("warn");
+    });
+  });
 });
 
 describe("sidecarPaths — translation is per locale, collected per block", () => {

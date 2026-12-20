@@ -4,8 +4,9 @@
  * Walks every script under `SCRIPT_ROOTS` (currently
  * `folio-assistant/computations/*.py`), runs every automated
  * criterion in the `script-quality` domain, and writes one
- * `<basename>.script-qa.json` sidecar per audited script under the
- * `script-qa/` subdirectory of the script's parent dir.
+ * `<basename>.script-qa.json` sidecar per audited script into the layer's
+ * results tree, `test/results/script-qa/<script dir>/` (`scriptQaPath` in
+ * `qa-paths.ts`). A legacy sidecar beside the script is read, never written.
  *
  * Usage:
  *
@@ -268,7 +269,7 @@ async function run(): Promise<void> {
     if (args.filter && !args.filter.test(target.rel)) continue;
     totalScripts++;
 
-    const existing = loadScriptQa(target.sidecar_abs);
+    const existing = target.sidecar_read_abs ? loadScriptQa(target.sidecar_read_abs) : undefined;
     const report: ScriptQaReport = existing ?? {
       $schema: "script-qa/v1",
       script_path: target.rel,

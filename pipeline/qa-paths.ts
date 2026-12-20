@@ -248,3 +248,53 @@ export function findContentRepoRoot(startAbs: string, fallback: string): string 
     dir = parent;
   }
 }
+
+// ── Script verdicts ─────────────────────────────────────────────
+
+/**
+ * Where a SCRIPT's verdict (`script-qa/v1`) lives: under the layer's results
+ * tree, mirroring the script's directory, exactly as block verdicts do.
+ *
+ * `computations/markov_peel.py` → `test/results/script-qa/computations/markov_peel.script-qa.json`.
+ *
+ * The legacy location is `<script dir>/script-qa/<stem>.script-qa.json`, beside
+ * the script. Moving it follows the same owner ruling as the block verdicts
+ * (2026-09-19, placement follows provenance), and in a folio whose
+ * `test/results/` is ignored it is also what takes these generated files off
+ * the main branch: the sweep writes into the results tree and `qa:publish`
+ * carries them to the `qa-reports` branch with the rest. Read both, prefer the
+ * new, write only the new, for the reasons {@link blockQaReadPaths} gives.
+ */
+export const SCRIPT_QA_RESULTS_DIR = join("test", "results", "script-qa");
+
+/** The script sidecar suffix. */
+export const SCRIPT_QA_SUFFIX = ".script-qa.json";
+
+/** The name of the legacy per-directory sidecar folder. */
+export const LEGACY_SCRIPT_QA_DIR = "script-qa";
+
+/**
+ * The canonical write location for a script's verdict.
+ *
+ * @param repoRoot  absolute layer root
+ * @param scriptDir absolute directory holding the script
+ * @param stem      the script's file name without its extension
+ */
+export function scriptQaPath(repoRoot: string, scriptDir: string, stem: string): string {
+  return join(repoRoot, SCRIPT_QA_RESULTS_DIR, relative(repoRoot, join(scriptDir, stem)) + SCRIPT_QA_SUFFIX);
+}
+
+/** The legacy location: `<script dir>/script-qa/<stem>.script-qa.json`. */
+export function legacyScriptQaPath(scriptDir: string, stem: string): string {
+  return join(scriptDir, LEGACY_SCRIPT_QA_DIR, stem + SCRIPT_QA_SUFFIX);
+}
+
+/** Every place a script's verdict might be, newest convention first. */
+export function scriptQaReadPaths(repoRoot: string, scriptDir: string, stem: string): string[] {
+  return [overlayPath(scriptQaPath(repoRoot, scriptDir, stem)), legacyScriptQaPath(scriptDir, stem)];
+}
+
+/** The script verdict to READ, or `undefined` when the script has none. */
+export function existingScriptQaPath(repoRoot: string, scriptDir: string, stem: string): string | undefined {
+  return scriptQaReadPaths(repoRoot, scriptDir, stem).find((p) => existsSync(p));
+}

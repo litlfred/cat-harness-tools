@@ -11,11 +11,13 @@
  *
  * Layout:
  *
- *   folio-assistant/computations/markov_peel.py
- *   folio-assistant/computations/script-qa/markov_peel.script-qa.json
+ *   computations/markov_peel.py
+ *   test/results/script-qa/computations/markov_peel.script-qa.json
  *
- * One sidecar per script, sitting in a `script-qa/` subdirectory of
- * the script's parent dir. Mirrors the per-block `<block>.qa.json`
+ * One sidecar per script, in the layer's results tree, mirroring the
+ * script's directory (`scriptQaPath` in `pipeline/qa-paths.ts`). The
+ * legacy location, a `script-qa/` subdirectory of the script's parent
+ * dir, is still read but never written. Mirrors the per-block verdict
  * convention but stays separate from `*.witness.json` (compute outputs)
  * and `*.script.json` (per-criterion checker version pins).
  *
@@ -46,8 +48,9 @@ export type ScriptLanguage = "python" | "typescript" | "rust";
 /**
  * Per-script QA report. One file per script audited.
  *
- * Filename: `<script-basename-without-ext>.script-qa.json`,
- * placed in `<script-parent-dir>/script-qa/`.
+ * Filename: `<script-basename-without-ext>.script-qa.json`, placed in
+ * `test/results/script-qa/<script-parent-dir>/` (legacy, read only:
+ * `<script-parent-dir>/script-qa/`).
  */
 export interface ScriptQaReport {
   /** Schema marker — value: `script-qa/v1`. */
