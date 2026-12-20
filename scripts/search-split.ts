@@ -360,6 +360,20 @@ export function split(
 export const PREBUILT_TOKEN_BUDGET = 128 * 1024;
 
 /**
+ * A prebuilt index larger than this is not published: the scope is built in
+ * the browser from its entries instead, as a small scope always is.
+ *
+ * **Basis: GitHub's file limits.** GitHub refuses a pushed file over 100 MiB
+ * (GH001) and warns over 50 MiB; the site and the search store are both git
+ * branches. On 2026-12-18 a folio's `cat-harness.idx.json` reached 103 MB
+ * (its entries 24 MB) and every gh-pages push was refused, so the whole site
+ * stopped publishing over an optimisation. The prebuilt index is 2–4× its
+ * entries, so this drops it only for a scope whose entries are already over
+ * ~15 MB, where the download costs more than the build it saves.
+ */
+export const PREBUILT_MAX_BYTES = 50 * 1024 * 1024;
+
+/**
  * The theme's tokenizer separator — just-the-docs' default, which this site
  * does not override (`_config.yml` sets no `search.tokenizer_separator`). The
  * prebuilt index must tokenize exactly as the browser would, or a term the
@@ -462,6 +476,7 @@ export function render(
   kgSearch?: string,
   documents: ReadonlySet<string> = new Set(),
   meta: Pick<SearchManifest, "sourceLocale" | "unindexedLocales" | "sourcePrefixed"> = {},
+  prebuiltMaxBytes: number = PREBUILT_MAX_BYTES,
 ): Map<string, string> {
   const index = JSON.parse(sourceText) as Record<string, SearchEntry>;
   const files = new Map<string, string>();
@@ -482,8 +497,11 @@ export function render(
     if (tokenCount(entries) > prebuiltBudget) {
       const idxPath = `${SCOPES_DIR}/${scope.id}.idx.json`;
       const idxBody = JSON.stringify(buildIndex(entries));
-      files.set(idxPath, idxBody);
-      m.index = { path: idxPath, bytes: Buffer.byteLength(idxBody) };
+      // Too big to store in git: the browser builds this scope from its entries.
+      if (Buffer.byteLength(idxBody) <= prebuiltMaxBytes) {
+        files.set(idxPath, idxBody);
+        m.index = { path: idxPath, bytes: Buffer.byteLength(idxBody) };
+      }
     }
     scopes.push(m);
   }

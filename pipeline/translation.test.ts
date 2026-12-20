@@ -12,6 +12,7 @@ import {
   extractFromManifest,
   formatPot,
   isTranslatable,
+  splitTableCells,
 } from "./pot-extract";
 import { parsePo, injectMarkdown } from "./po-inject";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -141,6 +142,31 @@ describe("cleanMarkdownText", () => {
 //
 // The four rows the bean tabulated are pinned below, plus a fifth it did not
 // list and the case that proves the fix cannot reach inside a code span.
+
+describe("splitTableCells — a pipe inside math that starts or ends with an escape", () => {
+  test("`$\\lvert x \\rvert$` and `…\\%$` keep their pipes", () => {
+    const row = " $\\lvert\\psi\\rangle \\mapsto x | y$ | (${{ a.b | precision: 2 }}\\%$) | c ";
+    expect(splitTableCells(row).map((c) => c.trim())).toEqual([
+      "$\\lvert\\psi\\rangle \\mapsto x | y$",
+      "(${{ a.b | precision: 2 }}\\%$)",
+      "c",
+    ]);
+  });
+});
+
+describe("cleanMarkdownText — an environment inside inline math", () => {
+  test("restores the environment inside $…$, with no NUL token left", () => {
+    const src = "Take $A = \\begin{smallmatrix} a & b \\\\ c & d \\end{smallmatrix}$ here.";
+    const out = cleanMarkdownText(src);
+    expect(out).toBe(src);
+    expect(out.includes("\x00")).toBe(false);
+  });
+
+  test("two inline spans, the second holding a pmatrix", () => {
+    const src = "Let $x$ and $M = \\begin{pmatrix} 1 & 0 \\end{pmatrix}$ be given.";
+    expect(cleanMarkdownText(src)).toBe(src);
+  });
+});
 
 describe("cleanMarkdownText — emphasis around a code span (bean `3mo4` + G3)", () => {
   test("bold wrapping a code span leaves no asterisks", () => {
@@ -497,6 +523,23 @@ describe("extractFromManifest", () => {
       "block.ts"
     );
     expect(entries.length).toBe(0);
+  });
+
+  test("joins a title split over lines with `+`", () => {
+    const src = [
+      'import { proposition } from "../../schema/builders";',
+      "export default proposition({",
+      '  label: "prop:tower",',
+      "  title:",
+      '    "The $q$-Laplacian spectral tower $[k]_q^2$ and its " +',
+      "    'root-of-unity truncation',",
+      '  caption: "One " + "caption",',
+      "});",
+    ].join("\n");
+    const entries = extractFromManifest(src, "block.ts");
+    const title = entries.find((e) => e.msgctxt === "title");
+    expect(title?.msgid).toBe("The $q$-Laplacian spectral tower $[k]_q^2$ and its root-of-unity truncation");
+    expect(entries.find((e) => e.msgctxt === "caption")?.msgid).toBe("One caption");
   });
 });
 

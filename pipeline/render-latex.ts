@@ -11,6 +11,7 @@
  * @module pipeline/render-latex
  */
 
+import { type LeanOf, leanIndex, qualifyProofHeading } from "./proof-qualifier.ts";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { parse } from "@unified-latex/unified-latex-util-parse";
@@ -1103,6 +1104,8 @@ export function renderBlock(
    */
   enclosingSectionLabel?: string,
   translationOpts?: LatexTranslationOptions,
+  /** Lean reference by label, so a proof sees its result's Lean (proof-qualifier.ts). */
+  leanOf?: LeanOf,
 ): string {
   if (translationOpts?.translations && translationOpts.translations.size > 0) {
     block = translateBlockFields(
@@ -1303,7 +1306,14 @@ export function renderBlock(
       const envName = envNameOf(block.kind);
       if (!envName) throw new Error(`Unknown block kind: ${block.kind}`);
 
-      const titleArg = "title" in block && block.title ? `[{${escapeLatex(block.title)}}]` : "";
+      // A proof says "Proof (sketch)" / "Proof (Lean verified)" in its
+      // optional argument, which replaces amsthm's "Proof" (proof-qualifier.ts).
+      const qualified = (block.kind as string) === "proof" ? qualifyProofHeading("Proof", block, leanOf) : undefined;
+      const proofHead = qualified && qualified !== "Proof" ? qualified : undefined;
+      const blockTitle = "title" in block && block.title ? escapeLatex(block.title) : "";
+      const titleArg = proofHead
+        ? `[{${escapeLatex(proofHead)}${blockTitle ? `: ${blockTitle}` : ""}}]`
+        : blockTitle ? `[{${blockTitle}}]` : "";
       lines.push(`\\begin{${envName}}${titleArg}`);
 
       // Label + margin annotation (4-icon strip in the right margin:
@@ -1611,6 +1621,7 @@ export function renderSection(
           rootName,
           section.label,
           blockTrans || opts.locale ? { locale: opts.locale, translations: blockTrans } : undefined,
+          leanIndex(blocks),
         ),
       );
       lines.push(""); // blank line between blocks
