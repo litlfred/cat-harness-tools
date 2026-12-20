@@ -287,6 +287,31 @@ export function applyShare(root: string, preview: string, slug: string): ShareRe
 }
 
 /**
+ * Where a preview's kept bytes are, largest first: by the first two path
+ * segments and by extension, so a preview that keeps more than its change
+ * says which files differ from the live site and why (qou-uipv: a
+ * workflow-only branch kept 7,567 files, 579 MB).
+ */
+export function keptBreakdown(preview: string, top = 12): string[] {
+  const byDir = new Map<string, [number, number]>();
+  const byExt = new Map<string, [number, number]>();
+  const add = (m: Map<string, [number, number]>, k: string, n: number) => {
+    const v = m.get(k) ?? [0, 0];
+    m.set(k, [v[0] + 1, v[1] + n]);
+  };
+  for (const rel of filesUnder(preview)) {
+    const n = statSync(join(preview, rel)).size;
+    const parts = rel.split("/");
+    add(byDir, parts.length > 2 ? `${parts[0]}/${parts[1]}/` : parts.length > 1 ? `${parts[0]}/` : rel, n);
+    const dot = parts[parts.length - 1].lastIndexOf(".");
+    add(byExt, dot > 0 ? parts[parts.length - 1].slice(dot) : "(none)", n);
+  }
+  const rows = (m: Map<string, [number, number]>, what: string) =>
+    [...m].sort((a, b) => b[1][1] - a[1][1]).slice(0, top).map(([k, [c, n]]) => `${what} ${k}: ${c} file(s), ${mb(n)}`);
+  return [...rows(byDir, "under"), ...rows(byExt, "type")];
+}
+
+/**
  * The most a preview may store on the publish branch once its shared files
  * are removed. GitHub Pages refuses a site over 1 GB, and every preview is
  * deployed with the live site, so one preview that kept most of a large site
@@ -303,6 +328,7 @@ export const MAX_PREVIEW_STORED_BYTES = 200 * 1024 ** 2;
 export function sharePreview(live: string, preview: string, slug: string, log: (s: string) => void): ShareResult {
   const r = applyShare(live, preview, slug);
   log(`· staging-share: ${r.shared.length} file(s) (${mb(r.bytesShared)}) are the live site's and served from it; ${r.kept} kept (${mb(r.keptBytes)})`);
+  for (const line of keptBreakdown(preview)) log(`  kept ${line}`);
   if (r.keptBytes > MAX_PREVIEW_STORED_BYTES) {
     throw new Error(`the preview would store ${mb(r.keptBytes)} on the publish branch, over the ${mb(MAX_PREVIEW_STORED_BYTES)} a preview may hold beside a site GitHub Pages caps at 1 GB; not deployed`);
   }

@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { FRAGMENT } from "../../staging-banner.ts";
-import { applyShare, ensureShare404, MAX_PREVIEW_STORED_BYTES, normaliseLiveHtml, normalisePreviewHtml, NOT_FOUND_HTML, planShare, sameAsLive, SHARE_404_SCRIPT, sharePreview, workerSource } from "../../staging-share.ts";
+import { applyShare, ensureShare404, keptBreakdown, MAX_PREVIEW_STORED_BYTES, normaliseLiveHtml, normalisePreviewHtml, NOT_FOUND_HTML, planShare, sameAsLive, SHARE_404_SCRIPT, sharePreview, workerSource } from "../../staging-share.ts";
 
 const LIVE = `<html><head>
 <link rel="canonical" href="https://x/a.html">
@@ -87,6 +87,15 @@ describe("a publisher applies the share (qou-uipv)", () => {
     const huge = tree({});
     writeFileSync(join(huge, "huge.bin"), Buffer.alloc(MAX_PREVIEW_STORED_BYTES + 1));
     expect(() => sharePreview(root, huge, "s1", () => {})).toThrow(/not deployed/);
+  });
+  test("the log says where the kept bytes are, largest first", () => {
+    const preview = tree({ "en/papers/a.pdf": "x".repeat(3000), "en/papers/b.pdf": "x".repeat(10), "assets/s.json": "{}" });
+    const lines: string[] = [];
+    sharePreview(tree({}), preview, "s1", (l) => lines.push(l));
+    const rows = keptBreakdown(preview);
+    expect(rows[0]).toMatch(/^under en\/papers\/: 2 file\(s\)/);
+    expect(rows.some((r) => r.startsWith("type .pdf: 2 file(s)"))).toBe(true);
+    expect(lines.filter((l) => l.startsWith("  kept ")).length).toBe(rows.length);
   });
   test("the live 404 page gains the worker bootstrap once, and keeps its own text", () => {
     const own = tree({ "404.html": "<html><body><h1>Lost</h1></body></html>" });
