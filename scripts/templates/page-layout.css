@@ -77,13 +77,28 @@ body .fa-page-bar .search-result-previews,body .fa-page-bar .search-result-rel-u
 body .fa-page-bar .search-no-result{padding:.3rem .75rem;color:var(--fa-pl-muted)}
 body .fa-page-bar .search-overlay{display:none}
 .fa-page-bar-locale:empty{display:none}
-/* The document's title after the site's name ("mathlib4: Ring Theory"), and the language picker at the bar's far end (owner, 2026-12-04: "locale to right"). After the search box the box's own auto margin already pushes it there. */
-.fa-page-bar-doc{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50vw;margin-inline-start:-1rem}
+/* On a document's page the bar names the document alone, in place of the site's name (owner, 2026-12-15: "dont need site name (QOU:) before the paper
+   title"); the language picker sits at the bar's far end (owner, 2026-12-04: "locale to right"). After the search box the box's own auto margin already
+   pushes it there. */
+.fa-page-bar-doc{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:70vw}
 .fa-page-bar-locale{margin-inline-start:auto}
 .fa-page-bar :is(.search,.fa-bar-search)~.fa-page-bar-locale{margin-inline-start:0}
 /* Phones: the bar title wraps onto a second line rather than "Quantum Observable Un…" (owner, 2026-12-04). */
 @media (max-width:49.99rem){.fa-page-bar-home{white-space:normal;text-overflow:clip;max-width:none;line-height:1.25}}
-/* Phones, on a document page: the site's name on its own small line, the document's title below it, so the title never wraps under the ☰ handle
-   with its ": " leading the line (owner pick B, 2026-12-05, bean qou-ufju). The site name still wraps rather than truncating (rule above); the
-   document title takes the rest of its row beside search and language and is cut with "…". */
-@media (max-width:49.99rem){.fa-page-bar:has(.fa-page-bar-doc) .fa-page-bar-home{flex:1 0 100%;font-size:var(--fa-text-sm,0.875rem);font-weight:400;opacity:.85}.fa-page-bar-doc{flex:1 1 0;min-width:0;max-width:none;margin-inline-start:0}.fa-page-bar-doc>[aria-hidden="true"]{display:none}}
+/* Phones, on a document page: the document's title takes the rest of its row beside search and language, and wraps rather than truncating. */
+@media (max-width:49.99rem){.fa-page-bar-doc{flex:1 1 0;max-width:none;white-space:normal;line-height:1.25}}
+/* THE BREADCRUMB UNDER A DOCUMENT'S TITLE (page-layout.js `crumbs`; owner, 2026-12-15: "a breadcrumbs subtitle to paper title that changes based on the content
+   blocks at the top of the display view"). Its own row at the bar's foot, below the title, search and language picker; in the bar's own colours, so it is
+   right in light and dark alike; the row is kept while the trail is empty, so the stuck bar never changes height as the reader scrolls past a heading.
+   Below 50rem the bar is not stuck and scrolls away with the page, so the trail would never be seen there: it is not drawn. */
+.fa-page-crumb{order:99;flex:1 0 100%;min-width:0;margin:-.25rem 0 0;font-size:var(--fa-text-sm,0.875rem);line-height:1.5;min-height:1.5em}
+.fa-page-crumb ol{display:flex;flex-wrap:nowrap;align-items:baseline;min-width:0;margin:0;padding:0;list-style:none;overflow:hidden}
+.fa-page-crumb li{flex:0 1 auto;min-width:0;margin:0;padding:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fa-page-crumb li::before{content:none}
+.fa-page-crumb li+li::before{content:"/";content:"/" / "";padding:0 .5em;opacity:.75}
+.fa-page-crumb li:last-child{flex-shrink:0;max-width:60%}
+.fa-page-crumb a{color:inherit;opacity:.92;text-decoration:none;border-radius:2px}
+.fa-page-crumb a:hover{text-decoration:underline}
+.fa-page-crumb a:focus-visible{outline:2px solid currentColor;outline-offset:-2px;opacity:1}
+.fa-page-crumb a[aria-current]{opacity:1;font-weight:600}
+@media (max-width:49.99rem){.fa-page-crumb{display:none}}

@@ -108,6 +108,83 @@ describe("page-layout.js", () => {
   });
 });
 
+// happy-dom is in the platform's tree (a transitive dependency), not this
+// layer's own: without it the breadcrumb's DOM test skips.
+const HD = (await import("happy-dom").catch(() => undefined)) as typeof import("happy-dom") | undefined;
+
+describe.skipIf(!HD)("page-layout.js: the breadcrumb under a document's title (owner, 2026-12-15)", () => {
+  /** A document page: the bar naming the document, its contents card, and where each target sits; `top` moves them as the reader scrolls. */
+  function page(withDoc = true) {
+    const w = new HD!.Window({ url: "https://example.test/doc/" });
+    const d = w.document;
+    d.body.innerHTML =
+      `<div class="fa-page-bar">` +
+      (withDoc ? `<a class="fa-page-bar-doc" href="#top">Paper</a>` : `<a class="fa-page-bar-home" href="./">Site</a>`) +
+      `</div><main class="fa-page-main">` +
+      `<nav class="fa-contents" aria-label="Contents"><details class="fa-contents-card" open><summary class="fa-contents-title"><strong>Contents</strong></summary><ol>` +
+      `<li><details class="fa-contents-sub"><summary><a href="#v1">Vol 1 Foundations</a></summary><ol>` +
+      `<li><details class="fa-contents-sub"><summary><a href="#c2">Chapter 2 Models of QU</a></summary><ol><li><a href="#s1">The Hecke model at <code id="m">q</code></a></li></ol></details></li>` +
+      `</ol></details></li>` +
+      `<li><a href="#v2">Vol 2 Structural Mechanics</a></li>` +
+      `</ol><details class="fa-contents-more"><summary class="fa-contents-title"><strong>Figures</strong> (1)</summary><ol><li><a href="#f1">Figure 1</a></li></ol></details></details></nav>` +
+      `<p><a id="v1"></a></p><h2>Vol 1</h2><p><a id="c2"></a></p><h3>Chapter 2</h3><h4 id="s1">The Hecke model</h4><p id="f1">fig</p>` +
+      `</main>`;
+    const at: Record<string, number> = { v1: 100, c2: 300, s1: 500, f1: 600 };
+    let scroll = 0;
+    const rect = (top: number) => ({ top, bottom: top + 20, left: 0, right: 100, width: 100, height: 20, x: 0, y: top });
+    const E = w.Element.prototype as unknown as { getBoundingClientRect: () => unknown; getClientRects: () => unknown };
+    E.getBoundingClientRect = function (this: { id: string; className: string }) {
+      return this.className.includes("fa-page-bar") && !this.className.includes("crumb") ? rect(0) : rect((at[this.id] ?? 0) - scroll);
+    };
+    E.getClientRects = () => [rect(0)];
+    new Function("window", "document", "setTimeout", js)(w, d, w.setTimeout.bind(w));
+    const trail = () => [...d.querySelectorAll(".fa-page-crumb li a")].map((a) => a.textContent);
+    const to = async (y: number) => {
+      scroll = y;
+      w.dispatchEvent(new w.Event("scroll"));
+      await w.happyDOM.waitUntilComplete();
+    };
+    return { w, d, trail, to };
+  }
+
+  it("names the volume, chapter and section at the top of the view, and follows the reader as they scroll", async () => {
+    const { d, trail, to } = page();
+    const nav = d.querySelector(".fa-page-bar > nav.fa-page-crumb")!;
+    expect(nav.getAttribute("aria-label")).toBeTruthy();
+    // Above the first volume: the row is there, empty.
+    expect(trail()).toEqual([]);
+    await to(250);
+    expect(trail()).toEqual(["Vol 1 Foundations"]);
+    await to(450);
+    expect(trail()).toEqual(["Vol 1 Foundations", "Chapter 2 Models of QU"]);
+    await to(495);
+    expect(trail()).toEqual(["Vol 1 Foundations", "Chapter 2 Models of QU", "The Hecke model at q"]);
+    // The last step is the current one; each step is a link to its place; the copied math keeps no id.
+    const links = [...d.querySelectorAll(".fa-page-crumb a")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#v1", "#c2", "#s1"]);
+    expect(links[2]!.getAttribute("aria-current")).toBe("location");
+    expect(links[0]!.hasAttribute("aria-current")).toBe(false);
+    expect(d.querySelectorAll("#m").length).toBe(1);
+    // A target not yet drawn (a lazy page's later chapter) is skipped, not a stop; the figures list is not the document's shape.
+    await to(10000);
+    expect(trail()).toEqual(["Vol 1 Foundations", "Chapter 2 Models of QU", "The Hecke model at q"]);
+    // Scrolling back up takes it back.
+    await to(0);
+    expect(trail()).toEqual([]);
+  });
+
+  it("is drawn only on a document's page: a bar naming the document, over a page with its own contents", () => {
+    expect(page(false).d.querySelector(".fa-page-crumb")).toBeNull();
+  });
+
+  it("keeps its row while empty, in the bar's own colours, and is not drawn where the bar scrolls away", () => {
+    expect(rule(".fa-page-crumb")).toContain("min-height:1.5em");
+    expect(rule(".fa-page-crumb a")).toContain("color:inherit");
+    expect(css).toContain("@media (max-width:49.99rem){.fa-page-crumb{display:none}}");
+    expect(rule(".fa-page-crumb a:focus-visible")).toContain("outline:2px solid currentColor");
+  });
+});
+
 describe("tags, stamping and writing", () => {
   it("links the layout and the DRAFT banner relative to the site root, marked so they are written once", () => {
     expect(pageLayoutTags("../")).toBe(

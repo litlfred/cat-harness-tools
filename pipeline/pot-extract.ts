@@ -192,8 +192,11 @@ export function stripNonTranslatableTokens(text: string): string {
  * inline math (`$|\psi|^2$`), or escaped pipes (`\|`).
  */
 export function splitTableCells(rowInner: string): string[] {
+  // An escape is masked with non-space filler: spaces here made `$\lvert…`
+  // and `…\%$` look like a `$` followed or preceded by whitespace, so the
+  // inline-math mask missed the span and its `|` split the cell.
   const masked = rowInner
-    .replace(/\\./g, "  ")
+    .replace(/\\./g, "__")
     .replace(MD_INLINE_CODE_RE, (m) => " ".repeat(m.length))
     .replace(/\$\$[\s\S]+?\$\$/g, (m) => " ".repeat(m.length))
     .replace(/(?<!\\|\$)\$(?!\$|\s)(?:\\.|[^$\\\n])*?(?<!\\|\s)\$(?!\$)/g, (m) =>
@@ -435,7 +438,10 @@ export function cleanMarkdownWithTokens(text: string): CleanedMarkdown {
   for (let i = 0; i < codeSpans.length; i++) {
     result = result.replace(`\x00CODE${i}\x00`, `{code${i}}`);
   }
-  for (let i = 0; i < mathTokens.length; i++) {
+  // Last first: a later span can hold an earlier one (`$\begin{smallmatrix}…\end{smallmatrix}$`
+  // is tokenised as an environment, then the `$…$` around it), so restoring in
+  // order would leave the inner `\x00MATHn\x00` in the msgid.
+  for (let i = mathTokens.length - 1; i >= 0; i--) {
     result = result.replace(`\x00MATH${i}\x00`, () => mathTokens[i]);
   }
   for (let i = 0; i < lqdTokens.length; i++) {
@@ -990,6 +996,18 @@ export function parseManifestSource(tsSource: string): ManifestInput {
     out.kind = builderMatch[1];
   }
 
+  // A long string is often split as `"part one " +\n "part two"`: read every
+  // literal joined by `+` after the first, so the msgid is the whole string
+  // (a title used to stop at the end of its first line, "… and its").
+  const CONCAT_RE = /\s*\+\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|`((?:\\.|[^`\\])*)`)/y;
+  const withConcat = (m: RegExpExecArray): string => {
+    let raw = m[1] ?? m[2] ?? m[3] ?? "";
+    CONCAT_RE.lastIndex = m.index + m[0].length;
+    let c: RegExpExecArray | null;
+    while ((c = CONCAT_RE.exec(tsSource)) !== null) raw += c[1] ?? c[2] ?? c[3] ?? "";
+    return raw;
+  };
+
   // Helper to match a string property `propName: "..."` | `'...'` | `` `...` ``
   const readTopString = (prop: string): { value: string; line: number } | undefined => {
     const re = new RegExp(
@@ -998,8 +1016,7 @@ export function parseManifestSource(tsSource: string): ManifestInput {
     );
     const m = re.exec(tsSource);
     if (!m) return undefined;
-    const raw = m[1] ?? m[2] ?? m[3] ?? "";
-    return { value: unescapeTsString(raw), line: lineAt(m.index) };
+    return { value: unescapeTsString(withConcat(m)), line: lineAt(m.index) };
   };
 
   const labelProp = readTopString("label");
@@ -1017,7 +1034,7 @@ export function parseManifestSource(tsSource: string): ManifestInput {
       out.title = titleMatch.value;
       out._lines!["title"] = titleMatch.line;
     } else {
-      out.title = unescapeTsString(titleMatch[1] ?? titleMatch[2] ?? titleMatch[3] ?? "");
+      out.title = unescapeTsString(withConcat(titleMatch));
       out._lines!["title"] = lineAt(titleMatch.index);
     }
   }

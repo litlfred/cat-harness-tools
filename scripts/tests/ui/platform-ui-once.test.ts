@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { PLATFORM_UI_ATTR, withPlatformUi } from "../../mount-instance-docs.ts";
+import { NARROW_VIEWPORT_CSS_FILE, PINNED_CHROME_FILES, PLATFORM_UI_ATTR, withPlatformUi } from "../../mount-instance-docs.ts";
 
 const count = (html: string) => html.match(/docs-ui\.js/g)?.length ?? 0;
 const page = (head: string) => `<!doctype html><html><head><title>t</title>${head}</head><body><h1>t</h1></body></html>`;
@@ -39,5 +39,15 @@ describe("withPlatformUi", () => {
     const out = withPlatformUi(other, ".");
     expect(count(out)).toBe(1); // the platform's, added; docs-ui-extra.js is another script
     expect(out).toContain(PLATFORM_UI_ATTR);
+  });
+
+  test("links the narrow-viewport rules with docs-ui, and ships them (owner, 2026-12-14: the site on a phone)", () => {
+    // A paper's one-page index.hydrated.html got docs-ui and no narrow-viewport
+    // rules, so its unrendered display formulas widened the page to 2047 px at 412.
+    const out = withPlatformUi(page(""), "../..");
+    expect(out).toContain(`href="../../${NARROW_VIEWPORT_CSS_FILE}"`);
+    expect(out.match(/narrow-viewport\.css/g)?.length).toBe(1);
+    expect(withPlatformUi(out, "../..").match(/narrow-viewport\.css/g)?.length).toBe(1);
+    expect(PINNED_CHROME_FILES).toContain(NARROW_VIEWPORT_CSS_FILE);
   });
 });

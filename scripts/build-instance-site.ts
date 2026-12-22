@@ -87,7 +87,7 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { publishSite } from "@litlfred/bootstrap-tools/scripts/publish-site.ts";
 import { siteDirFor, siteFileFor } from "../schemas/kg/cat-harness.ts";
@@ -98,7 +98,7 @@ import { checkAnchors } from "./check-anchors.ts";
 import { shellQuote } from "./run-script.ts";
 import { overlayPath } from "./lib/layer-output.ts";
 import { chromeLayers, writeForwardingPages } from "./compose-docs.ts";
-import { ensurePublishBranch } from "./lib/publish-branch.ts";
+import { ensurePublishBranch, remoteHasBranch } from "./lib/publish-branch.ts";
 import { ownsScript, writerCommand } from "./lib/script-command.ts";
 import { editedMountsIn, relayAdvice } from "./remote-mount.ts";
 import { BESIDE_SOURCE_OUT_ENV } from "./lib/beside-source-out.ts";
@@ -126,9 +126,12 @@ import { instanceRoots, writeMissingVisualisers } from "./visualiser-writers.ts"
 import { legacyNotice, readInstanceConfig, type InstanceConfigRead } from "./instance-config.ts";
 import { PC_PREFIX } from "./publish-main-site.ts";
 import { reviewSiteSize, SITE_SIZE_FILE } from "./site-size.ts";
+import { ensureShare404, sharePreview } from "./staging-share.ts";
+import { runStripPreviewSeo } from "./strip-preview-seo.ts";
 import { langTabs, UN_LOCALES } from "./lib/lang-tabs.ts";
 import { writeLocaleFallback404 } from "./lib/locale-fallback-404.ts";
 import { describeSplit, SCOPES_DIR, SOURCE_PATH as SEARCH_SOURCE, splitSite } from "./search-split.ts";
+import { offloadSearch } from "./search-offload.ts";
 import { PREVIEW_PREFIX, PREVIEW_PREFIXES, previewPath } from "./lib/preview-prefix.ts";
 import { rootPublishKeep } from "./lib/root-prune.ts";
 import { applyPreset, PRESET_NAME, skipReason } from "./lib/site-presets.ts";
@@ -1730,6 +1733,15 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
 
   o.beforePublish?.(site);
 
+  // The search indexes leave the site for the layer's declared branch store,
+  // read back from raw GitHub (owner, 2026-12-15: off gh-pages, "use existing
+  // infra"; `search-offload.ts`). A root publish only: a preview serves the
+  // split it built, and a layer that declares no store keeps search in the site.
+  if (o.publish && !staging) {
+    const off = await offloadSearch(site, root);
+    console.log(off.state === "offloaded" ? `search: ${off.files} file(s), ${(off.bytes / 1e6).toFixed(1)} MB, read from ${off.base}` : `search: kept in the site — ${off.reason}`);
+  }
+
   // The size review (owner, 2026-11-10: "add size review as part of authoring process"):
   // advisory, printed on every build, its report beside the build and never in the site.
   reviewSiteSize({ site, out: join(out, SITE_SIZE_FILE), repo: root, self: [o.instance], exclude: keep.map((k) => `${k}/`), ...(publishedTree ? { againstDir: publishedTree } : {}), log: (l) => console.log(l) });
@@ -1744,6 +1756,26 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     // against either version, and the running one is checked for support.
     if (!publishSite.toString().includes("o.into")) {
       throw new Error("the mounted bootstrap-tools' publish-site predates --into/--keep (bootstrap-tools#16): publishing would replace the whole branch; re-pin bootstrap-tools to adea857 or later");
+    }
+    if (staging) {
+      // A preview stores only what differs from the live site, and its
+      // worker serves the rest (`staging-share.ts`; qou-uipv, 2026-12-16:
+      // full-copy previews took qou's gh-pages past GitHub Pages' 1 GB limit
+      // on 2026-12-15, and the live site stopped deploying). Its pages first
+      // lose the SEO identity claims a preview must not make
+      // (`strip-preview-seo.ts`), which is also what lets them match the live
+      // pages they copy. A repository with no gh-pages yet has no live site
+      // to share with, so its first preview goes up whole; otherwise, with no
+      // live root to compare with, nothing is published: a whole copy beside
+      // a live site is what broke the deploy.
+      console.log(`seo: ${runStripPreviewSeo({ site }).text}`);
+      const live = publishedTree ?? publishedRoot(o.remote, "gh-pages", keep);
+      if (live !== undefined) sharePreview(live, site, basename(staging), (l) => console.log(l));
+      else if (remoteHasBranch(o.remote, "gh-pages") === false) console.log("share: no gh-pages yet, so no live site to share with; this first preview is published whole");
+      else throw new Error("could not read the live site on gh-pages to share this preview's unchanged files with it; not deployed");
+    } else {
+      // The live 404 page installs a preview's worker, for a deep link into a preview.
+      console.log(`404: preview worker bootstrap ${ensureShare404(site)}`);
     }
     const opts: Parameters<typeof publishSite>[0] & { into?: string; keep?: string[] } = staging
       ? { site, remote: o.remote, into: staging, message, name: "Claude", email: "noreply@anthropic.com" }

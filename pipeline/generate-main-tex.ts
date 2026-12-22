@@ -66,6 +66,61 @@ function escapeLatexMeta(text: string): string {
     .replace(/_/g, "\\_");
 }
 
+function escapeLatexUrl(url: string): string {
+  return url.replace(/(?<!\\)([#%])/g, "\\$1");
+}
+
+function symbolFootnoteTex(noteLatex: string): string {
+  return `\\begingroup\\renewcommand{\\thefootnote}{\\fnsymbol{footnote}}\\footnote{${noteLatex}}\\endgroup`;
+}
+
+function emailLinkTex(email: string): string {
+  return `\\href{mailto:${escapeLatexUrl(email)}}{\\texttt{${escapeLatexMeta(email)}}}`;
+}
+
+/**
+ * Render the title-page author line inside `\begin{titlepage}...\end{titlepage}`.
+ *
+ * Standard `report.cls` defines `\thanks` only for `\maketitle` (`\@thanks` is
+ * never emitted by a custom `titlepage`), so title-page author notes use a
+ * symbol `\footnote{...}` (`*`, `†`, ...) followed by `\setcounter{footnote}{0}`
+ * so Chapter 1's first body footnote stays `1` while hyperref's `Hfootnote`
+ * anchors remain distinct. Author emails render unconditionally; affiliations
+ * remain gated by `\ifshowaffiliations`.
+ */
+function renderTitlePageAuthorsTex(
+  paper: Pick<Paper, "authors" | "affiliations" | "emails">,
+): string[] {
+  const authors = paper.authors.length > 0 ? paper.authors : [""];
+  const hasAnyAffil = authors.some((_a, i) => Boolean(paper.affiliations?.[i]?.trim()));
+  const formatLine = (includeAffiliations: boolean): string => {
+    let emittedFootnote = false;
+    const rendered = authors.map((rawName, i) => {
+      const name = escapeLatexMeta(rawName);
+      const affil = includeAffiliations ? paper.affiliations?.[i]?.trim() : undefined;
+      const email = paper.emails?.[i]?.trim();
+      const notes: string[] = [];
+      if (affil) notes.push(escapeLatexMeta(affil));
+      if (email) notes.push(emailLinkTex(email));
+      if (notes.length === 0) return name;
+      emittedFootnote = true;
+      return `${name}${symbolFootnoteTex(notes.join("; "))}`;
+    });
+    const reset = emittedFootnote ? "\\setcounter{footnote}{0}" : "";
+    return `{\\large ${rendered.join(", ")}${reset}}\\\\[0.4em]`;
+  };
+  if (hasAnyAffil) {
+    return [
+      "\\ifshowaffiliations",
+      `  ${formatLine(true)}`,
+      "\\else",
+      `  ${formatLine(false)}`,
+      "\\fi",
+    ];
+  }
+  return [formatLine(false)];
+}
+
 /**
  * The manifest's abstract is LaTeX for the title page and Markdown for the
  * site (`build-document-site.ts` renders it), so a link written the Markdown
@@ -215,9 +270,9 @@ export function generateMainTex(
 
   // 2. Metadata (for hypersetup PDF fields)
   lines.push("% ── Metadata (generated from manifest) ────────────────────────────────────");
-  const authorName = escapeLatexMeta(paper.authors[0] || "");
+  const authorMeta = paper.authors.map(escapeLatexMeta).join(", ");
   lines.push(`\\title{${escapeLatexMeta(paper.title)}}`);
-  lines.push(`\\author{${authorName}}`);
+  lines.push(`\\author{${authorMeta}}`);
   lines.push(`\\date{${versionLineTex(documentVersion())}}`);
   lines.push("");
 
@@ -248,15 +303,7 @@ export function generateMainTex(
   lines.push("\\begin{center}");
   lines.push("\\vspace*{0.2cm}");
   lines.push(`{\\LARGE\\bfseries ${escapeLatexMeta(paper.title)}}\\\\[0.8em]`);
-  if (paper.affiliations?.length) {
-    lines.push("\\ifshowaffiliations");
-    lines.push(`  {\\large ${authorName}\\thanks{${escapeLatexMeta(paper.affiliations[0])}}}\\\\[0.4em]`);
-    lines.push("\\else");
-    lines.push(`  {\\large ${authorName}}\\\\[0.4em]`);
-    lines.push("\\fi");
-  } else {
-    lines.push(`{\\large ${authorName}}\\\\[0.4em]`);
-  }
+  lines.push(...renderTitlePageAuthorsTex(paper));
   // The version's date and linked commit, not the manifest date (when the
   // work began): owner, 2026-11-29, "SHA should be githublilnk".
   lines.push(`{\\large ${versionLineTex(documentVersion())}}`);

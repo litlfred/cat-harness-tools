@@ -88,7 +88,7 @@ import { basename, join, relative, resolve, sep } from "node:path";
 import lunr from "lunr";
 
 import { layerRootsIn, readDeclaration } from "../schemas/kg/cat-harness.js";
-import { targetLocales } from "../pipeline/translation-index.ts";
+import { sourceLocale, targetLocales } from "../pipeline/translation-index.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
 import { SEARCH_POST_BUILD_META, searchDocumentUrlOf } from "./lib/search-markers.ts";
 
@@ -154,6 +154,26 @@ export interface SearchManifest {
    * still has layers to filter by. Absent when the checkout declares none.
    */
   layers?: string[];
+  /**
+   * The language the site is searched in, and the target locales whose pages
+   * are NOT indexed ({@link withoutLocales}). A page under one of those
+   * searches the source language's scope in its place (the theme's
+   * `scopeForPage`). Absent when the site declares no target locale.
+   */
+  sourceLocale?: string;
+  unindexedLocales?: string[];
+  /**
+   * Whether the source language's pages sit under `/<sourceLocale>/`. When
+   * they do not, a page under an unindexed `/<locale>/` drops that segment to
+   * find its scope instead of renaming it.
+   */
+  sourcePrefixed?: boolean;
+  /**
+   * Where the scope files and the whole index are READ from, when they are
+   * kept off the site (`search-offload.ts`): an absolute URL ending in `/`,
+   * against which every `path` here resolves. Absent: they are in the site.
+   */
+  base?: string;
   /**
    * The site's knowledge-graph search page, site-relative, when the build
    * published the `kg` slice and its page (`publishedKgSearch`). The search
@@ -340,6 +360,20 @@ export function split(
 export const PREBUILT_TOKEN_BUDGET = 128 * 1024;
 
 /**
+ * A prebuilt index larger than this is not published: the scope is built in
+ * the browser from its entries instead, as a small scope always is.
+ *
+ * **Basis: GitHub's file limits.** GitHub refuses a pushed file over 100 MiB
+ * (GH001) and warns over 50 MiB; the site and the search store are both git
+ * branches. On 2026-12-18 a folio's `cat-harness.idx.json` reached 103 MB
+ * (its entries 24 MB) and every gh-pages push was refused, so the whole site
+ * stopped publishing over an optimisation. The prebuilt index is 2–4× its
+ * entries, so this drops it only for a scope whose entries are already over
+ * ~15 MB, where the download costs more than the build it saves.
+ */
+export const PREBUILT_MAX_BYTES = 50 * 1024 * 1024;
+
+/**
  * The theme's tokenizer separator — just-the-docs' default, which this site
  * does not override (`_config.yml` sets no `search.tokenizer_separator`). The
  * prebuilt index must tokenize exactly as the browser would, or a term the
@@ -441,6 +475,8 @@ export function render(
   wholeSiteBudget: number = 0,
   kgSearch?: string,
   documents: ReadonlySet<string> = new Set(),
+  meta: Pick<SearchManifest, "sourceLocale" | "unindexedLocales" | "sourcePrefixed"> = {},
+  prebuiltMaxBytes: number = PREBUILT_MAX_BYTES,
 ): Map<string, string> {
   const index = JSON.parse(sourceText) as Record<string, SearchEntry>;
   const files = new Map<string, string>();
@@ -461,8 +497,11 @@ export function render(
     if (tokenCount(entries) > prebuiltBudget) {
       const idxPath = `${SCOPES_DIR}/${scope.id}.idx.json`;
       const idxBody = JSON.stringify(buildIndex(entries));
-      files.set(idxPath, idxBody);
-      m.index = { path: idxPath, bytes: Buffer.byteLength(idxBody) };
+      // Too big to store in git: the browser builds this scope from its entries.
+      if (Buffer.byteLength(idxBody) <= prebuiltMaxBytes) {
+        files.set(idxPath, idxBody);
+        m.index = { path: idxPath, bytes: Buffer.byteLength(idxBody) };
+      }
     }
     scopes.push(m);
   }
@@ -478,6 +517,7 @@ export function render(
     ...(remote.length > 0 ? { remote: [...remote] } : {}),
     ...(instances.size > 0 ? { layers: [...instances].sort() } : {}),
     ...(kgSearch ? { kgSearch } : {}),
+    ...meta,
   };
   files.set(`${SCOPES_DIR}/manifest.json`, JSON.stringify(manifest, null, 2) + "\n");
   return files;
@@ -699,6 +739,39 @@ export function withPageEntries(sourceText: string, pages: readonly { relUrl: st
   return JSON.stringify(out);
 }
 
+/**
+ * The index without the entries of pages under `/<locale>/` for each of
+ * `locales`, or for which `drop` holds: the site is searched in its source
+ * language only (owner, 2026-12-15: *"remove non-EN search"*). Five machine
+ * translations of a paper were five near-copies of its index, 45 MB each
+ * with the prebuilt index, and the whole index passed GitHub's 100 MiB file
+ * limit. The pages stay; a reader on one searches the source language
+ * (`unindexedLocales` in the manifest). Keys and order are the source's.
+ */
+export function withoutLocales(sourceText: string, locales: ReadonlySet<string>, drop: (relUrl: string) => boolean = () => false): string {
+  const index = JSON.parse(sourceText) as Record<string, SearchEntry>;
+  const out: Record<string, SearchEntry> = {};
+  let removed = 0;
+  for (const [k, e] of Object.entries(index)) {
+    const rel = typeof e.relUrl === "string" ? e.relUrl : "";
+    const first = rel.split("#")[0]!.split("/").filter(Boolean)[0] ?? "";
+    if (locales.has(first) || drop(rel)) {
+      removed++;
+      continue;
+    }
+    out[k] = e;
+  }
+  return removed === 0 ? sourceText : JSON.stringify(out);
+}
+
+/** The manifest's locale fields: the source language, the locales not indexed, and whether any indexed page sits under `/<source>/`. */
+export function localeMeta(sourceText: string, source: string, targets: readonly string[]): Pick<SearchManifest, "sourceLocale" | "unindexedLocales" | "sourcePrefixed"> {
+  const index = JSON.parse(sourceText) as Record<string, SearchEntry>;
+  const prefix = `/${source}/`;
+  const sourcePrefixed = Object.values(index).some((e) => typeof e.relUrl === "string" && e.relUrl.startsWith(prefix));
+  return { sourceLocale: source, unindexedLocales: [...targets].sort(), sourcePrefixed };
+}
+
 /** What {@link splitSite} did to one built site. */
 export interface SplitOutcome {
   manifest: SearchManifest;
@@ -718,26 +791,28 @@ export interface SplitOutcome {
 export function splitSite(
   site: string,
   repo: string,
-  opts: { check?: boolean; harnessRoot?: string; wholeSiteBudget?: number } = {},
+  opts: { check?: boolean; harnessRoot?: string; wholeSiteBudget?: number; drop?: (relUrl: string) => boolean } = {},
 ): SplitOutcome | undefined {
   const source = join(site, SOURCE_PATH);
   if (!existsSync(source)) return undefined;
   const harness = opts.harnessRoot ?? harnessRootIn(repo);
   // The layers' own pages, which the theme never indexed, go in first.
   const pages = postBuildPages(site);
-  const sourceText = withPageEntries(readFileSync(source, "utf-8"), pages);
+  const targets = targetLocales(harness);
+  const sourceText = withoutLocales(withPageEntries(readFileSync(source, "utf-8"), pages), new Set(targets), opts.drop);
   const documents = new Set(pages.filter((p) => p.document).map((p) => p.relUrl));
   const files = new Map<string, string>([[SOURCE_PATH, sourceText]]);
   const scoped = render(
     sourceText,
     declaredInstanceNames(repo),
-    new Set(targetLocales(harness)),
+    new Set(targets),
     SECTION_BUDGET_BYTES,
     publishedLookups(site),
     PREBUILT_TOKEN_BUDGET,
     opts.wholeSiteBudget ?? WHOLE_SITE_BUDGET_BYTES,
     publishedKgSearch(site),
     documents,
+    targets.length > 0 ? localeMeta(sourceText, sourceLocale(harness), targets) : {},
   );
   for (const [rel, body] of scoped) files.set(rel, body);
   const stale: string[] = [];

@@ -601,6 +601,10 @@ export const CONTENT_CONTEXT = {
   // not exist.
   leanRef: termCurie("leanRef"),
   sorryFree: termCurie("sorryFree"),
+  // A proof node: its Markdown is only a sketch, not a full narrative proof;
+  // its result has a full (sorry-free) Lean formalization. Owner, 2026-12-18.
+  proofSketch: termCurie("proofSketch"),
+  leanVerified: termCurie("leanVerified"),
 
   // Companions, by PATH rather than inlined content. Inlining prose would
   // duplicate the corpus and make every prose edit a two-file diff.
