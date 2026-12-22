@@ -160,7 +160,8 @@ export interface ChapterInfo {
  * (`title: "Bring's Surface"`) via a backreferenced quote.
  */
 function matchTitle(src: string): string | undefined {
-  return src.match(/title:\s*("|')((?:\\.|(?!\1).)*)\1/)?.[2];
+  // The source is a string literal: `"$\\mathbb{G}$"` in the file means `$\mathbb{G}$`.
+  return src.match(/title:\s*("|')((?:\\.|(?!\1)[^\\])*)\1/)?.[2].replace(/\\([\\"'`])/g, "$1");
 }
 
 /**
@@ -301,9 +302,16 @@ export function groupChapters(chapters: readonly ChapterInfo[]): ChapterGroup[] 
 
 // ── Rendering ───────────────────────────────────────────────────────────────
 
-/** Escape the cell separator so a title containing `|` cannot break the table. */
+/**
+ * Escape the cell separator so a title containing `|` cannot break the table.
+ * A backslash is escaped too, except inside `$…$`: GitHub hands that span to
+ * its math renderer as written, where `\\mathbb` is a line break and a word.
+ */
 function cell(text: string): string {
-  return text.replace(/[\\|]/g, "\\$&");
+  return text
+    .split(/(\$[^$]+\$)/)
+    .map((part, i) => part.replace(i % 2 ? /\|/g : /[\\|]/g, "\\$&"))
+    .join("");
 }
 
 function urlFor(path: string, cfg: ReadmeTocConfig, repoUrl: string | undefined): string | undefined {

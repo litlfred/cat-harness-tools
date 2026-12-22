@@ -89,6 +89,26 @@ describe("split-pdf-by-chapter.py on a folio/ checkout", () => {
     expect(existsSync(join(out, "appendix-tables.pdf"))).toBe(false);
   });
 
+  test("a title with TeX or an apostrophe finds its outline entry", () => {
+    if (!havePypdf) return;
+    const repo = folio();
+    const paper = join(repo, "folio", "p");
+    // As the source holds it: a JS string literal with the backslash escaped.
+    writeFileSync(join(paper, "intro", "intro.ts"), String.raw`export default chapter({ title: "Structures on $\\mathbb{HP}^1$" });`);
+    writeFileSync(join(paper, "braids", "braids.ts"), `export default chapter({ title: "Bring's Surface" });`);
+    const pdf = join(repo, "main.pdf");
+    // "Bring" ahead of the chapter: a title cut at its apostrophe would match it.
+    fixturePdf(pdf, 6, [["Structures on HP1", 0], ["Bring", 1], ["Bring's Surface", 2], ["Reference Tables", 4]]);
+    const out = join(repo, "chapters");
+    const r = spawnSync("python3", [SCRIPT, "--pdf", pdf, "--paper", "p", "--out-dir", out, "--include-appendices"], { cwd: repo, encoding: "utf-8" });
+    expect(r.status).toBe(0);
+    const rows = JSON.parse(readFileSync(join(out, "pdf-split-manifest.json"), "utf-8")).outputs as { slug: string; title: string; pages: number[] }[];
+    expect(rows.find((x) => x.slug === "intro")?.pages[0]).toBe(1);
+    const brings = rows.find((x) => x.slug === "braids");
+    expect(brings?.title).toBe("Bring's Surface");
+    expect(brings?.pages[0]).toBe(3);
+  });
+
   test("a malformed --extra is refused", () => {
     if (!havePypdf) return;
     const repo = folio();
