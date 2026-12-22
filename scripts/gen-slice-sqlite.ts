@@ -917,6 +917,20 @@ export const LIBRARY_SLICE: SliceDef = {
 type KgNode = Record<string, unknown> & { "@id": string; "@type"?: string | string[] };
 
 /**
+ * The `nodes.iri` values held by more than one row, each with a short
+ * description (type and name or title) of every node that holds it.
+ */
+export function duplicateNodeIris(nodes: readonly Row[]): Map<string, string[]> {
+  const by = new Map<string, string[]>();
+  for (const n of nodes) {
+    const iri = n.iri as string;
+    const label = [n.type, n.name ?? n.title].filter((v) => typeof v === "string" && v).join(" ") || "(untyped, unnamed)";
+    by.set(iri, [...(by.get(iri) ?? []), label]);
+  }
+  return new Map([...by].filter(([, v]) => v.length > 1));
+}
+
+/**
  * The whole-repo slice from a KG export: nodes, every `@type: @id` edge, and
  * an FTS5 over names, titles, summaries and descriptions — the NO-BODY
  * variant. No instruction body is in the export (it carries
@@ -980,6 +994,20 @@ export function kgData(doc: { "@id": string; "@context": unknown; "@graph": unkn
     }
   }
   if (odd) findings.push(`${odd} value(s) under an @id-typed term were neither an IRI nor a node reference — not sliced as edges`);
+  // Two nodes with one address used to stop the whole slice on `nodes.iri`
+  // UNIQUE, and the site build said only that the slice was not built
+  // (cat-harness-tools#2716; litlfred/qou#17675 was such a clash). Name each
+  // clash as a finding, keep the first node, and build the rest.
+  const clashes = duplicateNodeIris(nodes);
+  if (clashes.size) {
+    for (const [iri, which] of clashes)
+      findings.push(`${which.length} nodes share the address ${iri}: ${which.join("; ")} — only the first is sliced; give each its own id`);
+    const seen = new Set<string>();
+    for (let i = 0; i < nodes.length; ) {
+      const iri = nodes[i]!.iri as string;
+      if (seen.has(iri)) { nodes.splice(i, 1); fts.splice(i, 1); } else { seen.add(iri); i++; }
+    }
+  }
   const edgeRows = [...edges.keys()].sort().map((k) => edges.get(k)!);
   const known = graph.findIndex((n) => typeof n.title === "string" && phraseIn(n.title, 5));
   return {
@@ -1222,7 +1250,12 @@ if (import.meta.main) {
     if (rotated.length) console.log(`  · ${def.slice}: rotated off ${rotated.length} earlier build(s): ${rotated.join(", ")}`);
     if (m.overBudget) console.warn(`  ! ${def.slice}: ${m.bytes} bytes is over the ${SIZE_BUDGET_BYTES}-byte budget — a decision, not a default`);
     if (m.duplicateIds.length) console.warn(`  ! ${def.slice}: keys declared by more than one source row: ${m.duplicateIds.join(", ")}`);
-    for (const f of m.findings) console.warn(`  ! ${def.slice}: ${f}`);
+    for (const f of m.findings) {
+      console.warn(`  ! ${def.slice}: ${f}`);
+      // In a workflow, also an annotation on the run, so a finding is seen
+      // without reading the build log (cat-harness-tools#2716).
+      if (process.env.GITHUB_ACTIONS === "true") console.log(`::warning title=${def.slice} slice::${f.replace(/[\r\n%]/g, " ")}`);
+    }
     // `--with-published-payloads`: a site that does not publish the committed
     // payload tree (a layer's site, built by build-instance-site) gets this
     // slice's `published` payloads written beside it too, so a result's body

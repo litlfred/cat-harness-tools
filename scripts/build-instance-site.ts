@@ -994,7 +994,12 @@ function publishKgSearch(site: string, root: string): void {
     { cwd: root, stdio: "inherit" },
   );
   if (r.status !== 0 || !existsSync(join(out, "kg.sqlite3.json"))) {
-    console.log(`knowledge-graph search: the kg slice was not built (exit ${r.status}); the site publishes no KG search`);
+    // A finding, not only a log line: the site goes out without its KG search,
+    // and nothing else says so (cat-harness-tools#2716). The slice's own
+    // output above names the cause.
+    const msg = `knowledge-graph search: the kg slice was not built (exit ${r.status}); the site publishes no KG search. The cause is in the gen-slice-sqlite output above.`;
+    console.log(msg);
+    if (process.env.GITHUB_ACTIONS === "true") console.log(`::warning title=KG search not published::${msg}`);
     return;
   }
   const harness = join(root, "cat-harness");
