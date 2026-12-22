@@ -151,6 +151,8 @@ export interface ChapterInfo {
   dir: string;
   title: string;
   kind: "chapter" | "appendix" | "index";
+  /** The Part banner this chapter opens (`partTitle` on its `chapterRef`), if any. */
+  partTitle?: string;
 }
 
 /**
@@ -206,9 +208,12 @@ export function chaptersOf(root: string, paper: string): ChapterInfo[] {
   const manifest = join(folioDir(root),  paper, `${paper}.ts`);
   if (!existsSync(manifest)) return [];
   const src = readFileSync(manifest, "utf-8");
-  const dirs = [...src.matchAll(/chapterRef\(\s*\{\s*dir:\s*["']([^"']+)["']/g)].map((m) => m[1]);
+  const refs = [...src.matchAll(/chapterRef\(\s*\{\s*dir:\s*["']([^"']+)["']([^}]*)\}/g)].map((m) => ({
+    dir: m[1],
+    partTitle: matchPartTitle(m[2])?.trim() || undefined,
+  }));
 
-  return dirs.map((dir) => {
+  return refs.map(({ dir, partTitle }) => {
     const chapterTs = join(folioDir(root),  paper, dir, `${dir}.ts`);
     let title = dir;
     if (existsSync(chapterTs)) title = matchTitle(readFileSync(chapterTs, "utf-8")) ?? dir;
@@ -217,8 +222,81 @@ export function chaptersOf(root: string, paper: string): ChapterInfo[] {
       : dir.startsWith("index-")
         ? ("index" as const)
         : ("chapter" as const);
-    return { dir, title, kind };
+    return partTitle ? { dir, title, kind, partTitle } : { dir, title, kind };
   });
+}
+
+/** A `partTitle:` value in a `chapterRef` body, quoted as {@link matchTitle} reads a title. */
+function matchPartTitle(body: string): string | undefined {
+  return body.match(/partTitle:\s*("|')((?:\\.|(?!\1).)*)\1/)?.[2];
+}
+
+// ── Parts ───────────────────────────────────────────────────────────────────
+
+/** A Part's number as a book prints it, as the PDF's `\part` does. */
+function roman(n: number): string {
+  const table: [number, string][] = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+  let out = "";
+  for (const [v, r] of table) while (n >= v) { out += r; n -= v; }
+  return out;
+}
+
+/** An annex's letter: A … Z, then AA, AB, …. */
+function letters(n: number): string {
+  let s = "";
+  for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+}
+
+const ANNEX = /^(appendix|annex)-/;
+
+/** One group of a paper's contents: a Part, the front matter before the first Part, or the whole paper. */
+export interface ChapterGroup {
+  /** The group's heading, or undefined for a paper that declares no Part. */
+  heading?: string;
+  rows: { number: string; chapter: ChapterInfo }[];
+}
+
+/**
+ * A paper's chapters, grouped as the site and the PDF group them.
+ *
+ * A paper that declares Parts (`partTitle` on a chapter reference) is grouped
+ * by Part, and numbered as the site numbers it (`folio-assistant-core`
+ * `section-numbers.ts`, owner 2026-11-29): chapter `II.3` is the third chapter
+ * of Part II, Parts are counted in roman numerals from 1, and the chapters
+ * before the first Part are the front matter, "Vol 0", unnumbered. From the
+ * first `appendix-` or `annex-` directory every chapter is an annex lettered
+ * A, B, …, and a Part that opens there is headed by its title alone: it is
+ * not a volume. A paper with no Parts keeps its single flat table, numbered
+ * from 0, with appendices marked `App`.
+ */
+export function groupChapters(chapters: readonly ChapterInfo[]): ChapterGroup[] {
+  if (!chapters.some((c) => c.partTitle)) {
+    let number = 0;
+    return [{
+      rows: chapters.map((chapter) => ({
+        number: chapter.kind === "chapter" ? String(number++) : chapter.kind === "appendix" ? "App" : "—",
+        chapter,
+      })),
+    }];
+  }
+  const groups: ChapterGroup[] = [];
+  let part = 0;
+  let inPart = 0;
+  let annex = -1;
+  for (const chapter of chapters) {
+    if (annex < 0 && ANNEX.test(chapter.dir)) annex = 0;
+    if (chapter.partTitle) {
+      part++;
+      inPart = 0;
+      groups.push({ heading: annex >= 0 ? chapter.partTitle : `Vol ${roman(part)} · ${chapter.partTitle}`, rows: [] });
+    } else if (groups.length === 0) {
+      groups.push({ heading: "Vol 0 · Front matter", rows: [] });
+    }
+    const number = annex >= 0 ? letters(annex++) : part > 0 ? `${roman(part)}.${++inPart}` : "—";
+    groups[groups.length - 1].rows.push({ number, chapter });
+  }
+  return groups;
 }
 
 // ── Rendering ───────────────────────────────────────────────────────────────
@@ -294,26 +372,27 @@ export function renderToc(root: string, cfg: ReadmeTocConfig, fetch = false): To
       continue;
     }
 
-    out.push("| # | Chapter | Source | PDF |", "|---|---------|--------|-----|");
-    let number = 0;
-    for (const ch of chapters) {
-      const label = ch.kind === "chapter" ? String(number++) : ch.kind === "appendix" ? "App" : "—";
-      const pdfPath = firstPublished(
-        cfg.pdfPathPatterns,
-        { paper: paper.dir, chapter: ch.dir },
-        published,
-      );
-      const pdfUrl = pdfPath && urlFor(pdfPath, cfg, repoUrl);
-      // Only when we could actually read the publish ref: "not published" and
-      // "we could not look" are different answers, and reporting the second as
-      // the first is what a stale table looks like from the outside.
-      if (!pdfPath && published) missingPdfs.push({ paper: paper.dir, chapter: ch.dir });
-      const pdfCell = pdfUrl ? `[${ch.dir}.pdf](${pdfUrl})` : "—";
-      out.push(
-        `| ${label} | ${cell(ch.title)} | [\`${ch.dir}/\`](folio/${paper.dir}/${ch.dir}/) | ${pdfCell} |`,
-      );
+    for (const group of groupChapters(chapters)) {
+      if (group.heading) out.push(`#### ${cell(group.heading)}`, "");
+      out.push("| # | Chapter | Source | PDF |", "|---|---------|--------|-----|");
+      for (const { number: label, chapter: ch } of group.rows) {
+        const pdfPath = firstPublished(
+          cfg.pdfPathPatterns,
+          { paper: paper.dir, chapter: ch.dir },
+          published,
+        );
+        const pdfUrl = pdfPath && urlFor(pdfPath, cfg, repoUrl);
+        // Only when we could actually read the publish ref: "not published" and
+        // "we could not look" are different answers, and reporting the second as
+        // the first is what a stale table looks like from the outside.
+        if (!pdfPath && published) missingPdfs.push({ paper: paper.dir, chapter: ch.dir });
+        const pdfCell = pdfUrl ? `[${ch.dir}.pdf](${pdfUrl})` : "—";
+        out.push(
+          `| ${label} | ${cell(ch.title)} | [\`${ch.dir}/\`](folio/${paper.dir}/${ch.dir}/) | ${pdfCell} |`,
+        );
+      }
+      out.push("");
     }
-    out.push("");
   }
 
   out.push(accessNote(cfg, published));
