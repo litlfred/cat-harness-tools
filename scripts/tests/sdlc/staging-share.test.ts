@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { FRAGMENT } from "../../staging-banner.ts";
-import { applyShare, ensureShare404, keptBreakdown, MAX_PREVIEW_STORED_BYTES, normaliseLiveHtml, normalisePreviewHtml, NOT_FOUND_HTML, planShare, sameAsLive, SHARE_404_SCRIPT, sharePreview, workerSource } from "../../staging-share.ts";
+import { applyShare, borrowedFromLive, ensureShare404, keptBreakdown, MAX_PREVIEW_STORED_BYTES, normaliseLiveHtml, normalisePreviewHtml, NOT_FOUND_HTML, planShare, sameAsLive, SHARE_404_SCRIPT, sharePreview, workerSource } from "../../staging-share.ts";
 
 const LIVE = `<html><head>
 <link rel="canonical" href="https://x/a.html">
@@ -87,6 +87,18 @@ describe("a publisher applies the share (qou-uipv)", () => {
     const huge = tree({});
     writeFileSync(join(huge, "huge.bin"), Buffer.alloc(MAX_PREVIEW_STORED_BYTES + 1));
     expect(() => sharePreview(root, huge, "s1", () => {})).toThrow(/not deployed/);
+  });
+  test("site-wide aggregates are taken from the live site even when they differ", () => {
+    const root = tree({ "assets/js/search/manifest.json": "{\"a\":1}", "p/i18n/fr/blocks/1.json": "old", "en/p/index.hydrated.html": "<p>old</p>" });
+    const preview = tree({
+      "assets/js/search/manifest.json": "{\"a\":2}", "assets/js/search/scope.json": "[]", "assets/js/search-data.json": "{}",
+      "p/i18n/fr/blocks/1.json": "new", "en/p/index.hydrated.html": "<p>new</p>", "en/p/ch1/index.html": "<p>changed</p>",
+    });
+    const r = applyShare(root, preview, "s1");
+    expect(r.shared.sort()).toEqual(["assets/js/search-data.json", "assets/js/search/manifest.json", "assets/js/search/scope.json", "en/p/index.hydrated.html", "p/i18n/fr/blocks/1.json"]);
+    expect(existsSync(join(preview, "en/p/ch1/index.html"))).toBe(true);
+    expect(borrowedFromLive("index.html")).toBe(false);
+    expect(borrowedFromLive("en/p/index.html")).toBe(false);
   });
   test("the log says where the kept bytes are, largest first", () => {
     const preview = tree({ "en/papers/a.pdf": "x".repeat(3000), "en/papers/b.pdf": "x".repeat(10), "assets/s.json": "{}" });
