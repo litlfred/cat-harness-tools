@@ -354,10 +354,21 @@ if ! git fetch origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_
 fi
 
 NEW_ON_DEFAULT="$(git rev-list --count "HEAD..origin/$DEFAULT_BRANCH" 2>/dev/null || echo 0)"
+# On a SHALLOW clone the all-history count above also takes in merged
+# side-branch history that later fetches made reachable, so it can read as
+# tens of thousands of commits for a two-hour-old branch (litlfred/qou measured
+# 37121 against a true first-parent distance of 20; there, 285 against 42).
+# The first-parent distance is how far the default branch itself moved, so it
+# is the headline; the other count is named only when the clone is shallow.
+NEW_FIRST_PARENT="$(git rev-list --count --first-parent "HEAD..origin/$DEFAULT_BRANCH" 2>/dev/null || echo "$NEW_ON_DEFAULT")"
+SHALLOW_NOTE=""
+if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+  SHALLOW_NOTE=" (shallow clone: the all-history count, $NEW_ON_DEFAULT, can include merged side-branch history and is not how far \`$DEFAULT_BRANCH\` moved)"
+fi
 
 echo "## Coord sweep"
 echo
-echo "**Branch:** \`$CURRENT_BRANCH\` · **origin/$DEFAULT_BRANCH ahead by:** $NEW_ON_DEFAULT commit(s) since divergence."
+echo "**Branch:** \`$CURRENT_BRANCH\` · **origin/$DEFAULT_BRANCH ahead by:** $NEW_FIRST_PARENT first-parent commit(s) since divergence$SHALLOW_NOTE."
 echo
 
 if [ "${NEW_ON_DEFAULT:-0}" -gt 0 ] 2>/dev/null; then
@@ -751,6 +762,23 @@ if command -v bun >/dev/null 2>&1 && [ -f "$REPO_ROOT/scripts/state-drift.ts" ];
   if [ -n "$drift_out" ]; then
     printf '%s\n\n' "$drift_out"
   fi
+fi
+
+# ── 3z. The folio's own sections ────────────────────────────────────────────
+# A folio adds what only it can say (a Lean folio: whether its oleans are
+# stale, whether its axiom gate can run) as executable scripts in
+# scripts/session-start.d/ of the session's repository. Each runs from that
+# repository's root, in name order, for at most 60 s, and its stdout is printed
+# here as it is. A script that fails or times out is named, never fatal: a
+# session-start hook that exits non-zero takes the whole session's start with it.
+if [ -n "$SESSION_GIT_ROOT" ] && [ -d "$SESSION_GIT_ROOT/scripts/session-start.d" ]; then
+  for _ss in "$SESSION_GIT_ROOT"/scripts/session-start.d/*; do
+    [ -f "$_ss" ] && [ -x "$_ss" ] || continue
+    if ! (cd "$SESSION_GIT_ROOT" && timeout 60 "$_ss"); then
+      echo "_\`scripts/session-start.d/$(basename "$_ss")\` failed or timed out; its section is missing above._"
+      echo
+    fi
+  done
 fi
 
 # ── 4. Recommended action (generic) ─────────────────────────────────────────
