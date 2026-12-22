@@ -130,6 +130,14 @@ describe("Parts (volumes)", () => {
     return root;
   }
 
+  test("a formula in a title reaches GitHub's math renderer with single backslashes", () => {
+    const root = folio({ p: ["hp1"] });
+    writeFileSync(join(root, "folio", "p", "hp1", "hp1.ts"), String.raw`export default chapter({ title: "On $\\mathbb{HP}^1$ | a\\b" });`);
+    expect(chaptersOf(root, "p")[0].title).toBe(String.raw`On $\mathbb{HP}^1$ | a\b`);
+    const { markdown } = renderToc(root, loadReadmeConfig(root));
+    expect(markdown).toContain(String.raw`| On $\mathbb{HP}^1$ \| a\\b |`);
+  });
+
   test("a paper with no Part keeps its flat table", () => {
     const root = folio({ p: ["intro", "body", "appendix-a"] });
     const groups = groupChapters(chaptersOf(root, "p"));
