@@ -93,7 +93,7 @@ def parse_chapter_title(paper_dir: Path, chapter_dir: str) -> str:
     src = ts_path.read_text()
     # The closing quote is the opening one, so an apostrophe inside a
     # double-quoted title ("Bring's Surface") does not end it.
-    m = re.search(r"""title:\s*(["'])((?:\\.|(?!\1).)*)\1""", src)
+    m = re.search(r"""title:\s*(["'])((?:\\.|(?!\1)[^\\])*)\1""", src)
     # The source is a JS string literal: "\\mathbb" in the file is \mathbb.
     return re.sub(r"\\([\\\"'`])", r"\1", m.group(2)) if m else chapter_dir
 

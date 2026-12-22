@@ -161,7 +161,7 @@ export interface ChapterInfo {
  */
 function matchTitle(src: string): string | undefined {
   // The source is a string literal: `"$\\mathbb{G}$"` in the file means `$\mathbb{G}$`.
-  return src.match(/title:\s*("|')((?:\\.|(?!\1).)*)\1/)?.[2].replace(/\\([\\"'`])/g, "$1");
+  return src.match(/title:\s*("|')((?:\\.|(?!\1)[^\\])*)\1/)?.[2].replace(/\\([\\"'`])/g, "$1");
 }
 
 /**
