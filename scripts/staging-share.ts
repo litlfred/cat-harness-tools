@@ -64,6 +64,28 @@ import { SITE_REPORT as PREVIEW_QA_REPORT } from "./preview-qa.ts";
  * that installs the worker on a first visit, and the file `staging-review`
  * lists to tell that a preview was published.
  */
+/**
+ * Site-wide aggregates a preview takes from the live site even when its own
+ * copy differs: the search index (search-data.json and its scopes, which the
+ * live site moves to its branch store and names in its manifest), a paper's
+ * whole-paper `index.hydrated.html`, and a paper's translation bundles under
+ * `<paper>/i18n/`. Each is rebuilt from every page, so any content change
+ * rewrites it, and together they were 565 MB of qou's first slim preview
+ * (2026-12-21) against a 200 MB cap. A preview reviews pages; its search and
+ * its whole-paper page read the live site's.
+ */
+export const BORROWED_FROM_LIVE: readonly RegExp[] = [
+  /^assets\/js\/search-data\.json$/,
+  /^assets\/js\/search\//,
+  /(^|\/)index\.hydrated\.html$/,
+  /^[^/]+\/i18n\//,
+];
+
+/** Whether a preview path is one of {@link BORROWED_FROM_LIVE}. */
+export function borrowedFromLive(rel: string): boolean {
+  return BORROWED_FROM_LIVE.some((r) => r.test(rel));
+}
+
 export const NEVER_SHARED = new Set(["index.html", "staging.json", "shared.json", "staging-sw.js", "staging-banner.js", "404.html", "build.json", "_build-record.json", PREVIEW_QA_REPORT]);
 
 const META_STAGING = /<meta name="fa-staging" content="[^"]*">/g;
@@ -131,6 +153,7 @@ export function planShare(root: string, preview: string, slug: string): SharePla
   for (const rel of files) {
     const live = join(root, rel);
     if (isPreviewPath(rel) || retained.has(rel)) { verdict.set(rel, false); continue; }
+    if (borrowedFromLive(rel) && !NEVER_SHARED.has(rel)) { verdict.set(rel, true); continue; }
     // Outside the cone the index is what is published, whatever is on disk there.
     const entry = outside?.get(rel);
     if (entry === undefined && existsSync(live)) {
