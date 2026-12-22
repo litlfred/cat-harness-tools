@@ -456,6 +456,16 @@ describe("gen-slice-sqlite — kg", () => {
       expect(buildSlice(KG_SLICE, d, dir).rows).toEqual({ nodes: 3, edges: 4, dangling: 1 });
     }));
 
+  test("two nodes with one address are a named finding, not a failed slice (#2716)", () =>
+    withDir((dir) => {
+      const twin = { "@id": `${DIR}package/p`, "@type": "https://example.org/ns#Process", name: "the folio's own p" };
+      const d = kgData({ ...doc, "@graph": [...doc["@graph"], twin] }, emptyPlan());
+      expect(d.findings.filter((f) => f.includes("share the address"))).toEqual([
+        "2 nodes share the address package/p: ex:Package p; ex:Process the folio's own p — only the first is sliced; give each its own id",
+      ]);
+      expect(buildSlice(KG_SLICE, d, dir).rows).toEqual({ nodes: 3, edges: 4, dangling: 1 });
+    }));
+
   test("a pointer at a payload the published tree does not hold fails --check", () => {
     const plan = emptyPlan();
     plan.links.set(`${DIR}skill/a`, { "@id": `${BASE}/payload/sha256/${"b".repeat(64)}`, sha256: "b".repeat(64), bytes: 1 });
