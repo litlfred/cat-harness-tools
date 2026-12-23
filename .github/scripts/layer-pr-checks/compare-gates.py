@@ -71,12 +71,24 @@ from collections import Counter
 # same writers per instance.
 # The diagram SVGs are NOT here: "bpmn and svg dont need to render to merge.
 # that QA report" (same day; run-gates.py QA_REPORT_SCRIPTS).
-ALWAYS_GREEN = {"gen:jsonld:check", "check:kg-blocks", "check:library-kg", "jsonld:site:check"}
+ALWAYS_GREEN = {"gen:jsonld:check", "check:kg-blocks", "check:library-kg"}
+
+# Scripts that only WARN: run and reported on every PR, a red result is printed
+# as a warning, and it never fails the PR, whatever main exited. Owner,
+# 2026-12-19, on jsonld:site:check: "That should be a warn, not a gate." It was
+# always-green from 2026-11-13, so one layer's diagram the process engine
+# refused blocked every PR in every layer.
+WARN_ONLY = {"jsonld:site:check"}
 
 
 def always_green(name):
     """Is `name` (`<instance>:<script>`, or a bare script) an always-green gate?"""
     return name in ALWAYS_GREEN or any(name.endswith(":" + s) for s in ALWAYS_GREEN)
+
+
+def warn_only(name):
+    """Is `name` (`<instance>:<script>`, or a bare script) a gate that only warns?"""
+    return name in WARN_ONLY or any(name.endswith(":" + s) for s in WARN_ONLY)
 
 
 def new_diagnostics(base_entry, head_entry):
@@ -126,7 +138,7 @@ def main():
         # Could not determine, never a pass: the workflow said main is empty.
         print(f"--no-base, but {args[0]} holds {len(base)} gate(s): main's side is not empty", file=sys.stderr)
         sys.exit(2)
-    rows, new, added = [], [], {}
+    rows, new, added, warned = [], [], {}, []
     for name in sorted(head):
         if head[name].get("unchanged"):
             # Not run on head: its recorded read set is unchanged (the CI cone).
@@ -154,6 +166,9 @@ def main():
                 if b is None
                 else f"not applicable here; not counted (main exited {b})"
             )
+        elif warn_only(name):
+            verdict = f"WARNING — reported, never a merge gate (main exited {b if b is not None else '—'})"
+            warned.append(name)
         elif always_green(name):
             verdict = (
                 "RED — always-green: the knowledge graph's JSON-LD must be current in every merge to main"
@@ -193,6 +208,10 @@ def main():
         rows.append(f"| `{name}` | {side_cell(base.get(name))} | {h} | {verdict} |")
     title = "## Gates: the PR on its own (main has no instance)" if no_base else "## Gates: head against main"
     lines = [title, "", "| gate | main | PR | verdict |", "|---|---|---|---|", *rows, ""]
+    for name in warned:
+        body = "\n".join(head[name].get("diagnostics") or []) or head[name]["tail"]
+        lines += ["", f"### Warning: `{name}` (does not fail the PR)", "", "```", body, "```"]
+        print(f"::warning::{name} exited {head[name]['exit']}; a warning, not a merge gate", file=sys.stderr)
     if new:
         lines.append(f"**{len(new)} gate(s) newly failing.** Their output tails:")
         for name in new:

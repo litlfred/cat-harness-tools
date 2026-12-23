@@ -40,3 +40,10 @@ Feature: Always-green gates in the gate comparison
     When compare-gates.py compares them
     Then it exits 0
     And its output says "failing on main too"
+
+  @test:test/layer-pr-checks-always-green.test.ts::always-green_gates::the_site_JSON-LD_render_only_warns:_red_on_head_never_fails_the_PR_(owner,_2026-12-19)
+  Scenario: The site JSON-LD render only warns
+    Given gate "cat-harness-tools:jsonld:site:check" exits 2 on head, and 0, 1, 2 or nothing on base
+    When compare-gates.py compares them
+    Then it exits 0
+    And its output says "WARNING"

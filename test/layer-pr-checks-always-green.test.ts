@@ -41,6 +41,13 @@ describe("always-green gates", () => {
   test("the diagram SVGs are not always-green: a QA report (owner, 2026-11-13)", () => {
     expect(compare("x:render:bpmn:check", 1, 1).status).toBe(0);
   });
+  test("the site JSON-LD render only warns: red on head never fails the PR (owner, 2026-12-19)", () => {
+    for (const base of [0, 1, 2, undefined]) {
+      const r = compare("cat-harness-tools:jsonld:site:check", base, 2);
+      expect(r.status).toBe(0);
+      expect(r.out).toContain("WARNING");
+    }
+  });
   test("an ordinary gate red on both sides is still main's to fix", () => {
     const r = compare("x:bpmn:checklist:check", 1, 1);
     expect(r.status).toBe(0);
