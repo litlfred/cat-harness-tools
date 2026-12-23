@@ -74,7 +74,6 @@ Part of [C@T Harness Tools](../README.md) 0.1.0, declared as `cat-harness-tools-
 | [`markdown-ast.ts`](markdown-ast.ts) | a file |  |
 | [`migrate-bib-verifier.ts`](migrate-bib-verifier.ts) | a file |  |
 | [`migrate-cites.ts`](migrate-cites.ts) | a file |  |
-| [`migrate-lean-refs.ts`](migrate-lean-refs.ts) | a file |  |
 | [`obsolete-stale-po.test.ts`](obsolete-stale-po.test.ts) | a file |  |
 | [`obsolete-stale-po.ts`](obsolete-stale-po.ts) | a file |  |
 | [`orphan-verdict-sweep.ts`](orphan-verdict-sweep.ts) | a file |  |

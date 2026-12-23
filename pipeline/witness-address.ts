@@ -5,9 +5,8 @@
  *
  * ## Why this is core and the rest of witnessing is not
  *
- * Third time this seam has appeared, and the test is the same each time —
- * `schemas/lean-packages.ts` (the `lean.ref` grammar), `pipeline/
- * lean-lexer.ts` (comment stripping and declaration splitting), and now this:
+ * The same test as for `pipeline/lean-lexer.ts` (comment stripping and
+ * declaration splitting):
  * **would core function without the science layer installed?**
  *
  * It would not. `BlockBase` carries an optional `lean` field, and

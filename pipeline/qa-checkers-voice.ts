@@ -526,8 +526,7 @@ export function checkEditorializing(mdPath: string): CheckerResult {
 // (bean saqd, row 9). Their registry entries say `checker_contributed`.
 //
 // The one piece that stays is the real-field TYPE pattern below: it is a
-// fact about Lean source that `scripts/check-mirror-drift.ts` here applies to
-// field types, and the moved wall checker imports it from here rather than
+// fact about Lean source that the wall checker imports from here rather than
 // keeping a second copy that could drift.
 
 /**

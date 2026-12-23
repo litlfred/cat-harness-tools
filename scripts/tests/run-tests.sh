@@ -4,7 +4,6 @@
 # Usage:
 #   ./scripts/tests/run-tests.sh              # run all tests
 #   ./scripts/tests/run-tests.sh --json       # output TestReport JSON
-#   ./scripts/tests/run-tests.sh lean         # run only lean project tests
 #   ./scripts/tests/run-tests.sh coverage     # run only coverage tests
 #   ./scripts/tests/run-tests.sh infra        # run only infrastructure tests
 #
@@ -27,9 +26,6 @@ case "${1:-all}" in
     --json)
         bun run report.ts
         ;;
-    lean)
-        bun test lean-projects.test.ts
-        ;;
     coverage)
         bun test latex-lean-coverage.test.ts
         ;;
@@ -40,7 +36,7 @@ case "${1:-all}" in
         bun test
         ;;
     *)
-        echo "Usage: $0 [all|lean|coverage|infra|--json]" >&2
+        echo "Usage: $0 [all|coverage|infra|--json]" >&2
         exit 1
         ;;
 esac

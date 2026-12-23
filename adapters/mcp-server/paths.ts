@@ -79,7 +79,7 @@ export const MAIN_TEX = resolve(REPO_ROOT, "main.tex");
  * Default Lean project directory for the MCP server.
  *
  * Points at the repo-root Lake workspace, which aggregates every paper
- * package registered in `folio-assistant/schemas/lean-packages.ts`.
+ * package the folio registers.
  * For per-paper operations use the package's `lakeRoot` from that
  * registry instead.
  */

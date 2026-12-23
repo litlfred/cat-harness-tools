@@ -5,8 +5,7 @@
  *
  * ## Why this is core and not the science layer
  *
- * Same test as `schemas/lean-packages.ts`, which holds the `lean.ref` grammar
- * for the same reason: would core function without the science layer
+ * The test: would core function without the science layer
  * installed? It would not. `BlockBase` carries an optional `lean` field,
  * `QaCriterionDefinition` carries `lean_granularity: "statement"`, and
  * `qa-utils` consults the statement hash on EVERY freshness check — on a
