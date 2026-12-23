@@ -38,6 +38,10 @@
  *   thing whoever built it.
  * - `digest`: one sha256 over the sorted `path NUL hash` lines.
  *
+ * On disk the file list is packed (`filesPacked`, {@link recordText}): written
+ * out it was 24 MB for a 175,000-file site, an eighth of what a preview may
+ * store. {@link readRecord} reads both forms.
+ *
  * ## What is never compared, and why it is a fixed list
  *
  * {@link BUILD_FACTS}: the files that describe a BUILD rather than its
@@ -54,6 +58,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 import { normalisePreviewHtml } from "./staging-share.ts";
 import { previewPath } from "./lib/preview-prefix.ts";
@@ -188,14 +193,37 @@ export function makeRecord(o: WriteOptions): PreviewRecord {
   };
 }
 
+/**
+ * A record as it is written: one readable JSON object whose `files` are packed
+ * into `filesPacked`, the base64 of the gzipped JSON of the same object.
+ */
+export function recordText(r: PreviewRecord): string {
+  const { files, ...rest } = r;
+  return JSON.stringify({ ...rest, filesPacked: gzipSync(JSON.stringify(files), { level: 9 }).toString("base64") }, null, 1) + "\n";
+}
+
+/** The `files` of a written record, packed or not. */
+function filesOf(r: { files?: unknown; filesPacked?: unknown }, path: string): Record<string, string> {
+  let files = r.files;
+  if (typeof r.filesPacked === "string") {
+    try {
+      files = JSON.parse(gunzipSync(Buffer.from(r.filesPacked, "base64")).toString("utf-8"));
+    } catch {
+      throw new Error(`${path}: its packed file list cannot be read`);
+    }
+  }
+  if (!files || typeof files !== "object") throw new Error(`${path}: no files`);
+  return files as Record<string, string>;
+}
+
 /** Read a record, refusing anything that is not one (a record is read off the publish branch, which anyone with push can write). */
 export function readRecord(path: string): PreviewRecord {
-  const r = JSON.parse(readFileSync(path, "utf-8")) as Partial<PreviewRecord>;
+  const { filesPacked, ...r } = JSON.parse(readFileSync(path, "utf-8")) as Partial<PreviewRecord> & { filesPacked?: unknown };
   if (r.version !== 1 || r.kind !== "preview-build-record") throw new Error(`${path}: not a preview build record`);
   if (typeof r.tree !== "string" || !/^[0-9a-f]{40,64}$/.test(r.tree)) throw new Error(`${path}: no tree`);
-  if (!r.files || typeof r.files !== "object") throw new Error(`${path}: no files`);
-  if (r.digest !== digestOf(r.files)) throw new Error(`${path}: the digest does not match its own files`);
-  return r as PreviewRecord;
+  const files = filesOf({ files: r.files, filesPacked }, path);
+  if (r.digest !== digestOf(files)) throw new Error(`${path}: the digest does not match its own files`);
+  return { ...r, files } as PreviewRecord;
 }
 
 export interface Comparison {
@@ -268,7 +296,7 @@ if (import.meta.main) {
         ...(flag("run") ? { run: flag("run")! } : {}),
       });
       const out = flag("out") ?? join(site, RECORD_FILE);
-      writeFileSync(out, JSON.stringify(r, null, 1) + "\n");
+      writeFileSync(out, recordText(r));
       console.log(`preview-record: ${Object.keys(r.files).length} file(s), tree ${r.tree.slice(0, 12)}, digest ${r.digest.slice(0, 12)} → ${out}`);
     } else if (cmd === "match") {
       // Exit 0 when the record was built from this checkout's tree, 1 when not.

@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { FRAGMENT } from "../../staging-banner.ts";
-import { compareRecords, comparisonText, digestOf, isBuildFact, makeRecord, readRecord, RECORD_FILE } from "../../preview-record.ts";
+import { compareRecords, comparisonText, digestOf, isBuildFact, makeRecord, readRecord, RECORD_FILE, recordText } from "../../preview-record.ts";
 
 function tree(files: Record<string, string>): string {
   const d = mkdtempSync(join(tmpdir(), "record-"));
@@ -71,6 +71,23 @@ describe("a record of what a preview build produced", () => {
     expect(() => readRecord(join(d, RECORD_FILE))).toThrow("digest");
     const ok = tree({ [RECORD_FILE]: JSON.stringify(rec) });
     expect(readRecord(join(ok, RECORD_FILE)).digest).toBe(rec.digest);
+  });
+  test("a written record packs its file list and reads back the same", () => {
+    const files = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`en/module/page-${i}.html`, `page ${i}`]));
+    const rec = makeRecord({ site: tree(files), repo: r, slug: "s1", builder: "agent" });
+    const text = recordText(rec);
+    expect(text.length).toBeLessThan(JSON.stringify(rec).length / 1.5);
+    expect(JSON.parse(text).commit).toBe(rec.commit);
+    const back = readRecord(join(tree({ [RECORD_FILE]: text }), RECORD_FILE));
+    expect(back).toEqual(rec);
+    expect(compareRecords(rec, back).same).toBe(true);
+  });
+  test("a packed record that was altered is refused", () => {
+    const rec = makeRecord({ site: tree({ "x": "1" }), repo: r, slug: "s1", builder: "agent" });
+    const altered = tree({ [RECORD_FILE]: recordText({ ...rec, files: { x: "f".repeat(64) } }) });
+    expect(() => readRecord(join(altered, RECORD_FILE))).toThrow("digest");
+    const broken = tree({ [RECORD_FILE]: JSON.stringify({ ...JSON.parse(recordText(rec)), filesPacked: "x" }) });
+    expect(() => readRecord(join(broken, RECORD_FILE))).toThrow("cannot be read");
   });
   test("the build-fact list is fixed in code", () => {
     expect(isBuildFact(RECORD_FILE)).toBe(true);
