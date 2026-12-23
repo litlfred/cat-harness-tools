@@ -587,6 +587,8 @@ export interface BlockBase {
   rendered?: RenderedAsset[];
   /** Freeform metadata (chapter assignment, tags, etc.). */
   meta?: Record<string, unknown>;
+  /** Ids of the work items (beans, issues) that track open work on this block. */
+  tracking?: string[];
   /**
    * Author-tracking notes attached to this block — status snapshots,
    * caveats, refinement-framing comments, and other meta-commentary
@@ -1128,6 +1130,8 @@ export function extractBlockLabel(block: Block): string | undefined {
 export interface Section {
   title: string;
   label?: string;
+  /** Former labels of this section, as {@link BlockBase.renamedFrom} for a block. */
+  renamedFrom?: string[];
   /**
    * A chapter's LEAD: the text between the chapter heading and its first
    * section (an executive summary has nothing else). It keeps a title, for
