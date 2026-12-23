@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { TRANSLATION_SOURCES_KIND, TRANSLATION_SUBJECT_KIND, translationNodes } from "../lib/translation-nodes.ts";
 import { SUBJECT_KINDS, subjectIri } from "../lib/subject-iri.ts";
-import { byStem, sourcePages, statusPage } from "../gen-translation-status.ts";
+import { byStem, SOURCE_CSS, SOURCE_CSS_FILE, sourcePages, statusPage } from "../gen-translation-status.ts";
 import { CLASS_GLOSSES } from "../../schemas/content/vocabulary.ts";
 
 const made: string[] = [];
@@ -76,6 +76,18 @@ describe("each string set is a row and a page", () => {
     expect(html).toContain('alternate_jsonld: "https://e.org/fa/acme/translationSource/xx/processes/x.po.jsonld"');
     expect(html).toContain("1 translated · 0 fuzzy · 1 untranslated of 2");
     expect(html).toContain('<a href="../../../">every acme catalogue</a>');
+  });
+
+  test("each page links the one shared stylesheet instead of inlining it", () => {
+    expect(SOURCE_CSS_FILE).toBe("translation-sources.css");
+    expect(SOURCE_CSS).toContain(".ts-node");
+    expect(SOURCE_CSS).not.toContain("<style>");
+    const layerHtml = pages.get("")!;
+    expect(layerHtml).toContain('<link rel="stylesheet" href="../translation-sources.css">');
+    expect(layerHtml).not.toContain("<style>");
+    const setHtml = pages.get("xx/processes/x")!;
+    expect(setHtml).toContain('<link rel="stylesheet" href="../../../../translation-sources.css">');
+    expect(setHtml).not.toContain(".ts-node {");
   });
 
   test("the status page links each layer's page", () => {
