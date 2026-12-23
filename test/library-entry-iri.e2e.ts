@@ -43,7 +43,16 @@ function listen(page: import("@playwright/test").Page): string[] {
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   // The resource's URL is part of the message: "Failed to load resource" alone
   // does not say which file the page asked for.
-  page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}${m.location().url ? ` (${m.location().url})` : ""}`); });
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const url = m.location().url ?? "";
+    // An entry with no realisations yet has no `realisations/<id>.json`, and
+    // the viewer reads a 404 as exactly that (library-realisation-view.ts,
+    // `fetchRealisations`). The browser still logs the 404, so that one
+    // resource, and only as a 404, is not an error of the page.
+    if (/\/assets\/library\/realisations\/[^/]+\.json$/.test(url) && /status of 404\b/.test(m.text())) return;
+    errors.push(`console: ${m.text()}${url ? ` (${url})` : ""}`);
+  });
   return errors;
 }
 
