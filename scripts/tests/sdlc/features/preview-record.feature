@@ -48,6 +48,21 @@ Feature: Preview build records
     Then reading fails with "digest"
     And an unaltered record file reads back with its digest
 
+  @test:scripts/tests/sdlc/preview-record.test.ts::a_record_of_what_a_preview_build_produced::a_written_record_packs_its_file_list_and_reads_back_the_same
+  Scenario: A written record packs its file list and reads back the same
+    Given a record of a site of 400 files
+    When it is written and read back
+    Then the written text is well under the size of the plain record
+    And its commit is readable without unpacking
+    And the record read back equals the one written
+
+  @test:scripts/tests/sdlc/preview-record.test.ts::a_record_of_what_a_preview_build_produced::a_packed_record_that_was_altered_is_refused
+  Scenario: A packed record that was altered is refused
+    Given a packed record whose files were altered after the digest was taken, and one whose packing is broken
+    When each is read
+    Then reading the first fails with "digest"
+    And reading the second fails with "cannot be read"
+
   @test:scripts/tests/sdlc/preview-record.test.ts::a_record_of_what_a_preview_build_produced::the_build-fact_list_is_fixed_in_code
   Scenario: The build-fact list is fixed in code
     Given the record file name, "_render-log/a" and "en/index.html"

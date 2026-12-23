@@ -131,7 +131,7 @@ import { decide, readTip } from "./staging-push-gate.ts";
 import { findDeclarationFile } from "../schemas/kg/instance-roots.ts";
 import { readIndexConfig } from "../schemas/kg/index-config.ts";
 import { buildInstanceSite, declaredIriBase, linkedDataSteps, recipeFromConfig, siteFields, siteIriCheckStep, siteScopeOf, softRun, type SiteRecipe } from "./build-instance-site.ts";
-import { makeRecord, RECORD_FILE } from "./preview-record.ts";
+import { makeRecord, RECORD_FILE, recordText } from "./preview-record.ts";
 import { findReport, injectSite } from "./preview-qa.ts";
 import { reviewSiteSize, SITE_SIZE_FILE } from "./site-size.ts";
 import { ensureShare404, sharePreview } from "./staging-share.ts";
@@ -1190,7 +1190,7 @@ export function writePreviewRecord(repo: string, site: string, o: { slug: string
     baseSha = undefined;
   }
   const r = makeRecord({ site, repo, slug: o.slug, builder: "agent", head: o.sha, ...(baseSha ? { base: baseSha } : {}) });
-  writeFileSync(join(site, RECORD_FILE), JSON.stringify(r, null, 1) + "\n");
+  writeFileSync(join(site, RECORD_FILE), recordText(r));
   o.log(`· build record: ${Object.keys(r.files).length} file(s), tree ${r.tree.slice(0, 12)} → ${RECORD_FILE} (CI rebuilds this tree and replaces the preview if it differs)`);
 }
 
