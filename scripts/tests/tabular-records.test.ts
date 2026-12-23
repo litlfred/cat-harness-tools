@@ -170,6 +170,13 @@ describe("the declared source format", () => {
     expect(TabularRecordsSchema.safeParse({ ...r.data, format: "sqlite" }).success).toBe(true);
     expect(TabularRecordsSchema.safeParse({ ...r.data, format: "parquet" }).success).toBe(false);
   });
+
+  test("a JSON extract source is accepted", () => {
+    const r = committed();
+    expect(r.success).toBe(true);
+    if (!r.success) return;
+    expect(TabularRecordsSchema.safeParse({ ...r.data, format: "json-extract" }).success).toBe(true);
+  });
 });
 
 describe("routing: a spreadsheet is not an archive", () => {
@@ -300,10 +307,13 @@ describe("the gate fires on a workbook with no record", () => {
 });
 
 describe("the real corpus", () => {
-  test("every entry says whether it is tabular; the one dataset is CODATA 2022", () => {
+  test("every entry says whether it is tabular; every dataset is a known one", () => {
     // Zero datasets until 2026-09-30, when CODATA 2022 became the first
     // tabular entry (bean uyp8). Pinned by SLUG rather than by count, so a
-    // second dataset is a deliberate edit here, not a silent pass.
+    // new dataset is a deliberate edit here, not a silent pass. The four
+    // `json-extract` entries came later (2026-12-11), so an index pinned before
+    // them holds CODATA alone: the known set bounds the corpus rather than
+    // equalling it, and CODATA must always be there.
     // `undefined` means no `library` graph was declared, which is NOT an
     // empty corpus — a test computed over it has checked nothing.
     const reports = checkAll(ROOT);
@@ -316,7 +326,9 @@ describe("the real corpus", () => {
       expect(`${r.slug}: ${q?.state}`).toBe(`${r.slug}: met`);
       if (!q?.detail.includes("not tabular")) tabular.push(r.slug);
     }
-    expect(tabular).toEqual(["codata-2022"]);
+    const KNOWN = ["codata-2022", "komasa-2011-jctc", "nist-asd-2024", "nist-cccbdb-r22", "nist-webbook-srd69"];
+    expect(tabular).toContain("codata-2022");
+    expect(tabular.filter((s) => !KNOWN.includes(s))).toEqual([]);
   });
 });
 
