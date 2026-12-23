@@ -364,6 +364,8 @@ export const BlockBaseSchema = z.object({
    */
   renamedFrom: z.array(z.string().min(1)).optional(),
   foreshadows: z.array(z.string()).optional(),
+  /** Work items on this block — see `BlockBase.tracking` in `schemas/types.ts`. */
+  tracking: z.array(z.string().min(1)).optional(),
   cites: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
   companions: CompanionsSchema.optional(),
@@ -654,6 +656,7 @@ export const BlockSchema = z
 export const SectionSchema = z.object({
   title: z.string().min(1),
   label: z.string().optional(),
+  renamedFrom: z.array(z.string().min(1)).optional(),
   blocks: z.array(z.string().min(1)),
   lead: z.boolean().optional(),
   audience: z.array(z.string().min(1)).optional(),
