@@ -6,7 +6,7 @@
  *   2. Is not a glossary remark (no "glossary" tag)
  *
  * Usage:
- *   cd content && bun run cat-harness-tools/pipeline/find-dangling-remarks.ts [paper-dir]
+ *   bun run cat-harness-tools/pipeline/find-dangling-remarks.ts [paper]
  *
  * Output: structured report of all remarks, classified as:
  *   - BACKED: has `interprets` field
@@ -18,7 +18,8 @@
 
 import { readdirSync, existsSync, statSync } from "fs";
 import { resolve, join } from "path";
-import { requirePaper } from "./repo-root";
+import { folioDir } from "../schemas/kg/cat-harness";
+import { findContentRepoRoot, requirePaper } from "./repo-root";
 // The term list is FOLIO content — which words a paper treats as needing a
 // formal backing is a judgement about its own subject. Injected, not inlined.
 import { termsNeedingDefinitions } from "./chapter-profile-registry-di";
@@ -120,7 +121,7 @@ async function analyzeRemark(filePath: string): Promise<RemarkInfo | null> {
 
 async function main() {
   const paperDir = requirePaper(process.argv[2]);
-  const contentDir = resolve(import.meta.dir, "..", paperDir);
+  const contentDir = join(folioDir(findContentRepoRoot()), paperDir);
 
   if (!existsSync(contentDir)) {
     console.error(`Directory not found: ${contentDir}`);
