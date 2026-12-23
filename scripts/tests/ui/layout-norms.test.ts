@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { GraphTypologyRegistry } from "../../../schemas/kg/graph-typology-registry.ts";
 
-import { checkLayoutNorms, pairKey, readBaseline } from "../../check-layout-norms.ts";
+import { checkLayoutNorms, checkoutBaseline, pairKey, readBaseline } from "../../check-layout-norms.ts";
 
 const INSTANCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const REPO_ROOT = resolve(INSTANCE_ROOT, "..");
@@ -112,6 +112,25 @@ describe("the ratchet bites — the test that matters", () => {
       const r = checkLayoutNorms(repo, baseline);
       expect(r.found).toHaveLength(1);
       expect(r.unexpected).toEqual([]);
+      expect(r.fixed).toEqual([]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the checkout's OWN list beside this layer's, and excuses nothing it does not name", () => {
+    const repo = fixture([
+      { id: "outer", path: "skills/" },
+      { id: "inner", path: "skills/voices/" },
+      { id: "other", path: "skills/other/" },
+    ]);
+    const kept = pairKey("thing", "skills/", "skills/voices/");
+    mkdirSync(join(repo, "scripts"));
+    writeFileSync(checkoutBaseline(repo), JSON.stringify({ pairs: [kept] }));
+    try {
+      const r = checkLayoutNorms(repo, join(repo, "no-such-baseline.json"));
+      expect(r.found).toHaveLength(2);
+      expect(r.unexpected).toEqual([pairKey("thing", "skills/", "skills/other/")]);
       expect(r.fixed).toEqual([]);
     } finally {
       rmSync(repo, { recursive: true, force: true });

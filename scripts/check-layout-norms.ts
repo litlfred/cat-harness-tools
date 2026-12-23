@@ -21,7 +21,9 @@
  *
  * Enforcement is a RATCHET: known pairs sit in a committed baseline and
  * anything not in it fails. Removing a pair prints as fixed, not a failure;
- * `--update` rewrites the baseline.
+ * `--update` rewrites the baseline. A checkout that mounts this layer keeps its
+ * own known pairs in its own `scripts/layout-norms-baseline.json`, read beside
+ * this layer's, so no layer names a checkout above it.
  *
  * Usage:
  *   bun run cat check:layout-norms
@@ -72,6 +74,15 @@ const REPO_ROOT = repoRootFor(INSTANCE_ROOT);
  * intended layout.
  */
 const BASELINE = join(TOOLS_ROOT, "scripts", "layout-norms-baseline.json");
+
+/**
+ * The checkout's own list of known pairs, at the same place in the checkout as
+ * {@link BASELINE} is in this layer. The two are one file when this layer is
+ * itself the checkout.
+ */
+export function checkoutBaseline(repoRoot: string): string {
+  return join(repoRoot, "scripts", "layout-norms-baseline.json");
+}
 
 /**
  * `<instance>: <outer path> contains <inner path>` — the stable spelling of a pair.
@@ -189,7 +200,7 @@ export function checkLayoutNorms(
   // Deduplicated: see `pairKey` on why one nesting can surface under several ids.
   r.found = [...new Set(r.found)].sort();
 
-  const known = new Set(readBaseline(baselineFile));
+  const known = new Set([...readBaseline(baselineFile), ...readBaseline(checkoutBaseline(repoRoot))]);
   r.unexpected = r.found.filter((p) => !known.has(p));
   const seen = new Set(r.found);
   r.fixed = [...known].filter((p) => !seen.has(p)).sort();
@@ -261,8 +272,14 @@ if (import.meta.main) {
   writeQaResult(INSTANCE_ROOT, "layout-norms", layoutNormsDocument(r));
 
   if (process.argv.includes("--update")) {
+    // A checkout with its own list keeps its pairs there; this layer's list is
+    // then left as mounted. Without one, every pair goes to this layer's list.
+    const own = checkoutBaseline(REPO_ROOT);
+    const target = existsSync(own) ? own : BASELINE;
+    const elsewhere = new Set(target === BASELINE ? [] : readBaseline(BASELINE));
+    const pairs = r.found.filter((p) => !elsewhere.has(p));
     writeFileSync(
-      BASELINE,
+      target,
       `${JSON.stringify(
         {
           // The file's own declaration that a tool wrote it — the `_generated`
@@ -273,13 +290,13 @@ if (import.meta.main) {
             "Nested declared directories that EXIST and are not yet resolved. Not intended layout — " +
             "see scripts/check-layout-norms.ts. Anything not listed here fails the check, so this file " +
             "only ever shrinks. Written by `bun run cat check:layout-norms -- --update`.",
-          pairs: r.found,
+          pairs,
         },
         null,
         2,
       )}\n`,
     );
-    console.log(`Baseline written: ${r.found.length} known pair(s).`);
+    console.log(`Baseline written: ${pairs.length} known pair(s) in ${target}.`);
     process.exit(0);
   }
 
