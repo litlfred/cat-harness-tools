@@ -287,6 +287,11 @@ export interface Computation {
   status: ComputationStatus;
   /** Python package dependencies (e.g. ["snappy>=3.3", "mpmath"]). */
   requires?: string[];
+  /**
+   * Scripts that read this computation's witness, relative to the repo root,
+   * so a change to it can be traced to what it feeds.
+   */
+  consumers?: string[];
 }
 
 // ── Pre-rendered content ─────────────────────────────────────────

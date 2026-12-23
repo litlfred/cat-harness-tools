@@ -482,6 +482,7 @@ export const ComputationSchema = z.object({
   witness: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
   status: ComputationStatusSchema,
   requires: z.array(z.string()).optional(),
+  consumers: z.array(z.string().min(1)).optional(),
 });
 
 

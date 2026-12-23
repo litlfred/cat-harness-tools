@@ -406,8 +406,10 @@ async function loadBlocksFromDir(
       // unknown>` this first carried was not merely redundant — it does not
       // typecheck, because `TableBlock` has no index signature and `Block` is a
       // union containing it. That is what took `tsc` red on main.
-      for (const key of Object.keys(block)) {
-        if (key in result.data) continue;
+      // Nested objects are stripped the same way (`computation.consumers` was
+      // dropped from every qou block that declared it), so compare all the
+      // way down.
+      for (const key of strippedKeys(block, result.data)) {
         issues.push({
           level: "warning",
           block: name,
@@ -658,6 +660,27 @@ export function sectionLabels(sections: Chapter["sections"]): string[] {
     if (sec.label) out.push(sec.label);
     const subs = (sec as Section).subsections;
     if (subs?.length) out.push(...sectionLabels(subs));
+  }
+  return out;
+}
+
+/**
+ * The dotted paths of keys in `raw` that a non-strict Zod parse dropped from
+ * `parsed`, at any depth: an object's own keys, and those of any object or
+ * array of objects it holds that survived the parse.
+ */
+export function strippedKeys(raw: unknown, parsed: unknown, prefix = ""): string[] {
+  const plain = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
+  if (Array.isArray(raw) && Array.isArray(parsed)) {
+    return raw.flatMap((r, i) => strippedKeys(r, parsed[i], `${prefix}[${i}]`));
+  }
+  if (!plain(raw) || !plain(parsed)) return [];
+  const out: string[] = [];
+  for (const key of Object.keys(raw)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (!(key in parsed)) out.push(path);
+    else out.push(...strippedKeys(raw[key], parsed[key], path));
   }
   return out;
 }

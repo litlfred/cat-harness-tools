@@ -72,4 +72,14 @@ describe("unknown manifest fields", () => {
     expect(unknownIssues(issues).length).toBe(0);
     rmSync(dir, { recursive: true, force: true });
   });
+
+  test("a nested unknown key is reported with its path; computation.consumers is known", async () => {
+    const comp = `computation: { engine: "python", script: "c.py", status: "verified", consumers: ["d.py"], wtness: "w.json" }`;
+    const dir = chapter(`export default { kind: "proof", label: "prf:alpha", title: "T", of: "prop:x", ${comp} };\n`);
+    const { issues } = await validateObjects(dir);
+    const found = unknownIssues(issues).map((i) => i.message);
+    expect(found.length).toBe(1);
+    expect(found[0]).toContain('"computation.wtness"');
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
