@@ -34,7 +34,6 @@ import type {} from "mdast-util-math";
 import type {} from "mdast-util-directive";
 import type { Block, Chapter, Section, RenderOptions } from "../schemas/types.ts";
 import { isCrossPaperRef, leanStatusBucket } from "../schemas/types.ts";
-import { parseLeanRef } from "../schemas/lean-packages.ts";
 import { parseMdCached } from "./markdown-ast";
 import { resolveLiquidValues } from "./liquid-values";
 import { extractCitations } from "./citations";
@@ -1332,11 +1331,7 @@ export function renderBlock(
         // Resolve the Lean declaration (without the `<package>:` URI prefix).
         let leanDecl = "";
         if ("lean" in block && block.lean?.ref) {
-          try {
-            leanDecl = parseLeanRef(block.lean.ref).decl;
-          } catch {
-            leanDecl = block.lean.ref;
-          }
+          leanDecl = block.lean.ref.replace(/^[^:]+:(?=.)/s, "");
         }
 
         // Formalisation status drives the colour + tag of the margin ∀ mark

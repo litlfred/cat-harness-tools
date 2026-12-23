@@ -9,7 +9,6 @@ import { readFileSync, existsSync, readdirSync } from "fs";
 import { join, relative, resolve } from "path";
 import { execSync } from "child_process";
 import { findContentRepoRoot, findPapers } from "../../pipeline/repo-root";
-import { LEAN_PACKAGES } from "../../schemas/lean-packages.ts";
 import { repoRootFor } from "../../schemas/kg/cat-harness.ts";
 import { complete, enabled, type InstanceState } from "../../src/workflow/instance";
 import type { ProcessModel } from "../../src/workflow/process-model";
@@ -76,8 +75,8 @@ export function hasFolio(): boolean {
 /**
  * Root Lake workspace directory.  `lake build` at this directory
  * builds every paper package registered in the root `lakefile.toml`.
- * Per-paper Lake roots are under `content/<paper>/lean/`; see
- * `schemas/lean-packages.ts` for the authoritative map.
+ * Per-paper Lake roots are under `content/<paper>/lean/`; the
+ * folio's own package list is the authoritative map.
  *
  * Lives in the FOLIO, not the platform. Empty string when none is attached —
  * guard with `hasFolio()` before using.
@@ -133,21 +132,11 @@ const DEPENDENCY_NAMES = new Set([
 ]);
 
 /**
- * Discover Lean library projects by scanning every `lakefile.toml` in
- * the repo-root workspace and its registered paper packages.  Returns
- * library names like `["QOU", "UGB", "Fred2005"]`.
+ * The Lean library names of the folio's root `lakefile.toml`. The paper
+ * packages a folio registers are the Lean layer's to discover.
  */
 export function discoverLeanProjects(): string[] {
-  // Anchored at the FOLIO, and derived from LEAN_PACKAGES rather than a
-  // hand-listed set of paper paths: the old list was three hardcoded
-  // `REPO_ROOT + content/<paper>/lean` strings, so it pointed into the
-  // platform (where no paper exists) AND silently missed any paper added
-  // to the registry afterwards.
-  const root = CONTENT_ROOT;
-  const lakefiles = [
-    join(LEAN_DIR, "lakefile.toml"),
-    ...LEAN_PACKAGES.map((p) => join(root, p.lakeRoot, "lakefile.toml")),
-  ];
+  const lakefiles = [join(LEAN_DIR, "lakefile.toml")];
   const names = new Set<string>();
 
   for (const lakefile of lakefiles) {

@@ -19,8 +19,8 @@
  *
  * ## When tracked-only is the RIGHT question
  *
- * Keep `ls-files` when the question is literally "what is committed" — e.g.
- * `scripts/tests/lean-projects.test.ts` asks whether `.lake/` is *tracked*.
+ * Keep `ls-files` when the question is literally "what is committed", e.g.
+ * whether a build directory such as `.lake/` is *tracked*.
  * Use this module when the question is "what source is in this tree".
  */
 import { existsSync } from "node:fs";

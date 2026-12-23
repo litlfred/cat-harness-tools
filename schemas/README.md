@@ -46,7 +46,6 @@ Part of [C@T Harness Tools](../README.md) 0.1.0, declared as `cat-harness-tools-
 | [`landing-instance.test.ts`](landing-instance.test.ts) | a file |  |
 | [`landing-sticky.test.ts`](landing-sticky.test.ts) | a file |  |
 | [`layer-direction.test.ts`](layer-direction.test.ts) | a file |  |
-| [`lean-packages.ts`](lean-packages.ts) | a file |  |
 | [`library-structure-families.test.ts`](library-structure-families.test.ts) | a file |  |
 | [`namespaces-legacy.test.ts`](namespaces-legacy.test.ts) | a file |  |
 | [`narrative-slots.test.ts`](narrative-slots.test.ts) | a file |  |
