@@ -47,7 +47,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { originUrl, publishRoute, resolveTipLocation, type TipLocation } from "./branch-store.ts";
 import { SEARCH_SCOPES } from "./publish-verify.ts";
-import { SCOPES_DIR, SOURCE_PATH, type SearchManifest } from "./search-split.ts";
+import { SCOPES_DIR, type SearchManifest } from "./search-split.ts";
 
 /** The directory id a layer declares for its search store, unless told otherwise. */
 export const SEARCH_STORE_ID = "search-index";
