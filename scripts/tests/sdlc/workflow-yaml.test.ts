@@ -89,23 +89,28 @@ describe("GitHub Actions workflows", () => {
   });
 
   test("jobs that contend SIMULTANEOUSLY take the retry, not the queue", () => {
-    // discoverability-docs runs three jobs in parallel with no `needs:`.
-    // GitHub cancels a PENDING job when a newer one queues for the same group,
-    // so putting all three in one group loses a publish every run — which is
-    // what #300 did, and worse than the race it replaced. They get a retry,
-    // safe here because the three write to different directories under one
-    // root with `keep_files: true`.
+    // discoverability-docs runs its jobs in parallel with no `needs:` (three
+    // until folio-assistant#3224 retired rust-api, two since). GitHub cancels
+    // a PENDING job when a newer one queues for the same group, so putting
+    // them in one group loses a publish every run — which is what #300 did,
+    // and worse than the race it replaced. They get a retry, safe here
+    // because each writes to its own directory under one root with
+    // `keep_files: true`.
     const text = readFileSync(join(WORKFLOW_DIR, "discoverability-docs.yml"), "utf-8");
     expect(text).not.toContain("group: gh-pages-push");
-    // Two push sites per job — the attempt and the retry — for three jobs.
+    // Two push sites per job — the attempt and the retry — and one
+    // `continue-on-error` (the attempt's) per job. Counted per job rather than
+    // pinned, so retiring a job is not a test failure; fewer than two jobs
+    // and there is nothing left to contend.
     // Counted the way the checker counts: a COMMENT naming the action is not a
     // use of it, and this file's header mentions it in prose. Counting raw
     // occurrences said 7 and the assertion failed, which is the check working.
     const uses = text
       .split("\n")
       .filter((l) => !l.trimStart().startsWith("#") && /uses:\s*peaceiris\/actions-gh-pages@/.test(l));
-    expect(uses).toHaveLength(6);
-    expect(text.split("continue-on-error: true").length - 1).toBe(3);
+    const jobs = text.split("continue-on-error: true").length - 1;
+    expect(jobs).toBeGreaterThanOrEqual(2);
+    expect(uses).toHaveLength(2 * jobs);
   });
 
   test("the group is one literal string, because a group matches on the literal", () => {
