@@ -55,6 +55,7 @@ import {
   WATCHER_CRITERIA_BY_AXIS,
 } from "./qa-criteria-registry";
 import { findContentRepoRoot } from "./repo-root";
+import { usesGraphHash } from "./uses-graph-hash";
 import { blockQaPath, existingBlockQaPath } from "./qa-paths";
 import { HARNESS_ROOT } from "../scripts/lib/roots.ts";
 
@@ -154,6 +155,15 @@ function run(): void {
   // Computed once: it walks up from cwd and every block in this scan shares it.
   const repoRoot = findContentRepoRoot();
 
+  // The `uses[]` edge-set hash, computed once for the walk root exactly as
+  // `qa-sweep` does. Graph-scoped criteria (`also_invalidated_by: ["graph"]`,
+  // the detangler axis) record `field_hash.graph` when swept; without the same
+  // key here `entryIsFresh` reads the missing value as "removed since audit",
+  // so every such entry was stale by construction and no sweep could drain the
+  // bucket (qou bean `qou-grph`). Passing the key to every criterion is
+  // harmless: `entryIsFresh` only compares the keys a criterion depends on.
+  const graphHash = usesGraphHash(rootAbs);
+
   for (const block of walkBlocks(rootAbs)) {
     // Prefer the results-tree verdict, falling back to the legacy sibling
     // (a downstream folio that has not migrated yet) — see qa-paths.ts's
@@ -168,7 +178,7 @@ function run(): void {
       existingBlockQaPath(repoRoot, block.root) ?? blockQaPath(repoRoot, block.root);
     const qaRel = relative(process.cwd(), qaPath);
     const paths = { md: block.md, ts: block.ts, lean: block.lean };
-    const current = hashBlockFiles(paths);
+    const current = { ...hashBlockFiles(paths), graph: graphHash };
 
     let report: ReturnType<typeof loadQaReport>;
     let from = "working copy";
