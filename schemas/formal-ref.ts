@@ -173,6 +173,18 @@ export interface FormalRefResolverAPI {
    * {@link formalRefResolverConfigured}.
    */
   listSourceFiles?(repoRoot: string): string[];
+  /**
+   * The source packages a folio declares to this formalism (for the Lean
+   * layer, its Lake packages). The records are the layer's own shape and are
+   * passed through unread: a content layer hands over the list its folio
+   * exports without naming the formalism.
+   */
+  packages?: {
+    /** Take the folio's list, replacing any earlier one. */
+    configure(list: readonly unknown[]): void;
+    /** Whether a folio has declared a list, an empty one included. */
+    configured(): boolean;
+  };
 }
 
 let currentApi: FormalRefResolverAPI | null = null;
@@ -255,6 +267,22 @@ export function resolveFormalRef(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Hand a folio's package list to the installed layer. Returns `false`, and
+ * changes nothing, when no layer is installed or the layer keeps no list: the
+ * caller reports that instead of resolving against nothing.
+ */
+export function configureFormalPackages(list: readonly unknown[]): boolean {
+  if (!currentApi?.packages) return false;
+  currentApi.packages.configure(list);
+  return true;
+}
+
+/** Whether a layer is installed AND a folio has declared its packages to it. */
+export function formalPackagesConfigured(): boolean {
+  return currentApi?.packages?.configured() ?? false;
 }
 
 /** Statement-level hash, or `undefined` when unconfigured or unsupported. */
