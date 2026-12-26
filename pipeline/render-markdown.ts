@@ -40,7 +40,7 @@ import type { Block, Chapter, Paper, Section } from "../schemas/types.ts";
 import { isSectionRef } from "../adapters/manifest-entries";
 import { kindHeading } from "../schemas/content/translation.ts";
 import { type LeanOf, leanIndex, qualifyProofHeading } from "./proof-qualifier.ts";
-import { mergePoSources, poResolveContext, resolvePoSources } from "./po-resolve";
+import { mergePoSources, OverlayMap, poResolveContext, resolvePoSources } from "./po-resolve";
 import { injectMarkdown, parsePo, translateBlockFields, translateManifestText } from "./po-inject";
 import { dmnRefusalNote, placeDmnTable, renderDmnFile, type BlockRef, type BlockRefs } from "./render-dmn-table";
 import { inputSiteReached } from "../schemas/sdlc/input-trace.ts";
@@ -677,18 +677,25 @@ export async function buildDocumentMarkdown(
     return docDir;
   })();
   const poCtx = shouldResolvePo ? poResolveContext(folioRoot) : undefined;
+  // Each catalogue is parsed once per build: a chapter's is read again for every block in it.
+  const parsedPo = new Map<string, Map<string, string>>();
+  const parsePoOnce = (content: string): Map<string, string> => {
+    let entries = parsedPo.get(content);
+    if (!entries) parsedPo.set(content, (entries = parsePo(content)));
+    return entries;
+  };
   const docStem = basename(manifestPath).replace(/\.ts$/, "");
   const docTranslations = (() => {
     const m = new Map<string, string>();
     if (shouldResolvePo && locale) {
       const sources = resolvePoSources({ folioRoot, locale, blockStem: docStem }, poCtx);
-      for (const [k, v] of mergePoSources(sources, parsePo)) m.set(k, v);
+      for (const [k, v] of mergePoSources(sources, parsePoOnce)) m.set(k, v);
       for (const chRef of paper.chapters) {
         const chSources = resolvePoSources(
           { folioRoot, locale, chapterSlug: chRef.dir, blockStem: chRef.dir },
           poCtx,
         );
-        for (const [k, v] of mergePoSources(chSources, parsePo)) {
+        for (const [k, v] of mergePoSources(chSources, parsePoOnce)) {
           if (!m.has(k)) m.set(k, v);
         }
       }
@@ -735,7 +742,7 @@ export async function buildDocumentMarkdown(
         { folioRoot, locale, chapterSlug: chRef.dir, blockStem: chRef.dir },
         poCtx,
       );
-      for (const [k, v] of mergePoSources(chSources, parsePo)) chapterTranslations.set(k, v);
+      for (const [k, v] of mergePoSources(chSources, parsePoOnce)) chapterTranslations.set(k, v);
       if (opts.translations) {
         for (const [k, v] of opts.translations) chapterTranslations.set(k, v);
       }
@@ -751,8 +758,8 @@ export async function buildDocumentMarkdown(
             poCtx,
           );
           if (blkSources.length > 0) {
-            const blkMap = new Map<string, string>(docTranslations);
-            for (const [k, v] of mergePoSources(blkSources, parsePo)) blkMap.set(k, v);
+            const blkMap = new OverlayMap<string, string>(docTranslations);
+            for (const [k, v] of mergePoSources(blkSources, parsePoOnce)) blkMap.set(k, v);
             if (opts.translations) {
               for (const [k, v] of opts.translations) blkMap.set(k, v);
             }

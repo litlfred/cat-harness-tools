@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolvePoSources, mergePoSources, availableLocales } from "./po-resolve";
+import { resolvePoSources, mergePoSources, availableLocales, OverlayMap } from "./po-resolve";
 import { parsePo } from "./po-inject";
 import { writeInstanceConfig } from "../test/support/instance-fixture.js";
 
@@ -182,6 +182,37 @@ describe("resolvePoSources", () => {
       poSources: ["translations/fr/nonexistent.po"],
     });
     expect(result).toHaveLength(0);
+  });
+});
+
+describe("OverlayMap", () => {
+  const base = new Map([["a", "1"], ["b", "2"]]);
+  const own: [string, string][] = [["b", "3"], ["c", "4"], ["a", "1"]];
+
+  it("reads as a copy of the base with the entries set on it", () => {
+    const copy = new Map(base);
+    const over = new OverlayMap(base);
+    for (const [k, v] of own) { copy.set(k, v); over.set(k, v); }
+    expect([...over]).toEqual([...copy]);
+    expect([...over.keys()]).toEqual([...copy.keys()]);
+    expect([...over.values()]).toEqual([...copy.values()]);
+    expect([...new Map(over)]).toEqual([...copy]);
+    expect(over.size).toBe(copy.size);
+    for (const k of ["a", "b", "c", "d"]) {
+      expect(over.get(k)).toBe(copy.get(k)!);
+      expect(over.has(k)).toBe(copy.has(k));
+    }
+    const seen: string[] = [];
+    over.forEach((v, k) => seen.push(k + v));
+    expect(seen).toEqual(["a1", "b3", "c4"]);
+  });
+
+  it("puts back a base value set after another, and leaves the base alone", () => {
+    const over = new OverlayMap(base);
+    over.set("a", "9").set("a", "1");
+    expect(over.get("a")).toBe("1");
+    expect([...base]).toEqual([["a", "1"], ["b", "2"]]);
+    expect(() => over.delete("a")).toThrow();
   });
 });
 
