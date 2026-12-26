@@ -161,6 +161,18 @@ describe("breaking non-breaking blobs (long math + identifiers)", () => {
     expect((out.match(/\\allowbreak/g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
 
+  test("splitLongMath only inserts breaks: an unbraced \\frac argument stays one token", () => {
+    for (const math of [
+      "J_1(p) = \\frac14\\bigl(J_1(a) + J_1(b) + J_1(c)\\bigr) + J_1(d)",
+      "e a = \\frac12(1 \\otimes a + a \\otimes 1) + somethinglong",
+      "\\frac1q x + \\sqrt23 - \\frac ab(y) = somethinglongerstill",
+    ]) {
+      const out = splitLongMath(math);
+      expect(out).toContain("\\allowbreak{}");
+      expect(out.replaceAll("\\allowbreak{}", "")).toBe(math);
+    }
+  });
+
   test("short math is returned unchanged", () => {
     expect(splitLongMath("a + b")).toBe("a + b");
   });
