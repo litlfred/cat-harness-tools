@@ -66,6 +66,12 @@ Feature: LaTeX tables fit the line width
     When splitLongMath splits it
     Then \frac{a+b}{c+d} is untouched, a top-level + is followed by \allowbreak{}, and there are at least three break points
 
+  @test:scripts/tests/render-latex-tables.test.ts::breaking_non-breaking_blobs_(long_math_+_identifiers)::splitLongMath_only_inserts_breaks:_an_unbraced_\frac_argument_stays_one_token
+  Scenario: splitLongMath adds break points and changes nothing else
+    Given long math with unbraced arguments such as \frac14 before \bigl(
+    When splitLongMath splits it
+    Then removing every \allowbreak{} gives the original math back
+
   @test:scripts/tests/render-latex-tables.test.ts::breaking_non-breaking_blobs_(long_math_+_identifiers)::short_math_is_returned_unchanged
   Scenario: Short math is unchanged
     Then splitting "a + b" returns "a + b"

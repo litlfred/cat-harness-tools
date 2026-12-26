@@ -22,7 +22,6 @@ import type { Ast as LatexAstUnion } from "@unified-latex/unified-latex-types";
 /** One node of the unified-latex AST. `Ast` is a union that also admits an
  *  array; the walkers below take the element type. */
 type LatexNode = Exclude<LatexAstUnion, unknown[]>;
-import { printRaw } from "@unified-latex/unified-latex-util-print-raw";
 // Markdown parsing moved to ./markdown-ast — see that module for why.
 import type { Root, RootContent, Parent, Table, TableRow, ListItem } from "mdast";
 // Type-only imports for their side effect: each augments mdast's
@@ -269,29 +268,33 @@ export function splitLongMath(math: string, minLen = 36): string {
   } catch {
     return math;
   }
-  const content: LatexNode[] = ast.content ?? [];
-  const out: LatexNode[] = [];
+  // The breaks go into the SOURCE string at the operators' own offsets, and the
+  // tree is never printed back. The parser reads an unbraced argument as a whole
+  // run of characters where TeX takes one token, so printing `\frac12(x)` gave
+  // `\frac{12}{(}x)`: a different formula, and with a `\bigl(` a LaTeX error
+  // (qou, 2026-12-26). A misread argument can now only cost a break.
+  const breaks: number[] = [];
   let prevOperand = false;
-  let inserted = 0;
-  for (const n of content) {
+  for (const n of ast.content ?? []) {
     const isOp =
       (n.type === "string" && MATH_BREAK_STR.has(n.content)) ||
       (n.type === "macro" && MATH_BREAK_MACRO.has(n.content));
-    out.push(n);
     if (isOp && prevOperand) {
-      out.push({ type: "string", content: "\\allowbreak{}" });
-      inserted++;
+      const end = n.position?.end.offset;
+      if (end === undefined) return math;
+      breaks.push(end);
       prevOperand = false; // a run of operators shouldn't each break
     } else if (n.type !== "whitespace") {
       prevOperand = isMathOperand(n);
     }
   }
-  // `out` is rebuilt from `ast.content`, so it holds only root-level nodes —
-  // never an `Argument`, which is the union member `printRaw`'s `Printable`
-  // does not accept. The cast states that; `printRaw` itself is unchanged.
-  return inserted
-    ? printRaw({ ...ast, content: out } as Parameters<typeof printRaw>[0])
-    : math;
+  let from = 0;
+  let out = "";
+  for (const at of breaks) {
+    out += `${math.slice(from, at)}\\allowbreak{}`;
+    from = at;
+  }
+  return out + math.slice(from);
 }
 
 /**
