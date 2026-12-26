@@ -245,6 +245,11 @@ export const ENTRY_SIDECARS: readonly string[] = [
   // Authored, not produced by an arm: the licence record gen-library-jsonld
   // carries into manifest.jsonld as dcterms:license + licenceRecord (#1492, D4).
   LICENCE_FILENAME,
+  // Authored: where the folio's private document store holds a work it may not
+  // republish (path, SHA-256, retrieved, licence status; skill
+  // `private-document-store`). It is a pointer, never the work: the work's own
+  // file here is still a stray, and `check:private-store` reads the record.
+  "private-copy.json",
   // A dataset's addressable values, written by an ingest tool beside its
   // tabular.jsonld (e.g. codata-ingest, bean uyp8; resolved by liquid-values).
   "values.json",

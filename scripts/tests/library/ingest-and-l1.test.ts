@@ -1343,6 +1343,14 @@ describe("an entry's contents are a CLOSED set — `3psh`", () => {
     expect(contents(entry({ ...PAGED, ".DS_Store": "x" }))?.state).toBe("met");
   });
 
+  test("the pointer to a privately held copy is allowed; the copy itself is still a stray", () => {
+    const pointer = { "private-copy.json": '{"$schema":"folio-private-copy/v1"}' };
+    expect(contents(entry({ ...PAGED, ...pointer }))?.state).toBe("met");
+    const r = contents(entry({ ...PAGED, ...pointer, "smith2020.pdf": "%PDF-1.7" }));
+    expect(r?.state).toBe("unmet");
+    expect(r?.detail).toContain("1 unexpected child(ren): smith2020.pdf");
+  });
+
   test("the allowed set is the DECLARED one, not a literal repeated here", () => {
     // If these drift apart, the requirement and its documentation disagree
     // and only one of them is executable.
