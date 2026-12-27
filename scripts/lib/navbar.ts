@@ -192,6 +192,11 @@ export interface NavItem {
    */
   fold?: string;
   /**
+   * This row is the folio's Drafts board ({@link draftsRow}): drawn hidden,
+   * and shown by {@link wireNavDrafts} only once the board answers.
+   */
+  drafts?: true;
+  /**
    * A control rendered BESIDE the row — never inside it.
    *
    * The sidebar's ⚙ opens the glass's Harnesses panel with this harness chosen
@@ -362,6 +367,14 @@ export interface NavbarModel {
    * Absent, the header is only the open/close control, as before.
    */
   headHref?: string;
+  /**
+   * The folio's DRAFTS BOARD, `<site root>/branches/` (owner, 2026-12-27:
+   * *"on the landing page and LHS navbar … I guess its a folder 'Drafts'"*).
+   * Drawn as the last row of Folders, HIDDEN until {@link wireNavDrafts}
+   * finds the board's `index.jsonld`, so a folio that publishes no previews
+   * shows no row. On a preview the client points it at the main site's board.
+   */
+  drafts?: { href: string };
   /**
    * What the header is CALLED when home is a larger site than this one: an IG
    * composed into smart-html-jtd shows "SMART Guidelines" and the house
@@ -978,7 +991,8 @@ function itemHtml(i: NavItem, c: Ctx): string {
     row = `<span class="fa-nav-dead${deadKind}"${d}${title}>${body}${note}</span>`;
   } else {
     const kind = i.kind ? ' class="fa-nav-kind"' : "";
-    row = `<a href="${href(i.href, c)}"${kind}${d}${title}${i.current ? ' aria-current="page"' : ""}>${body}</a>`;
+    const drafts = i.drafts ? ` ${DRAFTS_ATTR} hidden` : "";
+    row = `<a href="${href(i.href, c)}"${kind}${d}${title}${i.current ? ' aria-current="page"' : ""}${drafts}>${body}</a>`;
   }
   if (!i.action && !i.children) return row;
   // The action is a SIBLING of the row, never inside it — a control nested in
@@ -1400,7 +1414,82 @@ export function wireNavAnchor(doc: Document): void {
  */
 export function navFoldsScript(o: { anchor?: boolean } = {}): string {
   const anchor = o.anchor === false ? "" : `(${wireNavAnchor.toString()})(document);`;
-  return `<script data-fa-nav-folds>(${wireNavFolds.toString()})(document);(${wireNavResize.toString()})(document);${anchor}</script>`;
+  return `<script data-fa-nav-folds>(${wireNavFolds.toString()})(document);(${wireNavResize.toString()})(document);(${wireNavDrafts.toString()})(document);${anchor}</script>`;
+}
+
+/** The attribute that marks the Drafts row, which {@link wireNavDrafts} looks for. */
+export const DRAFTS_ATTR = "data-fa-nav-drafts";
+
+/** The Drafts row: a folder, last in Folders, hidden until its board answers. */
+export function draftsRow(href: string): NavItem {
+  return {
+    href,
+    label: RAIL_SECTION_LABELS.drafts,
+    glyphPath: GROUP_GLYPHS.folders,
+    description: "every open branch preview of this site",
+    drafts: true,
+  };
+}
+
+/**
+ * Where the drafts board is, given a page's pathname and the row's built href.
+ *
+ * On a branch preview (`…/branches/<slug>/…`) the built href points INSIDE the
+ * preview, whose own `branches/` does not exist; the board is the main site's,
+ * the path before `branches/<slug>/`. Anywhere else the built href stands.
+ * Exported to be tested; {@link wireNavDrafts} repeats the expression because
+ * it is serialised as text.
+ */
+export function draftsBoardHref(pathname: string, built: string): string {
+  const m = pathname.match(/^(.*\/)branches\/[^/]+\//);
+  return m ? `${m[1]}branches/` : built;
+}
+
+/**
+ * Show the Drafts row only where the board exists. One HEAD request for the
+ * board's `index.jsonld` (the list `staging-index.ts` writes), remembered for
+ * the session; on any failure the row stays hidden, which is the safe answer
+ * for a folio that publishes no previews. Idempotent, and serialised into the
+ * page as text, so it names nothing outside itself.
+ */
+export function wireNavDrafts(doc: Document): void {
+  const rows = doc.querySelectorAll("a[data-fa-nav-drafts]");
+  if (rows.length === 0) return;
+  const m = doc.location.pathname.match(/^(.*\/)branches\/[^/]+\//);
+  const board = m ? `${m[1]}branches/` : new URL(rows[0]!.getAttribute("href") || "branches/", doc.location.href).pathname;
+  const show = (): void => {
+    for (const a of Array.from(rows)) {
+      a.setAttribute("href", board);
+      a.removeAttribute("hidden");
+    }
+  };
+  const key = `fa-drafts:${board}`;
+  let known: string | null = null;
+  try {
+    known = sessionStorage.getItem(key);
+  } catch {
+    known = null;
+  }
+  if (known === "1") return show();
+  if (known === "0" || typeof fetch !== "function") return;
+  const remember = (v: string): void => {
+    try {
+      sessionStorage.setItem(key, v);
+    } catch {
+      /* private mode: ask again next page */
+    }
+  };
+  fetch(`${board}index.jsonld`, { method: "HEAD", cache: "no-store" })
+    .then((r) => {
+      remember(r.ok ? "1" : "0");
+      if (r.ok) show();
+    })
+    .catch(() => undefined);
+}
+
+/** {@link wireNavDrafts} as an inline script, for a surface that loads no `navbar.js`. */
+export function navDraftsScript(): string {
+  return `<script data-fa-nav-drafts-wire>(${wireNavDrafts.toString()})(document);</script>`;
 }
 
 /** Does this row, or any row beneath it, stand for the page being read? */
@@ -1508,8 +1597,9 @@ export function siteSections(pages: readonly NavItem[], folders: readonly NavIte
 }
 
 /** {@link siteSections} as navbar groups, empty ones left out. */
-function siteSectionGroups(pages: NavGroup | undefined, graphs: NavGroup | undefined): NavGroup[] {
+function siteSectionGroups(pages: NavGroup | undefined, graphs: NavGroup | undefined, drafts?: { href: string }): NavGroup[] {
   const s = siteSections(pages?.items ?? [], graphs?.items ?? []);
+  if (drafts) s.folders.push(draftsRow(drafts.href));
   const base = { collapsible: true, open: false } as const;
   const out: NavGroup[] = [];
   if (s.documents.length) out.push({ ...base, section: "documents", label: RAIL_SECTION_LABELS.documents, icon: "D", glyphPath: GROUP_GLYPHS.documents, items: s.documents });
@@ -1624,7 +1714,7 @@ export function navbarRegionsHtml(m: NavbarModel): string {
   const c: Ctx = { liquid: m.hrefs === "liquid", folds: { n: 0 } };
   const graphs = m.graphs && liveRows(m.graphs.items).length > 0 ? { ...m.graphs, items: liveRows(m.graphs.items) } : undefined;
   const pages = m.pages && liveRows(m.pages.items).length > 0 ? { ...m.pages, items: liveRows(m.pages.items) } : undefined;
-  const sections = siteSectionGroups(pages, graphs);
+  const sections = siteSectionGroups(pages, graphs, m.drafts);
   return (
     // One checkbox behind two labels, so open and close cannot disagree.
     //
@@ -1653,7 +1743,8 @@ export function navbarRegionsHtml(m: NavbarModel): string {
       ? `<div class="fa-nav-graphs">` +
         (m.visualiser ? groupHtml({ ...m.visualiser, collapsible: true, open: true }, c) : "") +
         sections.map((g) => groupHtml(graphsOnArrival(g, m.visualiser !== undefined), c)).join("") +
-        `</div>`
+        `</div>` +
+        (m.drafts && m.hrefs === "liquid" ? navDraftsScript() : "")
       : "") +
     (m.harnesses ? harnessesBottomHtml(m.harnesses, c) : "") +
     `</div>`
@@ -1834,6 +1925,7 @@ export const RAIL_SECTION_LABELS = {
   onThisPage: "On this page",
   folders: "Folders",
   harnesses: "Harnesses",
+  drafts: "Drafts",
 } as const;
 
 /**

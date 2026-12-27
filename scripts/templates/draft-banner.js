@@ -58,6 +58,7 @@
     w.textContent = WORD;
     b.appendChild(w);
     b.appendChild(document.createTextNode(" — " + NOTE));
+    drafts(b);
     var style = document.createElement("style");
     style.setAttribute("data-fa-draft-banner-style", "");
     style.textContent =
@@ -71,6 +72,36 @@
     measure();
     window.addEventListener("resize", measure);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(measure).observe(b);
+  }
+
+  // The drafts board (owner, 2026-12-27: "on the DRAFT banner, there is link
+  // to" the drafts). It lists every live preview at <site root>/branches/
+  // (cat-harness-tools `staging-index.ts`). A page here does not know its
+  // site root, so ask: each directory above it, shallowest first, for the
+  // board's index.jsonld, and link the first that answers. No board, no link.
+  function drafts(b) {
+    if (typeof fetch !== "function") return;
+    var parts = String(window.location.pathname || "/").split("/");
+    var c = [], p = "/";
+    for (var i = 1; i < parts.length - 1 && c.length < 4; i++) {
+      p += parts[i] + "/";
+      c.push(p);
+    }
+    c.unshift("/");
+    (function next(k) {
+      if (k >= c.length) return;
+      var href = c[k] + "branches/";
+      fetch(href + "index.jsonld", { method: "HEAD", cache: "no-store" }).then(function (r) {
+        if (!r.ok) return next(k + 1);
+        b.appendChild(document.createTextNode(" · "));
+        var a = document.createElement("a");
+        a.setAttribute("href", href);
+        a.setAttribute("data-fa-draft-board", "");
+        a.setAttribute("style", "color:#fff;text-decoration:underline;font-weight:700");
+        a.textContent = "All drafts";
+        b.appendChild(a);
+      }).catch(function () { next(k + 1); });
+    })(0);
   }
 
   function mount() {

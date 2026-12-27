@@ -11,7 +11,7 @@
  * @module cat-harness/scripts/navbar-client
  */
 import { RAIL_PAGE_ID, renderRailRegions, type RailPage } from "./lib/harness-rail.ts";
-import { wireNavAnchor, wireNavFolds, wireNavResize } from "./lib/navbar.ts";
+import { wireNavAnchor, wireNavDrafts, wireNavFolds, wireNavResize } from "./lib/navbar.ts";
 import { localisePageBar, localiseRail, navbarStringsFile, railLocale, railRootPath } from "./lib/navbar-locale.ts";
 
 declare const self: { FaRailData?: Record<string, string>; FaNavStrings?: Record<string, Record<string, string>> };
@@ -142,3 +142,5 @@ wireNavFolds(document);
 wireNavResize(document);
 // The reader keeps their place when the rail opens, closes or is dragged (owner, 2026-11-16).
 wireNavAnchor(document);
+// The Drafts folder shows only where the folio publishes previews (owner, 2026-12-27).
+wireNavDrafts(document);
