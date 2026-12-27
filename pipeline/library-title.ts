@@ -399,8 +399,8 @@ export function readTitleCandidates(
       candidates.referenced = recTitle;
       from.referenced = "recording.json identity.title";
     } else {
-      // A reference-dataset EXTRACT (`folio-reference-extract/v1`, written by
-      // folio-assistant-sci's `reference-extract-ingest.ts`) is a hand-checked
+      // A reference-dataset EXTRACT (`folio-reference-extract/v1`, written by a content
+      // layer's reference-extract ingester) is a hand-checked
       // record of the same sort: someone read the database and transcribed it.
       const ex = readReferenceExtract(dir);
       if (ex?.title) {
