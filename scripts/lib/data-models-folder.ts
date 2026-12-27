@@ -54,6 +54,14 @@ export interface DataModelsOptions {
   owner: string;
   /** The row of the layer's `schemas` graph typology, when it has one: the very object in the rows. */
   schemasRow?: NavItem;
+  /**
+   * The row of the layer's `typologies` graph (the folder kinds it declares),
+   * when it has one. A typology is a data model of a folder, so it is listed
+   * under Data Models rather than beside it (owner, 2026-12-27: *"why not
+   * under data models?"*), with one row per layer whose typologies the site
+   * publishes.
+   */
+  typologiesRow?: NavItem;
 }
 
 /** A site path (`a/b/`) with the page at it, or `undefined` when the site holds no page there. */
@@ -124,6 +132,8 @@ export function dataModelsRow(o: DataModelsOptions): NavItem | undefined {
   const ordered = pages ? [...pages.layers.filter((l) => l === o.owner), ...pages.layers.filter((l) => l !== o.owner)] : [];
   const children: NavItem[] = ordered.map((layer) => ({ label: layer, href: `${o.toRoot}/${pages!.route}${layer}/`, depth: 1 }));
   if (fhir) children.push({ ...fhir, depth: 1 });
+  const typ = o.typologiesRow?.href ? typologiesChild(o.siteAbs, o.toRoot, o.owner, o.typologiesRow) : undefined;
+  if (typ) children.push(typ);
   const base: NavItem = o.schemasRow ? { ...o.schemasRow } : { label: DATA_MODELS_LABEL, glyphPath: DATA_MODELS_GLYPH };
   delete base.note;
   return {
@@ -136,15 +146,35 @@ export function dataModelsRow(o: DataModelsOptions): NavItem | undefined {
 }
 
 /**
+ * The graph-typologies row as a child of the folder: its whole-graph page when
+ * the site holds one, with a row per layer published under it, own layer first.
+ */
+function typologiesChild(siteAbs: string, toRoot: string, owner: string, row: NavItem): NavItem {
+  const pages = schemaPagesOf(siteAbs, toRoot, row.href!);
+  const { note: _note, children: _kids, fold: _fold, ...rest } = row;
+  if (pages === undefined) return { ...rest, depth: 1 };
+  const layers = [...pages.layers.filter((l) => l === owner), ...pages.layers.filter((l) => l !== owner)];
+  return {
+    ...rest,
+    depth: 1,
+    href: `${toRoot}/${pages.route}`,
+    ...(layers.length > 1
+      ? { children: layers.map((l) => ({ label: l, href: `${toRoot}/${pages.route}${l}/`, depth: 2 })), fold: `${layers.length} layers` }
+      : {}),
+  };
+}
+
+/**
  * The rows with the Data Models folder in place of the layer's `schemas` row
  * (or added, when only an IG render supplies it), sorted as `declaredGraphs`
  * sorts. Unchanged when {@link dataModelsRow} finds nothing.
  */
 export function withDataModelsFolder(rows: readonly NavItem[], o: DataModelsOptions): NavItem[] {
   const at = o.schemasRow === undefined ? -1 : rows.indexOf(o.schemasRow);
+  const typAt = o.typologiesRow === undefined ? -1 : rows.indexOf(o.typologiesRow);
   const row = dataModelsRow(o);
   if (row === undefined) return [...rows];
-  const out = rows.filter((_, i) => i !== at && rows[i]!.label !== DATA_MODELS_LABEL);
+  const out = rows.filter((_, i) => i !== at && i !== typAt && rows[i]!.label !== DATA_MODELS_LABEL);
   out.push(row);
   return out.sort((a, b) => a.label.localeCompare(b.label));
 }

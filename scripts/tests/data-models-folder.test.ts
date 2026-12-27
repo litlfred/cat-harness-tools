@@ -106,3 +106,23 @@ describe("the Data Models folder", () => {
     expect(html).toContain('href="../en/cat-harness/schemas/bootstrap/"');
   });
 });
+
+describe("graph typologies are a data model", () => {
+  const typologies: NavItem = { label: "Graph typologies", href: "../en/cat-harness/graph-typologies/qou/", kind: true };
+  const pages = [...SCHEMA_PAGES, "en/cat-harness/graph-typologies/index.html", "en/cat-harness/graph-typologies/qou/index.html", "en/cat-harness/graph-typologies/cat-harness/index.html"];
+
+  it("the typologies row moves under Data Models, with every layer published, own layer first", () => {
+    const rows = withDataModelsFolder([other, schemas, typologies], { siteAbs: site(pages), toRoot: "..", owner: "qou", schemasRow: schemas, typologiesRow: typologies });
+    expect(rows.map((r) => r.label)).toEqual(["Bibliography", DATA_MODELS_LABEL]);
+    const typ = rows[1]!.children!.find((c) => c.label === "Graph typologies")!;
+    expect(typ.href).toBe("../en/cat-harness/graph-typologies/");
+    expect(typ.children!.map((c) => c.label)).toEqual(["qou", "cat-harness"]);
+  });
+
+  it("one layer: a plain row to the whole-graph page", () => {
+    const one = pages.filter((p) => !p.includes("graph-typologies/cat-harness"));
+    const rows = withDataModelsFolder([schemas, typologies], { siteAbs: site(one), toRoot: "..", owner: "qou", schemasRow: schemas, typologiesRow: typologies });
+    const typ = rows[0]!.children!.find((c) => c.label === "Graph typologies")!;
+    expect(typ.children).toBeUndefined();
+  });
+});

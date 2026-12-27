@@ -502,6 +502,7 @@ export function declaredGraphs(
   // finding 6. Read from the same `harness.json` as the rows' hrefs.
   const who = harnessName ?? instanceDirName;
   let schemasRow: NavItem | undefined;
+  let typologiesRow: NavItem | undefined;
   for (const entry of d.directories ?? []) {
     for (const kind of entry.graphTypologies ?? []) {
       if (seen.has(kind)) continue;
@@ -526,12 +527,13 @@ export function declaredGraphs(
         ...(note ? { note } : {}),
       };
       if (kind === "schemas") schemasRow = row;
+      if (kind === "typologies") typologiesRow = row;
       out.push(row);
     }
   }
   const sorted = out.sort((a, b) => a.label.localeCompare(b.label));
   if (dataModels === undefined) return sorted;
-  return withDataModelsFolder(sorted, { ...dataModels, owner: instanceDirName, ...(schemasRow ? { schemasRow } : {}) });
+  return withDataModelsFolder(sorted, { ...dataModels, owner: instanceDirName, ...(schemasRow ? { schemasRow } : {}), ...(typologiesRow ? { typologiesRow } : {}) });
 }
 
 /**

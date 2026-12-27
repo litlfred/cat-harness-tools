@@ -1500,11 +1500,76 @@ export function siteSections(pages: readonly NavItem[], folders: readonly NavIte
   const views: NavItem[] = [];
   const processes: NavItem[] = [];
   for (const p of pages) {
-    if (p.label === RAIL_SECTION_LABELS.documents) documents.push(...(p.children?.length ? p.children : [p]));
-    else if (isProcessRow(p)) processes.push(p);
+    if (p.label === RAIL_SECTION_LABELS.documents) {
+      // A visualiser listed among the documents is a view of the graph, and
+      // joins the Folders (owner, 2026-12-03); the papers stay.
+      for (const d of p.children?.length ? p.children : [p]) (isVisualiserRow(d) ? views : documents).push(d);
+    } else if (isProcessRow(p)) processes.push(p);
     else views.push(p);
   }
-  return { documents, folders: [...folders, ...views], processes };
+  // ONE ROW PER PLACE (owner, 2026-12-27: *"why things not under folders in
+  // LHS navbar"*, *"too processes in navbar.. needs cleanup"*). The Pages tree
+  // repeats what the other sections already hold: each translated copy of a
+  // paper the Documents row lists, and a Bibliography or Glossary page beside
+  // the folder row of the same name. Each is dropped, or folded into the row
+  // it repeats, so a reader meets every place once, in its section.
+  const docKeys = new Set(documents.map(placeKey).filter((k): k is string => k !== undefined));
+  // A folder row leads its duplicates: it carries the kind's mark.
+  const folderRows: NavItem[] = [];
+  const processFolders: NavItem[] = [];
+  for (const f of folders) (isProcessRow(f) ? processFolders : folderRows).push(f);
+  const merged = [...folderRows];
+  for (const v of views) {
+    const k = placeKey(v);
+    if (k !== undefined && docKeys.has(k)) continue;
+    const i = merged.findIndex((f) => sameLabel(f, v) || (k !== undefined && placeKey(f) === k));
+    if (i < 0) {
+      merged.push(v);
+      continue;
+    }
+    // The page is the section's landing (it has the children); the folder row
+    // keeps its own mark and description.
+    const f = merged[i]!;
+    merged[i] = v.children?.length
+      ? { ...f, ...(v.href !== undefined ? { href: v.href } : {}), children: v.children, ...(v.fold !== undefined ? { fold: v.fold } : {}) }
+      : f;
+  }
+  return {
+    documents,
+    folders: merged.sort((a, b) => a.label.localeCompare(b.label)),
+    processes: uniqueRows([...processFolders, ...processes]),
+  };
+}
+
+/** Is this row a visualiser page (its label or address says so)? */
+const isVisualiserRow = (i: NavItem): boolean =>
+  /visuali[sz]er/i.test(i.label) || (i.href !== undefined && /(^|\/)visuali[sz]er(\/|$)/.test(i.href.split(/[?#]/)[0]!));
+
+/**
+ * Where a row goes, with what does not change the place taken out: the query,
+ * the fragment, a trailing `index.html` and a two-letter language segment, so
+ * `/zh/qou/` and `/en/qou/index.html` are one place.
+ */
+export function placeKey(i: NavItem): string | undefined {
+  if (i.href === undefined) return undefined;
+  return i.href
+    .split(/[?#]/)[0]!
+    .replace(/index\.html$/, "")
+    .replace(/\/(?:ar|de|en|es|fr|hi|it|ja|ko|pt|ru|zh)(?=\/)/, "")
+    .replace(/\/+$/, "/");
+}
+
+const sameLabel = (a: NavItem, b: NavItem): boolean => a.label.trim().toLowerCase() === b.label.trim().toLowerCase();
+
+/** The rows with the second of any two that go to one place, or carry one name, left out. */
+function uniqueRows(rows: readonly NavItem[]): NavItem[] {
+  const out: NavItem[] = [];
+  for (const r of rows) {
+    const k = placeKey(r);
+    if (out.some((o) => sameLabel(o, r) || (k !== undefined && placeKey(o) === k))) continue;
+    out.push(r);
+  }
+  return out;
 }
 
 /** {@link siteSections} as navbar groups, empty ones left out. */
