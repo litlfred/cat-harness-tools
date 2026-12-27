@@ -902,6 +902,11 @@ export interface ProseBlock extends OptionalLabelBlockBase {
    * `kind:` prefix, unlike every other labelled block.
    */
   label?: string;
+  /**
+   * Optional Lean declaration the prose leans on, e.g. a worked example whose
+   * algebra is ring-checked. Prose makes no claim of its own; this only links.
+   */
+  lean?: LeanRef;
 }
 
 // ── Display math / equations ─────────────────────────────────────
