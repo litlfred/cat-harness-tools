@@ -26,12 +26,12 @@ const REAL = {
   ],
 };
 
-function page(body: string, fetched: Record<string, unknown> = {}, cfg: Record<string, unknown> = { repo: "o/r", branch: "b" }) {
+function page(body: string, fetched: Record<string, unknown> = {}, cfg: Record<string, unknown> = { repo: "o/r", branch: "b" }, head = "") {
   const w = new HD!.Window({ url: "https://example.test/en/doc/" });
   const d = w.document;
   d.body.innerHTML = `<div class="main-content"><div class="fa-block"><p><a id="def:x"></a>` +
     compactActionsHtml({ label: "def:x", source: "folio/p/c/x.md" }) + `</p>${body}</div></div>`;
-  d.head.innerHTML = `<script type="application/json" id="fa-edit-cfg">${JSON.stringify(cfg)}</script>`;
+  d.head.innerHTML = `<script type="application/json" id="fa-edit-cfg">${JSON.stringify(cfg)}</script>` + head;
   const seen: string[] = [];
   const fetch = (u: string) => {
     seen.push(String(u));
@@ -73,6 +73,60 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     expect(b.classList.contains("ba-trigger")).toBe(false);
     b.click();
     expect(d.querySelector(".fa-block-panel .bp-tab[aria-selected=true], .fa-block-panel .bp-tab.on")?.textContent ?? d.querySelector(".fa-block-panel")!.textContent).toContain("Refs");
+  });
+
+  // 🐞 Bugs and work items (owner, 2026-12-27): the site names a
+  // folio-block-work-items/v1 file; a block with open items gets a counted
+  // badge under the ⋮ and a Bugs pane linking each item's page.
+  const WORK_META = `<meta name="fa-block-work-src" content="/assets/work-items/blocks.json">`;
+  const WORK = {
+    $schema: "folio-block-work-items/v1",
+    board: "../../en/beans/",
+    blocks: {
+      "def:x": [
+        { id: "p-bug1", title: "Wrong sign", type: "bug", status: "todo", priority: "high", link: "target", page: "p-bug1/" },
+        { id: "p-t1", title: "Tidy the proof", type: "task", status: "in-progress", priority: "normal", link: "mention", page: "p-t1/" },
+      ],
+    },
+  };
+  test("a block with open work items gets a 🐞 badge with their number, which opens the Bugs pane", async () => {
+    const { w, d, box } = page("<p>Text.</p>", { "https://example.test/assets/work-items/blocks.json": WORK }, undefined, WORK_META);
+    await settle(w);
+    const b = box.querySelector(":scope > .ba-work") as unknown as HTMLElement;
+    expect(b).not.toBeNull();
+    expect(b.querySelector(".ba-wn")!.textContent).toBe("2");
+    expect(b.dataset.bugs).toBe("1");
+    expect(b.getAttribute("aria-label")).toBe("Work items: 2 open (1 bug)");
+    expect(b.classList.contains("ba-trigger")).toBe(false);
+    b.click();
+    await settle(w);
+    const panel = d.querySelector(".fa-block-panel")!;
+    expect(Array.from(panel.querySelectorAll(".bp-tab")).some((t) => t.textContent!.includes("Bugs"))).toBe(true);
+    const links = Array.from(panel.querySelectorAll(".bp-work a")).map((a) => (a as unknown as HTMLAnchorElement).href);
+    expect(links).toContain("https://example.test/en/beans/p-bug1/");
+    expect(links).toContain("https://example.test/en/beans/p-t1/");
+    expect(panel.textContent).toContain("One open bug about this block");
+  });
+
+  test("a panel already open when the file arrives gains the badge and the Bugs tab (the wide-screen dock)", async () => {
+    const { w, d, box } = page("<p>Text.</p>", { "https://example.test/assets/work-items/blocks.json": WORK }, undefined, WORK_META);
+    (box.querySelector(".ba-trigger") as unknown as HTMLElement).click();
+    await settle(w);
+    expect(box.querySelector(":scope > .ba-work")).not.toBeNull();
+    const tabs = Array.from(d.querySelectorAll(".fa-block-panel .bp-tab")).map((t) => t.textContent);
+    expect(tabs.some((t) => t!.includes("Bugs"))).toBe(true);
+  });
+
+  test("no work-items file, or none for the block, is no badge and no Bugs pane", async () => {
+    const none = page("<p>Text.</p>", {}, undefined, WORK_META);
+    await settle(none.w);
+    expect(none.box.querySelector(":scope > .ba-work")).toBeNull();
+    const other = page("<p>Text.</p>", { "https://example.test/assets/work-items/blocks.json": { ...WORK, blocks: { "def:y": WORK.blocks["def:x"] } } }, undefined, WORK_META);
+    await settle(other.w);
+    expect(other.box.querySelector(":scope > .ba-work")).toBeNull();
+    const nometa = page("<p>Text.</p>");
+    await settle(nometa.w);
+    expect(nometa.seen.some((u) => u.includes("work-items"))).toBe(false);
   });
 
   test("a block that cites nothing has no book badge", () => {
