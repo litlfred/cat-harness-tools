@@ -135,6 +135,74 @@ export function poResolveContext(folioRoot: string): PoResolveContext {
   };
 }
 
+// ── Layered translations ────────────────────────────────────────
+
+/**
+ * A map that reads through to `base` and stores only what differs from it.
+ *
+ * A block's translations are its document's plus its own. Copying the
+ * document's into every block's map held one catalogue per block: 7 GB for
+ * each language of a 6,600-block paper. The base is shared, not copied, so it
+ * must not change once a map is laid over it. Entries cannot be deleted.
+ */
+export class OverlayMap<K, V> extends Map<K, V> {
+  readonly #base: ReadonlyMap<K, V>;
+
+  constructor(base: ReadonlyMap<K, V>) {
+    super();
+    this.#base = base;
+  }
+
+  override get(key: K): V | undefined {
+    return super.has(key) ? super.get(key) : this.#base.get(key);
+  }
+
+  override has(key: K): boolean {
+    return super.has(key) || this.#base.has(key);
+  }
+
+  override set(key: K, value: V): this {
+    if (!super.has(key) && this.#base.has(key) && this.#base.get(key) === value) return this;
+    return super.set(key, value);
+  }
+
+  override delete(_key: K): boolean {
+    throw new Error("OverlayMap: an entry cannot be deleted");
+  }
+
+  override clear(): void {
+    throw new Error("OverlayMap: entries cannot be deleted");
+  }
+
+  override get size(): number {
+    let n = this.#base.size;
+    for (const k of super.keys()) if (!this.#base.has(k)) n++;
+    return n;
+  }
+
+  /** The base's entries in its order, each with this map's value, then this map's own. */
+  override *entries(): MapIterator<[K, V]> {
+    for (const [k, v] of this.#base) yield [k, super.has(k) ? super.get(k)! : v];
+    for (const [k, v] of super.entries()) if (!this.#base.has(k)) yield [k, v];
+  }
+
+  override *keys(): MapIterator<K> {
+    for (const [k] of this.entries()) yield k;
+  }
+
+  override *values(): MapIterator<V> {
+    for (const [, v] of this.entries()) yield v;
+  }
+
+  override [Symbol.iterator](): MapIterator<[K, V]> {
+    return this.entries();
+  }
+
+  override forEach(fn: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown): void {
+    for (const [k, v] of this.entries()) fn.call(thisArg, v, k, this);
+  }
+}
+
 // ── Resolution ──────────────────────────────────────────────────
 
 /**
