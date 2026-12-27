@@ -39,7 +39,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "path";
 import type { Block, Chapter, Paper, Section } from "../schemas/types.ts";
 import { isSectionRef } from "../adapters/manifest-entries";
 import { kindHeading } from "../schemas/content/translation.ts";
-import { type LeanOf, leanIndex, qualifyProofHeading } from "./proof-qualifier.ts";
+import { type LeanOf, leanIndex, proofTitleTail, qualifyProofHeading, splitProof } from "./proof-qualifier.ts";
 import { mergePoSources, OverlayMap, poResolveContext, resolvePoSources } from "./po-resolve";
 import { injectMarkdown, parsePo, translateBlockFields, translateManifestText } from "./po-inject";
 import { dmnRefusalNote, placeDmnTable, renderDmnFile, type BlockRef, type BlockRefs } from "./render-dmn-table";
@@ -304,6 +304,15 @@ export function renderBlockMarkdown(
   if (heading && !NUMBERED_KINDS.has(block.kind)) {
     const prose = substituteValuesInMarkdown(resolveLiquidValues(mdContent)).trim();
     const body = entry.dmnTable ? placeDmnTable(prose, entry.dmnTable) : prose;
+    if ((block.kind as string) === "proof") {
+      // One "Proof" and one end mark (proof-qualifier.ts): the page draws the
+      // mark after the proof card, so text below the author's mark follows it.
+      const { proof, after } = splitProof(body);
+      const tail = proofTitleTail(title, rawHeading);
+      const colon = tail.startsWith(": ");
+      const card = structuredBlockMarkdown(block, colon ? `${heading}:` : heading, tail.replace(/^: |^ /, "") || undefined, caption, proof, lines);
+      return after ? `${card}\n\n${after}` : card;
+    }
     return structuredBlockMarkdown(block, heading, title, caption, body, lines);
   }
   if (heading) {
