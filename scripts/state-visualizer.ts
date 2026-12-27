@@ -361,6 +361,11 @@ interface StateGraph {
  * of the line, which is what a greedy match would do.
  */
 export function describe(text: string): string {
+  return esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+/** {@link describe}, with each code span that names a real path linked to its source. */
+export function describeLinked(text: string): string {
   return esc(text).replace(/`([^`]+)`/g, (_, t: string) => sourceCode(unesc(t)));
 }
 
@@ -720,7 +725,7 @@ function registry(graphs: StateGraph[], current: string): string {
       : `<a href="../${esc(g.vis)}/">${esc(g.id)}</a>`;
     return `  <li class="sv-item${here ? " is-here" : ""}">
     <h3>${name} <span class="sv-tag is-${g.state}">${g.state}</span></h3>
-    <p>${g.description ? describe(g.description) : esc(g.path)}</p>
+    <p>${g.description ? describeLinked(g.description) : sourceCode(g.path)}</p>
   </li>`;
   }).join("\n");
   return `<h2 class="sv-h2">State graphs this harness declares</h2>
@@ -1389,7 +1394,7 @@ export function sharedKindsSection(registry: GraphTypologyRegistry = defaultGrap
       // The declaring layer's NAME, never the file path it was read from: a
       // build machine's absolute path means nothing on the published page.
       const tier = graphTypologyLayer(kind, def);
-      const from = declaringInstanceOf(def)?.name ?? (tier === "harness" ? "cat-harness" : tier === "core" ? "folio-assistant-core" : tier);
+      const from = declaringInstanceOf(def)?.name ?? (tier === "harness" ? "cat-harness" : `the ${tier} layer`);
       return { kind, title: def.title ?? kind, holds: def.holds, from, summary: def.summary ?? "", href: kindSourceHref(registry, kind) };
     })
     .sort((a, b) => a.title.localeCompare(b.title));

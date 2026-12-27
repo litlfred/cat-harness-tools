@@ -3,7 +3,7 @@
 // source, and anything that is not really there stays plain.
 import { describe, expect, it } from "bun:test";
 import { sourceLink } from "../gen-harness-pages.ts";
-import { describe as describeText, sourceCode } from "../state-visualizer.ts";
+import { describeLinked as describeText, sourceCode } from "../state-visualizer.ts";
 
 describe("visualiser links", () => {
   it("a folder path links to the layer's repository at the pinned commit", () => {
