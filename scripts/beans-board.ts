@@ -49,7 +49,7 @@
  * Usage:
  *   bun run cat-harness-tools/scripts/beans-board.ts --repo <checkout> --out <site>/beans \
  *     [--harness <cat-harness dir>] [--repo-web https://github.com/<o>/<r>] \
- *     [--title "<heading>"] [--inline-bodies]
+ *     [--title "<heading>"] [--inline-bodies] [--blocks-out <site>/assets/work-items/blocks.json]
  *
  * ## Bean pages are THIN (owner, 2026-12-13)
  *
@@ -69,7 +69,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { blockWorkItems } from "./lib/block-work-items.ts";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { detectRepoUrl } from "../src/core/git-refs.js";
 import { readBeans } from "./beans.js";
@@ -1042,9 +1043,24 @@ async function main(): Promise<void> {
     const refs: BeanRefs = { $schema: "folio-bean-refs/v1", beans: doc.items.map((i) => i.id).sort(), files: resolved };
     writeFileSync(join(out, BEAN_ASSETS.refs), JSON.stringify(refs) + "\n");
   }
+  // The open work items about each content block, for the block panel's 🐞
+  // pane and badge (owner, 2026-12-27). Written where the site chrome looks
+  // (`--blocks-out`), with the board's place relative to it.
+  const blocksOut = arg("blocks-out");
+  let workBlocks = 0;
+  if (blocksOut) {
+    const file = resolve(blocksOut);
+    const board = relative(dirname(file), resolve(out)).split(sep).join("/");
+    const work = blockWorkItems(index.beans, board ? `${board}/` : "");
+    workBlocks = Object.keys(work.blocks).length;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(work) + "\n");
+  }
   const open = beans.filter((b) => b.status === "todo" || b.status === "in-progress" || b.status === "draft").length;
   console.log(
-    `beans-board: ${beans.length} bean(s) (${open} open), ${index.edges.length} block edge(s) -> ${join(out, "index.html")}`,
+    `beans-board: ${beans.length} bean(s) (${open} open), ${index.edges.length} block edge(s)` +
+      (blocksOut ? `, ${workBlocks} content block(s) with open work items -> ${blocksOut}` : "") +
+      ` -> ${join(out, "index.html")}`,
   );
 }
 
