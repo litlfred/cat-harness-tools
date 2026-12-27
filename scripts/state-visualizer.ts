@@ -172,7 +172,7 @@ import {
   withViewers,
 } from "./viewer-declarations.js";
 import { HARNESS_ROOT } from "./lib/roots.ts";
-import { defaultGraphTypologies, graphTypologyLayer, type GraphTypologyRegistry } from "../schemas/kg/graph-typology-registry.js";
+import { declaringInstanceOf, defaultGraphTypologies, graphTypologyLayer, type GraphTypologyRegistry } from "../schemas/kg/graph-typology-registry.js";
 import { overlayPath, writePathOf } from "./lib/layer-output.ts";
 import { wrapRaw } from "./lib/liquid-raw.ts";
 import { siteTarget } from "./lib/site-target.ts";
@@ -1321,7 +1321,10 @@ export function sharedKindsSection(registry: GraphTypologyRegistry = defaultGrap
     .names()
     .map((kind) => {
       const def = registry.get(kind)!;
-      const from = registry.declaredBy(kind) ?? graphTypologyLayer(kind, def);
+      // The declaring layer's NAME, never the file path it was read from: a
+      // build machine's absolute path means nothing on the published page.
+      const tier = graphTypologyLayer(kind, def);
+      const from = declaringInstanceOf(def)?.name ?? (tier === "harness" ? "cat-harness" : tier === "core" ? "folio-assistant-core" : tier);
       return { kind, title: def.title ?? kind, holds: def.holds, from, summary: def.summary ?? "" };
     })
     .sort((a, b) => a.title.localeCompare(b.title));
