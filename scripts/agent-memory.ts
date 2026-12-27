@@ -1270,7 +1270,7 @@ export function processTagWarning(where: string, ids: readonly string[]): string
     `⚠ ${where}: ${ids.length} memory entr${ids.length === 1 ? "y names" : "ies name"} no process ` +
     "(`processes` and `tasks` both empty), so no task reads " +
     `${ids.length === 1 ? "it" : "them"}: ${shown}${more}. ` +
-    "Tag each with the process it gives context to (skill memory-by-process). Warning only."
+    "Tag each with the process it gives context to (skill agent-memory, section Scoped by process). Warning only."
   );
 }
 
