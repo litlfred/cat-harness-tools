@@ -64,6 +64,8 @@ export interface RailRow {
   note?: string;
   description?: string;
   children?: RailRow[];
+  /** The rail's fold summary for the children (`"3 data models"`), when it folds them. */
+  fold?: string;
 }
 
 /** The shared rail data, as far as this page reads it. */
@@ -102,7 +104,13 @@ function rowLi(r: RailRow, why?: string): string {
   const desc = r.description ? ` <span class="fa-landing-desc">— ${esc(r.description)}</span>` : "";
   const label = r.href ? `<a href="${esc(fromRoot(r.href))}">${esc(r.label)}</a>` : esc(r.label);
   const note = !r.href && (why ?? r.note) ? ` <em class="fa-landing-note">(${esc(why ?? r.note!)})</em>` : "";
-  return `<li>${label}${note}${desc}</li>`;
+  // A folder row with rows of its own (the Data Models folder's harnesses,
+  // owner 2026-12-27) lists them behind a toggle, as `byType` does a type's pages.
+  const kids = (r.children ?? []).filter((k) => k.href);
+  const sub = kids.length
+    ? ` <details class="fa-landing-type"><summary>${esc(r.fold ?? `${kids.length} ${kids.length === 1 ? "entry" : "entries"}`)}</summary><ul>${kids.map((k) => rowLi(k)).join("")}</ul></details>`
+    : "";
+  return `<li>${label}${note}${desc}${sub}</li>`;
 }
 
 /**

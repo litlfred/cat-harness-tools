@@ -72,6 +72,29 @@ describe("landing sections", () => {
     expect(hidden).toContain("no viewer yet");
   });
 
+  it("list a folder's own rows under it, as the Data Models folder lists each harness (owner, 2026-12-27)", () => {
+    const { rest } = landingSections({
+      ...base,
+      rail: {
+        links: [
+          {
+            label: "Data Models",
+            href: "@fa-rail-to-root@/en/cat-harness/schemas/",
+            fold: "2 data models",
+            children: [
+              { label: "x", href: "@fa-rail-to-root@/en/cat-harness/schemas/x/" },
+              { label: "FHIR logical models", href: "@fa-rail-to-root@/ig/artifacts.html#structures-logical-models" },
+            ],
+          },
+        ],
+      },
+    });
+    const folders = rest.slice(rest.indexOf('id="folders"'), rest.indexOf('id="processes"'));
+    expect(folders).toContain('<a href="en/cat-harness/schemas/">Data Models</a> <details class="fa-landing-type"><summary>2 data models</summary>');
+    expect(folders).toContain('<a href="en/cat-harness/schemas/x/">x</a>');
+    expect(folders).toContain('<a href="ig/artifacts.html#structures-logical-models">FHIR logical models</a>');
+  });
+
   it("put the tools page with the processes and never repeat a document as a view", () => {
     const { rest } = landingSections({
       ...base,
