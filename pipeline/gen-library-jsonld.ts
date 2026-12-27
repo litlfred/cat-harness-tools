@@ -106,6 +106,7 @@ import type { SourceLicence } from "../schemas/library/source-licence.ts";
 import { libraryAssetIri } from "../schemas/library/library-iri.ts";
 import { instanceDirectories, readDeclaration } from "../schemas/kg/cat-harness.ts";
 import {
+  readReferenceExtract,
   readTitleCandidates,
   resolveLibraryTitle,
   structureTitleCandidates,
@@ -1209,6 +1210,7 @@ function buildEntryNodesAtContentContext(docId: string, dir: string, locatedAt: 
     // merely repeats it can be taken for one.
     const titled = entryTitle(dir, docId, { sourceFiles: shape.title ? [shape.title] : [] }, locatedAt);
     if (!titled) return { state: "unreadable", rung };
+    const extractUse = readReferenceExtract(dir)?.use;
     return {
       state: "built",
       rung,
@@ -1218,7 +1220,13 @@ function buildEntryNodesAtContentContext(docId: string, dir: string, locatedAt: 
         // Where the headers and shape came from. The manifest points at
         // sheets and blocks; without this nothing in the graph says which
         // record produced them.
-        meta: { ...titleMeta(titled), tabular_record: record?.$schema },
+        meta: {
+          ...titleMeta(titled),
+          tabular_record: record?.$schema,
+          // What a reference extract's values may be used for (`comparison-target`:
+          // a measured value never enters a derivation or a proof).
+          ...(extractUse ? { use: extractUse } : {}),
+        },
         properties: {
           ...licenceProperties(readLicence(dir)),
           ...(librarySubgraph ? memberOf(librarySubgraph.iri) : {}),

@@ -16,6 +16,16 @@
  * layer's (`ProofBlock.sketch`); this module only reads it, so a layer that
  * has no proofs pays nothing.
  *
+ * A proof is cited when a step of it rests on an external work instead of
+ * being proved in the document, which its author records in `citedSteps`
+ * (owner, litlfred/qou, 2026-12-27: "if a proof has an external citation then
+ * needs appropriate tagging like Proof (cited)"). A `\cite` in the text does
+ * not say this: a proof also cites for background or credit.
+ *
+ * This module also decides where a proof starts and ends (`splitProof`) and how its
+ * title joins its heading (`proofTitleTail`), so that every render prints one
+ * "Proof" and one end mark.
+ *
  * @module cat-harness-tools/pipeline/proof-qualifier
  */
 
@@ -52,19 +62,75 @@ export function leanIndex(blocks: ReadonlyMap<string, { block: unknown }>): Lean
   return of;
 }
 
-/** The qualifiers a proof's heading carries, in order: "sketch", "Lean verified". */
+/** The qualifiers a proof's heading carries, in order: "sketch", "cited", "Lean verified". */
 export function proofQualifiers(block: unknown, leanOf?: LeanOf): string[] {
-  const b = block as { kind?: string; sketch?: unknown; of?: unknown; lean?: LeanStatus } | undefined;
+  const b = block as { kind?: string; sketch?: unknown; citedSteps?: unknown; of?: unknown; lean?: LeanStatus } | undefined;
   if (!b || b.kind !== "proof") return [];
   const out: string[] = [];
   if (b.sketch === true) out.push("sketch");
+  if (Array.isArray(b.citedSteps) && b.citedSteps.length > 0) out.push("cited");
   const verified = isLeanVerified(b.lean) || (typeof b.of === "string" && isLeanVerified(leanOf?.(b.of)));
   if (verified) out.push("Lean verified");
   return out;
 }
 
-/** `Proof` → `Proof (sketch)`, `Proof (Lean verified)` or `Proof (sketch; Lean verified)`. */
+/** `Proof` → `Proof (sketch)`, `Proof (cited)`, `Proof (sketch; Lean verified)`, and so on. */
 export function qualifyProofHeading(heading: string, block: unknown, leanOf?: LeanOf): string {
   const q = proofQualifiers(block, leanOf);
   return q.length ? `${heading} (${q.join("; ")})` : heading;
+}
+
+/**
+ * What a proof's title adds after the printed heading, separator included:
+ * `Proof of the bound` → ` of the bound`, `Proof: the bound` → `: the bound`,
+ * `The bound` → `: The bound`, `Proof` → ``. The heading already says "Proof"
+ * (or `heading`, its translation), so the title does not say it again.
+ */
+export function proofTitleTail(title: string | undefined, heading = "Proof"): string {
+  const t = (title ?? "").trim();
+  if (!t) return "";
+  for (const word of [heading, "Proof"]) {
+    if (!word || t.slice(0, word.length).toLowerCase() !== word.toLowerCase()) continue;
+    const rest = t.slice(word.length);
+    if (/^[\p{L}\p{N}-]/u.test(rest)) continue; // "Proofs", "Proof-theoretic"
+    const m = /^\s*[:.\u2014]\s*(.*)$/s.exec(rest);
+    if (m) return m[1] ? `: ${m[1]}` : "";
+    return rest.trim() ? ` ${rest.trim()}` : "";
+  }
+  return `: ${t}`;
+}
+
+/** An end-of-proof mark on its own: `$\square$`, `$\blacksquare$`, `$\qed$`, `$\Box$`, `□`, `∎`. */
+const END_MARK = String.raw`(?:\$(?:\\q?quad|\\[,;:! ]|\s)*\\(?:square|blacksquare|qed|Box)\s*\$|[\u25A1\u220E])`;
+/** The mark ends the text, possibly inside closing emphasis: `*… $\square$*`. */
+const MARK_AT_END = new RegExp(String.raw`\s*${END_MARK}(\**)\s*$`);
+/** The mark is the last thing in a closing formula: `… = 0. \qquad\square$` or `…\square\n$$`. */
+const MARK_IN_LAST_FORMULA = /(?:\\(?:qquad|quad|hfill|[,;:! ])|~|\s)*\\(?:square|blacksquare|qed)(\s*)(\${1,2})\s*$/;
+/** The mark ends a sentence and more text follows: a remark or an erratum after the proof. */
+const MARK_THEN_TEXT = new RegExp(String.raw`(?<=[.!?)*$:}\]]|\n)[ \t]*${END_MARK}(?=[ \t]*(?:\n|[ \t][\p{Lu}*(]))`, "gu");
+
+/** The author's own "**Proof.**" at the head of the text, which the heading already says. */
+const LEAD_PROOF = /^\s*(\*{1,2}|_)Proof[.:]\1\s*/;
+
+/**
+ * A proof's Markdown without a leading "**Proof.**", split at the author's
+ * end-of-proof mark. `proof` carries
+ * no mark, because the render draws one where the proof ends; `after` is what
+ * the author wrote below the mark, which is not part of the proof. With no
+ * mark, all of it is the proof. When there are several marks the last one ends
+ * the proof, and the earlier ones, which close its parts, stay.
+ */
+export function splitProof(md: string): { proof: string; after: string } {
+  const text = md.replace(LEAD_PROOF, "").trimEnd();
+  const end = MARK_AT_END.exec(text);
+  if (end) return { proof: text.slice(0, end.index).trimEnd() + (end[1] ?? ""), after: "" };
+  const formula = MARK_IN_LAST_FORMULA.exec(text);
+  // `\sum_\square$` is the symbol, not the mark.
+  if (formula && !/[_^{(]$/.test(text.slice(0, formula.index))) {
+    const gap = formula[1]!.includes("\n") ? "\n" : "";
+    return { proof: text.slice(0, formula.index).trimEnd() + gap + formula[2]!, after: "" };
+  }
+  const last = [...text.matchAll(MARK_THEN_TEXT)].at(-1);
+  if (!last) return { proof: text, after: "" };
+  return { proof: text.slice(0, last.index).trimEnd(), after: text.slice(last.index + last[0].length).trim() };
 }

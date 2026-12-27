@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { isLeanVerified, leanIndex, proofQualifiers, qualifyProofHeading } from "./proof-qualifier.ts";
-import { renderBlock } from "./render-latex.ts";
-import { renderSectionMarkdown } from "./render-markdown.ts";
+import { isLeanVerified, leanIndex, proofQualifiers, proofTitleTail, qualifyProofHeading, splitProof } from "./proof-qualifier.ts";
+import { markdownToLatex, renderBlock } from "./render-latex.ts";
+import { renderBlockMarkdown, renderSectionMarkdown } from "./render-markdown.ts";
 import type { Block, Section } from "../schemas/types.ts";
 
 const thmOk = { kind: "theorem", label: "thm:ok", lean: { ref: "qou:QOU.ok", validation: "leanok" } };
@@ -45,5 +45,72 @@ describe("proofQualifier", () => {
     expect(plain).toContain("\\begin{proof}\n");
     const verified = renderBlock({ kind: "proof", label: "prf:v", of: "thm:ok" } as unknown as Block, "Done.", undefined, undefined, undefined, undefined, leanIndex(blocks));
     expect(verified).toContain("\\begin{proof}[{Proof (Lean verified)}]");
+  });
+
+  test("a proof with a step that rests on an external work is cited", () => {
+    const citedSteps = [{ cite: "rosen2002", locator: "Thm 5.4" }];
+    expect(proofQualifiers({ kind: "proof", citedSteps })).toEqual(["cited"]);
+    expect(proofQualifiers({ kind: "proof", citedSteps: [] })).toEqual([]);
+    expect(proofQualifiers({ kind: "proof", cites: ["rosen2002"] })).toEqual([]);
+    expect(qualifyProofHeading("Proof", { kind: "proof", sketch: true, citedSteps, lean: { sorryFree: true } })).toBe("Proof (sketch; cited; Lean verified)");
+  });
+});
+
+describe("proofTitleTail", () => {
+  test("the title does not say Proof again", () => {
+    expect(proofTitleTail("Proof of the bound")).toBe(" of the bound");
+    expect(proofTitleTail("Proof that $a < b$")).toBe(" that $a < b$");
+    expect(proofTitleTail("Proof: The bound")).toBe(": The bound");
+    expect(proofTitleTail("The bound")).toBe(": The bound");
+    expect(proofTitleTail("Proof-theoretic strength")).toBe(": Proof-theoretic strength");
+    expect(proofTitleTail("Preuve de la borne", "Preuve")).toBe(" de la borne");
+    for (const none of [undefined, "", "Proof", "Proof."]) expect(proofTitleTail(none)).toBe("");
+  });
+
+  test("both renders print Proof once", () => {
+    const block = { kind: "proof", label: "prf:b", title: "Proof of the bound", citedSteps: [{ cite: "x" }] } as unknown as Block;
+    expect(renderBlock(block, "Done.")).toContain("\\begin{proof}[{Proof (cited) of the bound}]");
+    expect(renderBlockMarkdown({ block, mdContent: "Done." })).toContain(`<span class="fa-block-kind">Proof (cited)</span> **of the bound.** Done.`);
+    const colon = { kind: "proof", label: "prf:c", title: "Proof: The bound" } as unknown as Block;
+    expect(renderBlock(colon, "Done.")).toContain("\\begin{proof}[{Proof: The bound}]");
+    expect(renderBlockMarkdown({ block: colon, mdContent: "Done." })).toContain(`<span class="fa-block-kind">Proof:</span> **The bound.** Done.`);
+  });
+});
+
+describe("splitProof", () => {
+  const cases: Array<[name: string, md: string, proof: string, after: string]> = [
+    ["a mark after the last sentence", "So $a = b$. $\\square$\n", "So $a = b$.", ""],
+    ["a mark with its own spacing", "So $a = b$.\n$\\qquad\\blacksquare$", "So $a = b$.", ""],
+    ["a mark on its own line", "So $a = b$.\n\n∎", "So $a = b$.", ""],
+    ["a mark inside closing emphasis", "*Item 2.* *Done. $\\square$*", "*Item 2.* *Done.*", ""],
+    ["a mark in the last display", "Hence\n\n$$\na = b. \\qquad\\square\n$$", "Hence\n\n$$\na = b.\n$$", ""],
+    ["a mark in a one-line display", "Hence\n\n$$a = b. \\quad \\square$$", "Hence\n\n$$a = b.$$", ""],
+    ["a remark after the mark", "Done. $\\square$\n\n> **Erratum.** A sign.", "Done.", "> **Erratum.** A sign."],
+    ["a remark on the mark's line", "Done. $\\square$ This is Jordan's case.", "Done.", "This is Jordan's case."],
+    ["the last of several marks", "(a) Done. $\\square$\n\n(b) Done. $\\square$\n\nNote.", "(a) Done. $\\square$\n\n(b) Done.", "Note."],
+    ["no mark", "Done.", "Done.", ""],
+    ["a leading Proof", "**Proof.** Done. $\\square$", "Done.", ""],
+    ["a leading phrase that is not the bare word", "**Proof of part (1).** Done.", "**Proof of part (1).** Done.", ""],
+    ["the symbol in a formula", "The box $\\square = (i, j)$ has $\\sum_\\square$", "The box $\\square = (i, j)$ has $\\sum_\\square$", ""],
+  ];
+  for (const [name, md, proof, after] of cases) test(name, () => expect(splitProof(md)).toEqual({ proof, after }));
+
+  test("the renders put the text after the mark outside the proof", () => {
+    const block = { kind: "proof", label: "prf:b" } as unknown as Block;
+    const md = "Done. $\\square$\n\nA remark.";
+    const tex = renderBlock(block, md);
+    expect(tex).not.toContain("\\square");
+    expect(tex.indexOf("A remark.")).toBeGreaterThan(tex.indexOf("\\end{proof}"));
+    const page = renderBlockMarkdown({ block, mdContent: md });
+    expect(page).not.toContain("\\square");
+    expect(page.indexOf("A remark.")).toBeGreaterThan(page.indexOf("</div>"));
+  });
+});
+
+describe("display math spacing in LaTeX", () => {
+  test("no blank line before a display, and after it only where the author left one", () => {
+    expect(markdownToLatex("Hence\n\n$$\na = b\n$$\nwhich ends it.")).toBe("Hence\n\\[\na = b\n\\]\nwhich ends it.");
+    expect(markdownToLatex("Hence\n$$\na = b\n$$\n\nNext.")).toBe("Hence\n\\[\na = b\n\\]\n\nNext.");
+    expect(markdownToLatex("One.\n\nTwo.")).toBe("One.\n\nTwo.");
   });
 });

@@ -11,7 +11,7 @@
  * @module pipeline/render-latex
  */
 
-import { type LeanOf, leanIndex, qualifyProofHeading } from "./proof-qualifier.ts";
+import { type LeanOf, leanIndex, proofTitleTail, qualifyProofHeading, splitProof } from "./proof-qualifier.ts";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import { parse } from "@unified-latex/unified-latex-util-parse";
@@ -714,7 +714,7 @@ function childrenOf(node: MdNode): RootContent[] {
 function renderMdastNode(node: MdNode): string {
   switch (node.type) {
     case "root":
-      return renderChildren(node).join("\n\n");
+      return joinBlocks(childrenOf(node), renderChildren(node));
 
     case "paragraph":
       return renderChildren(node).join("");
@@ -1003,6 +1003,33 @@ function renderChildren(node: MdNode): string[] {
     const s = renderMdastNode(child);
     return isMathTextSeam(kids[i - 1], child) ? "\\allowbreak{}" + s : s;
   });
+}
+
+/**
+ * Join top-level blocks with blank lines, except around display math.
+ *
+ * TeX reads a blank line before `\\[` as the end of the paragraph. The display
+ * then opens an empty paragraph of its own, which adds a whole blank text line
+ * above it and none below, so a display is set tight under the sentence that
+ * leads into it. After a display, a blank line starts a new, indented
+ * paragraph; the author's own spacing decides that: text on the line right
+ * after `$$` continues the sentence.
+ */
+function joinBlocks(kids: RootContent[], rendered: string[]): string {
+  let out = "";
+  rendered.forEach((s, i) => {
+    if (i > 0) {
+      const prev = kids[i - 1]!;
+      const next = kids[i]!;
+      const prevEnd = prev.position?.end.line;
+      const nextStart = next.position?.start.line;
+      const continues =
+        prev.type === "math" && next.type === "paragraph" && prevEnd !== undefined && nextStart === prevEnd + 1;
+      out += (next.type === "math" && prev.type !== "heading") || continues ? "\n" : "\n\n";
+    }
+    out += s;
+  });
+  return out;
 }
 
 export interface MathTextSeam {
@@ -1308,14 +1335,15 @@ export function renderBlock(
       const envName = envNameOf(block.kind);
       if (!envName) throw new Error(`Unknown block kind: ${block.kind}`);
 
-      // A proof says "Proof (sketch)" / "Proof (Lean verified)" in its
-      // optional argument, which replaces amsthm's "Proof" (proof-qualifier.ts).
-      const qualified = (block.kind as string) === "proof" ? qualifyProofHeading("Proof", block, leanOf) : undefined;
-      const proofHead = qualified && qualified !== "Proof" ? qualified : undefined;
-      const blockTitle = "title" in block && block.title ? escapeLatex(block.title) : "";
-      const titleArg = proofHead
-        ? `[{${escapeLatex(proofHead)}${blockTitle ? `: ${blockTitle}` : ""}}]`
-        : blockTitle ? `[{${blockTitle}}]` : "";
+      // A proof says "Proof (sketch)" / "Proof (cited)" / "Proof (Lean
+      // verified)" in its optional argument, which replaces amsthm's "Proof",
+      // and its title follows without a second "Proof" (proof-qualifier.ts).
+      const isProof = (block.kind as string) === "proof";
+      const rawTitle = "title" in block && block.title ? block.title : "";
+      const proofHead = isProof ? qualifyProofHeading("Proof", block, leanOf) + proofTitleTail(rawTitle) : "";
+      const titleArg = isProof
+        ? proofHead === "Proof" ? "" : `[{${escapeLatex(proofHead)}}]`
+        : rawTitle ? `[{${escapeLatex(rawTitle)}}]` : "";
       lines.push(`\\begin{${envName}}${titleArg}`);
 
       // Label + margin annotation (4-icon strip in the right margin:
@@ -1351,10 +1379,13 @@ export function renderBlock(
       }
 
       // Body content
-      const body = markdownToLatex(mdContent);
-      lines.push(body);
+      // The proof environment draws the end mark, so the author's own is
+      // dropped, and text below that mark follows the environment.
+      const { proof: bodyMd, after } = isProof ? splitProof(mdContent) : { proof: mdContent, after: "" };
+      lines.push(markdownToLatex(bodyMd));
 
       lines.push(`\\end{${envName}}`);
+      if (after) lines.push("", markdownToLatex(after));
       break;
     }
   }
