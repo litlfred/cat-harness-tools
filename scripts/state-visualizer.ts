@@ -172,6 +172,7 @@ import {
   withViewers,
 } from "./viewer-declarations.js";
 import { HARNESS_ROOT } from "./lib/roots.ts";
+import { defaultGraphTypologies, graphTypologyLayer, type GraphTypologyRegistry } from "../schemas/kg/graph-typology-registry.js";
 import { overlayPath, writePathOf } from "./lib/layer-output.ts";
 import { wrapRaw } from "./lib/liquid-raw.ts";
 import { siteTarget } from "./lib/site-target.ts";
@@ -1292,7 +1293,7 @@ export function registryTable(rows: readonly RegistryRow[]): string {
  * draws (the registry kinds are not state): the list of instances, so the
  * "every instance's …" link from each layer page has somewhere to go.
  */
-export function instanceHubPage(vis: { id: string; title?: string }, subjects: readonly InstanceSubject[]): string {
+export function instanceHubPage(vis: { id: string; title?: string }, subjects: readonly InstanceSubject[], extra = ""): string {
   const title = vis.title ?? vis.id;
   const items = subjects.map((s) => `<li><a href="${esc(s.name)}/">${esc(s.name)}</a> · <code>${esc(s.path)}</code></li>`).join("");
   return page({
@@ -1301,8 +1302,37 @@ export function instanceHubPage(vis: { id: string; title?: string }, subjects: r
     body:
       `<h1 id="${esc(vis.id)}">${esc(title)}</h1>` +
       `<p class="sv-sub">One page per instance in this checkout holding a directory of this kind.</p>` +
-      `<ul class="sv-list">${items}</ul>`,
+      `<ul class="sv-list">${items}</ul>` +
+      extra,
   });
+}
+
+/**
+ * Every folder kind the registry knows, for the typologies hub: the shared
+ * kinds the platform layers define, which no layer's own `typologies/`
+ * directory holds, beside the ones a layer declares itself. Owner,
+ * 2026-12-27: *"so all harnessed folders use it? like folio/ and uploads/"*,
+ * then *"show shared."* — the layer pages list only a layer's own few, so the
+ * kinds a reader actually meets (`folio`, `uploads`, `schemas` …) were on no
+ * page at all.
+ */
+export function sharedKindsSection(registry: GraphTypologyRegistry = defaultGraphTypologies): string {
+  const rows = registry
+    .names()
+    .map((kind) => {
+      const def = registry.get(kind)!;
+      const from = registry.declaredBy(kind) ?? graphTypologyLayer(kind, def);
+      return { kind, title: def.title ?? kind, holds: def.holds, from, summary: def.summary ?? "" };
+    })
+    .sort((a, b) => a.title.localeCompare(b.title));
+  const tr = rows
+    .map((r) => `<tr><td>${esc(r.title)}</td><td><code>${esc(r.kind)}</code></td><td>${esc(r.holds)}</td><td>${esc(r.from)}</td><td>${esc(r.summary)}</td></tr>`)
+    .join("");
+  return (
+    `<h2 class="sv-h2" id="all-kinds">Every folder kind — ${rows.length}</h2>` +
+    `<p class="sv-sub">Each folder a harness declares names one of these kinds. Most are shared: defined once in a platform layer and used by every harness.</p>` +
+    `<div style="overflow-x:auto"><table class="sv-table"><thead><tr><th>kind</th><th>id</th><th>holds</th><th>defined by</th><th>summary</th></tr></thead><tbody>${tr}</tbody></table></div>`
+  );
 }
 
 /**
@@ -3423,7 +3453,7 @@ for (const { v, harness: vh, hosted } of perInstance) {
   // its own route, which the site-coverage gate refuses (dth-hrh, 2026-10-15).
   if (drawsInstanceHub(kinds, !hosted && graphs.some((g) => g.vis === v.id), found.subjects.length)) {
     if (!hosted) hubs.push(v.id);
-    if (!(check && hosted)) emit(join(pageDirFor(v.id), "index.html"), withRenderedByFrontMatter(instanceHubPage(v, subjects), VIEWER_TOOL));
+    if (!(check && hosted)) emit(join(pageDirFor(v.id), "index.html"), withRenderedByFrontMatter(instanceHubPage(v, subjects, kinds.includes("typologies") ? sharedKindsSection() : ""), VIEWER_TOOL));
   }
   const parent = pageDirFor(v.id);
   // Every store's beans by process on one page, beside the store pages

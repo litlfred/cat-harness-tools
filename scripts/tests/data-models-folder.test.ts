@@ -15,6 +15,7 @@ import {
   DATA_MODELS_LABEL,
   FHIR_LOGICAL_MODELS_ANCHOR,
   FHIR_LOGICAL_MODELS_LABEL,
+  FOLDER_KINDS_LABEL,
   dataModelsRow,
   schemaPagesOf,
   withDataModelsFolder,
@@ -114,7 +115,7 @@ describe("graph typologies are a data model", () => {
   it("the typologies row moves under Data Models, with every layer published, own layer first", () => {
     const rows = withDataModelsFolder([other, schemas, typologies], { siteAbs: site(pages), toRoot: "..", owner: "qou", schemasRow: schemas, typologiesRow: typologies });
     expect(rows.map((r) => r.label)).toEqual(["Bibliography", DATA_MODELS_LABEL]);
-    const typ = rows[1]!.children!.find((c) => c.label === "Graph typologies")!;
+    const typ = rows[1]!.children!.find((c) => c.label === FOLDER_KINDS_LABEL)!;
     expect(typ.href).toBe("../en/cat-harness/graph-typologies/");
     expect(typ.children!.map((c) => c.label)).toEqual(["qou", "cat-harness"]);
   });
@@ -122,7 +123,16 @@ describe("graph typologies are a data model", () => {
   it("one layer: a plain row to the whole-graph page", () => {
     const one = pages.filter((p) => !p.includes("graph-typologies/cat-harness"));
     const rows = withDataModelsFolder([schemas, typologies], { siteAbs: site(one), toRoot: "..", owner: "qou", schemasRow: schemas, typologiesRow: typologies });
-    const typ = rows[0]!.children!.find((c) => c.label === "Graph typologies")!;
+    const typ = rows[0]!.children!.find((c) => c.label === FOLDER_KINDS_LABEL)!;
     expect(typ.children).toBeUndefined();
+  });
+});
+
+describe("the folder-kinds hub lists the shared kinds", () => {
+  it("every registered kind, shared ones included", async () => {
+    const { sharedKindsSection } = await import("../state-visualizer.ts");
+    const html = sharedKindsSection();
+    for (const k of ["folio", "uploads", "schemas", "typologies"]) expect(html).toContain(`<code>${k}</code>`);
+    expect(html).toContain('id="all-kinds"');
   });
 });

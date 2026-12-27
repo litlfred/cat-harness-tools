@@ -43,6 +43,13 @@ export const FHIR_LOGICAL_MODELS_LABEL = "FHIR logical models";
 export const FHIR_LOGICAL_MODELS_ANCHOR = "structures-logical-models";
 
 /** The folder's mark: three linked boxes, a class diagram. */
+/**
+ * What the navbar calls the typologies row inside the folder (owner card
+ * 2026-12-27, "Folder kinds"): "Graph typologies" told a reader nothing. Only
+ * the navbar label; the kind and its page keep their names.
+ */
+export const FOLDER_KINDS_LABEL = "Folder kinds";
+
 export const DATA_MODELS_GLYPH = "M3 4h7v5H3zM14 4h7v5h-7zM8.5 15h7v5h-7zM6.5 9v3h11V9M12 12v3";
 
 export interface DataModelsOptions {
@@ -152,10 +159,11 @@ export function dataModelsRow(o: DataModelsOptions): NavItem | undefined {
 function typologiesChild(siteAbs: string, toRoot: string, owner: string, row: NavItem): NavItem {
   const pages = schemaPagesOf(siteAbs, toRoot, row.href!);
   const { note: _note, children: _kids, fold: _fold, ...rest } = row;
-  if (pages === undefined) return { ...rest, depth: 1 };
+  if (pages === undefined) return { ...rest, label: FOLDER_KINDS_LABEL, depth: 1 };
   const layers = [...pages.layers.filter((l) => l === owner), ...pages.layers.filter((l) => l !== owner)];
   return {
     ...rest,
+    label: FOLDER_KINDS_LABEL,
     depth: 1,
     href: `${toRoot}/${pages.route}`,
     ...(layers.length > 1
