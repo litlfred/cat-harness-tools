@@ -103,7 +103,7 @@ export interface TitleCandidates {
   editorial?: string | null;
   /** The catalogue's Dublin Core `dc.title`, via the node whose `libraryId` is the slug. */
   "dc-record"?: string | null;
-  /** `referenced.json` `identity.title`, or a recording's `recording.json` `identity.title`. */
+  /** `referenced.json` `identity.title`, a recording's `recording.json` `identity.title`, or an extract's `extract.json` `title`. */
   referenced?: string | null;
   /** `structure.json` `metadata.docinfo.Title`, on a `pdf-structure/v1` entry. */
   "pdf-info"?: string | null;
@@ -383,6 +383,16 @@ export function readTitleCandidates(
     if (recTitle) {
       candidates.referenced = recTitle;
       from.referenced = "recording.json identity.title";
+    } else {
+      // A hand-checked extract of a query-only database (`format:
+      // "json-extract"`, cat-harness-tools#2700) is the entry's source of
+      // record, and its `title` is transcribed by whoever filed it: the same
+      // sort of record as `referenced.json`, at the same rank (#2753).
+      const extractTitle = str((readJsonFile(join(dir, "extract.json")) ?? undefined)?.title);
+      if (extractTitle) {
+        candidates.referenced = extractTitle;
+        from.referenced = "extract.json title";
+      }
     }
   }
 
