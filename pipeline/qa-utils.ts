@@ -1354,6 +1354,34 @@ export function freshnessKeys(def: {
 }
 
 /**
+ * Mark the latest agent-kind verdict of a criterion as needing an agent
+ * when it is a `fail` or `warn` that is no longer fresh. The sweep never
+ * recomputes agent criteria, so without this a stale agent `fail` keeps
+ * asserting itself after the block it judged has changed (bean qou-vstf).
+ *
+ * The verdict is kept, for the audit trail; only the `needs_agent` marker
+ * is added. Returns true when it changed an entry, so the caller saves.
+ * A `pass` is left alone: a stale pass asserts nothing a reader acts on,
+ * and the staleness report already lists it.
+ */
+export function markStaleAgentVerdict(
+  entries: QaCriterionEntry[],
+  isFresh: (e: QaCriterionEntry) => boolean,
+): boolean {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.reviewer?.kind !== "agent") continue;
+    if (isFresh(e)) return false;
+    if ((e.result === "fail" || e.result === "warn") && e.needs_agent !== true) {
+      e.needs_agent = true;
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+/**
  * A criterion entry is "fresh" iff every file the criterion depends
  * on has the same current hash as the entry's field_hash. Otherwise
  * the entry is stale (the source files have changed since the audit).

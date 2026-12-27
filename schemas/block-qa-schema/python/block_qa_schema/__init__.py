@@ -138,6 +138,9 @@ class QaCriterionEntry(BaseModel):
     # (e.g. the detangler axis's tanglement_score / cone_size / pagerank /
     # graph_energy snapshot) — not a quality score.
     metrics: Optional[dict[str, Union[int, float, str]]] = None
+    # Set by qa-sweep on an agent fail/warn whose field_hash drifted: the
+    # verdict is kept but waits for an agent to review again (bean qou-vstf).
+    needs_agent: Optional[Literal[True]] = None
     
     # ── da-axis extension fields ──
     scope: Optional[DaScope] = None
