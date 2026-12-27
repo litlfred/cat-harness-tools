@@ -10,10 +10,14 @@
  * wrong, with the values their records hold.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   LIBRARY_TITLE_SOURCES,
   pdfInfoTitleJunk,
+  readTitleCandidates,
   resolveLibraryTitle,
   structureTitleCandidates,
   TITLE_AUTHORITY,
@@ -174,4 +178,46 @@ describe("pdfInfoTitleJunk — measured on this corpus", () => {
     "MerLean: An Agentic Framework for Autoformalization in Quantum Computation",
   ];
   test.each(usable)("accepts %p", (t) => expect(pdfInfoTitleJunk(t, ["x.pdf"], "x")).toBeNull());
+});
+
+describe("readTitleCandidates — an extract's title is a transcribed record (#2753)", () => {
+  function entry(files: Record<string, unknown>): { dir: string; done: () => void } {
+    const root = mkdtempSync(join(tmpdir(), "library-title-"));
+    const dir = join(root, "library", "nist-asd-2024");
+    mkdirSync(dir, { recursive: true });
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), JSON.stringify(body));
+    return { dir, done: () => rmSync(root, { recursive: true, force: true }) };
+  }
+
+  test("extract.json's title is offered at referenced.json's rank, with where it was read", () => {
+    const e = entry({ "extract.json": { $schema: "x/v1", title: "NIST ASD v5.12: benchmark levels (extract)" } });
+    try {
+      const r = readTitleCandidates(e.dir, "nist-asd-2024");
+      expect(r.candidates.referenced).toBe("NIST ASD v5.12: benchmark levels (extract)");
+      expect(r.from.referenced).toBe("extract.json title");
+      expect(resolveLibraryTitle(r.candidates)).toEqual({ title: "NIST ASD v5.12: benchmark levels (extract)", source: "referenced" });
+    } finally {
+      e.done();
+    }
+  });
+
+  test("referenced.json still wins over an extract's title", () => {
+    const e = entry({ "referenced.json": { identity: { title: "From the record" } }, "extract.json": { title: "From the extract" } });
+    try {
+      const r = readTitleCandidates(e.dir, "nist-asd-2024");
+      expect(r.candidates.referenced).toBe("From the record");
+      expect(r.from.referenced).toBe("referenced.json identity.title");
+    } finally {
+      e.done();
+    }
+  });
+
+  test("an extract with no title leaves the slug", () => {
+    const e = entry({ "extract.json": { rows: [] } });
+    try {
+      expect(resolveLibraryTitle(readTitleCandidates(e.dir, "nist-asd-2024").candidates)).toEqual({ title: "nist-asd-2024", source: "slug" });
+    } finally {
+      e.done();
+    }
+  });
 });
