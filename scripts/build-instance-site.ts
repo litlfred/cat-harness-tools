@@ -1526,7 +1526,11 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     // (owner, 2026-11-13). After the node-kind pages, whose declaration pages it links;
     // before the rail, which links a row to its page only where the site holds one.
     run("harness pages", `bun run ${TOOLS}/${HARNESS_PAGES} --root . --out ${s} --title ${shellQuote(title)} --base-url ${shellQuote(`https://${gh.owner}.github.io${baseurl}/`)}${siteCommit ? ` --commit ${shellQuote(siteCommit)}` : ""}`, root);
-    if (has.has("mount")) run("mount instance docs", `bun run ${TOOLS}/mount-instance-docs.ts --site ${s}${o.scope ? ` --scope ${shellQuote(scopeArg(o.scope))}` : ""}`, root);
+    // `--theme-source` as the rail pass below has it: without the page tree a mounted
+    // visualiser's rail has no Documents or Processes, so it reads as its own navbar
+    // rather than the site's (owner, 2026-12-27: "visualizers respect their repos
+    // navbar and don't make their own"; measured on qou's figure-provenance/qou/).
+    if (has.has("mount")) run("mount instance docs", `bun run ${TOOLS}/mount-instance-docs.ts --site ${s} --theme-source ${shellQuote(docs)}${o.scope ? ` --scope ${shellQuote(scopeArg(o.scope))}` : ""}`, root);
     // Every site whose checkout has translations: the projections a block's 🌐 pane reads
     // (owner, 2026-11-18: "make the site build publish review.json wherever translations
     // exist"). After the mounted docs, so a review page they bring is linked.
