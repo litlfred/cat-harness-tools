@@ -190,6 +190,21 @@ function readJsonFile(path: string): Json | null | undefined {
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+/** A reference-dataset extract (`folio-reference-extract/v1`), hand-checked rows read off a database. */
+export const REFERENCE_EXTRACT_FILE = "extract.json";
+export const REFERENCE_EXTRACT_SCHEMA = "folio-reference-extract/v1";
+
+/**
+ * The `title` and `use` of an entry's reference extract, or `undefined` when it
+ * has none. `use` (e.g. `comparison-target`) says what the values may be used
+ * for; the manifest carries it so a reader can refuse other uses.
+ */
+export function readReferenceExtract(dir: string): { title: string; use: string } | undefined {
+  const x = readJsonFile(join(dir, REFERENCE_EXTRACT_FILE));
+  if (!x || str(obj(x).$schema) !== REFERENCE_EXTRACT_SCHEMA) return undefined;
+  return { title: str(obj(x).title), use: str(obj(x).use) };
+}
 const obj = (v: unknown): Json => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
 
 /** One Dublin Core field's first value, `element.qualifier` or bare `element`. */
@@ -383,6 +398,15 @@ export function readTitleCandidates(
     if (recTitle) {
       candidates.referenced = recTitle;
       from.referenced = "recording.json identity.title";
+    } else {
+      // A reference-dataset EXTRACT (`folio-reference-extract/v1`, written by
+      // folio-assistant-sci's `reference-extract-ingest.ts`) is a hand-checked
+      // record of the same sort: someone read the database and transcribed it.
+      const ex = readReferenceExtract(dir);
+      if (ex?.title) {
+        candidates.referenced = ex.title;
+        from.referenced = `${REFERENCE_EXTRACT_FILE} title`;
+      }
     }
   }
 
