@@ -28,7 +28,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
-import { EMPTY_NOTE_TAGS, KgRefSchema, type KgRef, type NoteTags } from "../schemas/kg/carried-note.js";
+import { EMPTY_NOTE_TAGS, KgRefSchema, TaskRefSchema, type KgRef, type NoteTags, type TaskRef } from "../schemas/kg/carried-note.js";
 import { mappingList, parseFrontMatter } from "../schemas/kg/front-matter.js";
 import {
   AGENT_REF_KIND,
@@ -315,6 +315,10 @@ function readMemoryNodesIn(dir: string): MemoryNode[] {
     const tags: NoteTags = {
       ...EMPTY_NOTE_TAGS,
       roles: Array.isArray(fm["roles"]) ? (fm["roles"] as string[]) : [],
+      // The process a memory gives context to, and optionally the task in it
+      // (owner, 2026-12-27). Read so `entriesWithoutProcess` can warn on the rest.
+      processes: Array.isArray(fm["processes"]) ? (fm["processes"] as string[]) : [],
+      tasks: mappingList(text, "tasks").map((t): TaskRef => TaskRefSchema.parse(t)),
       references: agents,
     };
     const node: Record<string, unknown> = {
@@ -1237,6 +1241,37 @@ export interface AgentMemoryRunResult {
   mountedFindings: string[];
   byteDropReport: string | null;
   droppedReport: string | null;
+  /** Live entries with no `processes` tag, per writable root. A warning, never a failure. */
+  processTagWarnings: string[];
+}
+
+/**
+ * Live memory entries that name no process.
+ *
+ * Owner, 2026-12-27: memories give context to a process, so each one is tagged
+ * to the process it serves, and whoever works a task in that process reads the
+ * memory tagged to it first. An entry tagged to no process is reached by no
+ * task, so QA warns on it. Archived entries are skipped: they reach nobody by
+ * design. This is a warning and never fails a run, so an untagged backlog can
+ * be drained without blocking anything.
+ */
+export function entriesWithoutProcess(nodes: readonly MemoryNode[]): string[] {
+  return nodes
+    .filter((n) => !n.archived && n.tags.processes.length === 0 && !n.tags.tasks.length)
+    .map((n) => n.id)
+    .sort();
+}
+
+/** The one-paragraph warning for {@link entriesWithoutProcess}. */
+export function processTagWarning(where: string, ids: readonly string[]): string {
+  const shown = ids.slice(0, 20).join(", ");
+  const more = ids.length > 20 ? `, and ${ids.length - 20} more` : "";
+  return (
+    `⚠ ${where}: ${ids.length} memory entr${ids.length === 1 ? "y names" : "ies name"} no process ` +
+    "(`processes` and `tasks` both empty), so no task reads " +
+    `${ids.length === 1 ? "it" : "them"}: ${shown}${more}. ` +
+    "Tag each with the process it gives context to (skill memory-by-process). Warning only."
+  );
 }
 
 export async function runAgentMemory(
@@ -1268,6 +1303,7 @@ export async function runAgentMemory(
   const mountedFindings: string[] = [];
   const targetDropRecords: TargetDropRecord[] = [];
   const dropped: { agent: string; entries: string[] }[] = [];
+  const processTagWarnings: string[] = [];
 
   for (const targetRoot of roots) {
     const mounted = isMountedInstance(targetRoot, baseRoot);
@@ -1279,6 +1315,10 @@ export async function runAgentMemory(
         ? `${relative(baseRoot, targetRoot) || "."}/`
         : "";
     const nodes = readMemoryNodes(memoryDirsFor(targetRoot));
+    if (!mounted) {
+      const untagged = entriesWithoutProcess(nodes);
+      if (untagged.length > 0) processTagWarnings.push(processTagWarning(`${prefix}memory/`, untagged));
+    }
     const memDir = join(targetRoot, ".claude", "agent-memory");
     const skillsDir = join(targetRoot, ".agents", "skills");
     const ruleFile = join(targetRoot, ".agents", "rules", "agent-memory.md");
@@ -1391,7 +1431,7 @@ export async function runAgentMemory(
   const byteDropReport = droppedTargetNodesReport(targetDropRecords);
   const droppedReport = droppedEntryReport(dropped);
   const ok = stale === 0 && (!check || (droppedReport === null && byteDropReport === null));
-  return { ok, stale, mountedStale, lines, mountedFindings, byteDropReport, droppedReport };
+  return { ok, stale, mountedStale, lines, mountedFindings, byteDropReport, droppedReport, processTagWarnings };
 }
 
 /**
@@ -1417,6 +1457,7 @@ if (import.meta.main) {
   if (r.byteDropReport && !check) {
     console.warn(r.byteDropReport);
   }
+  for (const w of r.processTagWarnings) console.warn(w);
   if (r.stale > 0) {
     for (const f of r.mountedFindings) console.error(f);
     console.error(
