@@ -59,6 +59,7 @@ import { declaredPageRoute, renderedByOf, withRenderedByFrontMatter } from "./vi
 import { checkoutDirectories } from "../schemas/kg/harness-config.js";
 import { isBuiltAtPublish } from "../schemas/kg/built-at-publish.js";
 import { HARNESS_ROOT } from "./lib/roots.ts";
+import { originRepo } from "./lib/bean-homes.ts";
 import { siteTarget } from "./lib/site-target.ts";
 import { mountedInstances } from "./lib/layer-output.ts";
 
@@ -91,6 +92,8 @@ export interface FolioGraph {
    */
   directories: Array<{ dir: string; present: boolean; nodes: number; files: FolioFile[] }>;
   nodes: FolioNodeRow[];
+  /** `https://github.com/<repo>/blob/HEAD/` of the checkout, when it has a GitHub origin. */
+  source?: string;
 }
 
 /**
@@ -132,7 +135,8 @@ export function readFolioDirs(dirList: readonly string[], repo: string): FolioGr
   const base = repo;
   const rel = (p: string): string => (base ? relative(base, p) : p).split("\\").join("/");
 
-  const g: FolioGraph = { directories: [], nodes: [] };
+  const origin = base ? originRepo(base) : undefined;
+  const g: FolioGraph = { directories: [], nodes: [], ...(origin ? { source: `https://github.com/${origin}/blob/HEAD/` } : {}) };
   for (const dir of [...dirs].sort()) {
     const present = existsSync(dir);
     let n = 0;
@@ -216,6 +220,7 @@ export function platformDocHref(
 export function projection(g: FolioGraph): unknown {
   return {
     $schema: "folio-graph-projection/v1",
+    ...(g.source ? { source: g.source } : {}),
     tile: { folio: { count: g.nodes.length, unit: "stickies" } },
     // Sizes formatted by the harness's own `formatBytes`, so the list view and
     // `folio/index.md` show the same number, not two roundings of it.
@@ -395,6 +400,13 @@ function renderPublished(G){
     '<span class="badge"><b>' + G.directories.length + "</b> declared director" +
     (G.directories.length===1?"y":"ies") + "</span>";
 
+  /* A path linked to the source (owner 2026-12-27): only when the projection
+     names a repository and the path is really there. */
+  function srcCode(path, present, label) {
+    var code = "<code>" + esc(label || path) + "</code>";
+    return G.source && present ? '<a href="' + esc(G.source + path) + '" rel="noopener">' + code + "</a>" : code;
+  }
+
   /* A DECLARED-BUT-ABSENT DIRECTORY GETS A ROW. Omitting it is the dh4f
      shape: a consumer scans nothing and reports a clean run over it. */
   $("dirs").innerHTML = '<h2 id="fo-dirs-head">Declared folio directories</h2>' +
@@ -402,7 +414,7 @@ function renderPublished(G){
     '<caption>Declared folio directories</caption>' +
     '<thead><tr><th>declared directory</th><th>state</th><th>stickies</th></tr></thead><tbody>' +
     G.directories.map(function(d){
-      return "<tr><td><code>" + esc(d.dir) + "</code></td><td>" +
+      return "<tr><td>" + srcCode(d.dir, d.present) + "</td><td>" +
         (d.present ? "present" : '<span class="pill warn">declared, absent</span>') +
         "</td><td>" + d.nodes + "</td></tr>";
     }).join("") + "</tbody></table>";
@@ -416,9 +428,9 @@ function renderPublished(G){
       if (!d.present) return '<p class="empty"><code>' + esc(d.dir) + "</code> is declared but absent, so it holds no files.</p>";
       if (files.length === 0) return '<p class="empty"><code>' + esc(d.dir) + "</code> holds no files.</p>";
       return '<table aria-label="Files in ' + esc(d.dir) + '" aria-labelledby="fo-files-head">' +
-        "<caption>Files in <code>" + esc(d.dir) + "</code></caption>" +
+        "<caption>Files in " + srcCode(d.dir, true) + "</caption>" +
         "<thead><tr><th>file</th><th>size</th></tr></thead><tbody>" +
-        files.map(function(f){ return "<tr><td><code>" + esc(f.path) + '</code></td><td class="muted">' + esc(f.size) + "</td></tr>"; }).join("") +
+        files.map(function(f){ return "<tr><td>" + srcCode(d.dir.replace(/\\/+$/, "") + "/" + f.path, true, f.path) + '</td><td class="muted">' + esc(f.size) + "</td></tr>"; }).join("") +
         "</tbody></table>";
     }).join("");
 

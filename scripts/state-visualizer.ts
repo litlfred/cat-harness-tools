@@ -172,6 +172,8 @@ import {
   withViewers,
 } from "./viewer-declarations.js";
 import { HARNESS_ROOT } from "./lib/roots.ts";
+import { originRepo } from "./lib/bean-homes.ts";
+import { spawnSync } from "node:child_process";
 import { declaringInstanceOf, defaultGraphTypologies, graphTypologyLayer, type GraphTypologyRegistry } from "../schemas/kg/graph-typology-registry.js";
 import { overlayPath, writePathOf } from "./lib/layer-output.ts";
 import { wrapRaw } from "./lib/liquid-raw.ts";
@@ -359,7 +361,51 @@ interface StateGraph {
  * of the line, which is what a greedy match would do.
  */
 export function describe(text: string): string {
-  return esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  return esc(text).replace(/`([^`]+)`/g, (_, t: string) => sourceCode(unesc(t)));
+}
+
+function unesc(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}
+
+let sourceBaseMemo: string | null | undefined;
+/**
+ * `https://github.com/<repo>/tree/<commit>/` for THIS layer's root, so a path a
+ * page names links to the source the site was built from (owner 2026-12-27,
+ * "make sure everything linked"). A layer mounted from a pin uses the commit
+ * `index.lock.json` records; a layer that is its own checkout uses that
+ * checkout's origin and HEAD. `undefined` when neither is known: the path is
+ * then shown unlinked rather than linked to a guessed ref.
+ */
+export function sourceBase(): string | undefined {
+  if (sourceBaseMemo !== undefined) return sourceBaseMemo ?? undefined;
+  let base: string | undefined;
+  const pinned = REPO_ROOT ? pinnedMount(REPO_ROOT, harnessOf()) : undefined;
+  if (pinned) base = `https://github.com/${pinned.repository}/tree/${pinned.ref}/`;
+  else if (REPO_ROOT) {
+    const repo = originRepo(REPO_ROOT);
+    const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" });
+    const sha = head.status === 0 ? head.stdout.trim() : "";
+    const sub = relative(REPO_ROOT, ROOT).split(sep).join("/");
+    if (repo && /^[0-9a-f]{40}$/.test(sha) && !sub.startsWith("..")) base = `https://github.com/${repo}/tree/${sha}/${sub ? `${sub}/` : ""}`;
+  }
+  sourceBaseMemo = base ?? null;
+  return base;
+}
+
+/**
+ * A code span, linked to the source when it names a path that exists under
+ * this layer's root. Anything else (a field name, a command, a placeholder)
+ * stays a plain code span: only a path that is really there gets a link.
+ */
+export function sourceCode(text: string): string {
+  const base = sourceBase();
+  const rel = text.replace(/^\.\//, "");
+  const pathLike = /^[\w.-]+(\/[\w.-]+)*\/?$/.test(rel) && (rel.includes("/") || /\.[a-z]{1,5}$/.test(rel));
+  if (base && pathLike && !rel.startsWith("..") && existsSync(join(ROOT, rel))) {
+    return `<a href="${esc(base + rel)}" rel="noopener"><code>${esc(text)}</code></a>`;
+  }
+  return `<code>${esc(text)}</code>`;
 }
 
 /** HTML-escape. Every interpolation below goes through it. */
@@ -716,7 +762,7 @@ function notDrawnHere(g: StateGraph): string {
     return (
       `<p class="sv-sub">This graph is <strong>rendered elsewhere</strong>. Nothing ` +
       `publishes a projection at this generator's own path, but the declaration names ` +
-      `a visualiser for it: ${where}. The directory is <code>${esc(g.path)}</code>.</p>`
+      `a visualiser for it: ${where}. The directory is ${sourceCode(g.path)}.</p>`
     );
   }
   if (g.state === "unresolved") {
@@ -729,14 +775,14 @@ function notDrawnHere(g: StateGraph): string {
       `<strong>not there</strong>: <code>${esc(g.declaredVisualiser ?? "")}</code>. That is a ` +
       `defect in the declaration, not an answer about the graph — so this page reports it ` +
       `rather than claiming either that the graph is rendered or that nothing renders it. ` +
-      `The directory is <code>${esc(g.path)}</code>.</p>`
+      `The directory is ${sourceCode(g.path)}.</p>`
     );
   }
   return (
     `<p class="sv-sub">This graph is <strong>declared</strong> and nothing publishes a ` +
     `projection for it yet, so there is nothing to draw. That is bean <code>2krx</code>: ` +
     `a declared subgraph with no visualiser is unreachable, and 19 of this instance's 22 ` +
-    `were in that state when this was written. The directory is <code>${esc(g.path)}</code>.</p>`
+    `were in that state when this was written. The directory is ${sourceCode(g.path)}.</p>`
   );
 }
 
@@ -1316,6 +1362,25 @@ export function instanceHubPage(vis: { id: string; title?: string }, subjects: r
  * kinds a reader actually meets (`folio`, `uploads`, `schemas` …) were on no
  * page at all.
  */
+/**
+ * Where a kind is defined, on GitHub at the pinned commit: its typology file
+ * in the declaring layer, or the platform's built-in registry. `undefined` when
+ * the layer is not a pinned mount, so no link to a guessed ref is published.
+ */
+export function kindSourceHref(registry: GraphTypologyRegistry, kind: string): string | undefined {
+  if (!REPO_ROOT) return undefined;
+  const def = registry.get(kind);
+  const inst = def ? declaringInstanceOf(def) : undefined;
+  const file = registry.declaredBy(kind);
+  if (inst && file) {
+    const base = pinnedBlobBase(REPO_ROOT, inst.name);
+    const rel = relative(inst.root, file).split(sep).join("/");
+    return base && !rel.startsWith("..") ? base + rel : undefined;
+  }
+  const base = pinnedBlobBase(REPO_ROOT, "cat-harness-tools");
+  return base ? `${base}schemas/kg/graph-typology-registry.ts` : undefined;
+}
+
 export function sharedKindsSection(registry: GraphTypologyRegistry = defaultGraphTypologies): string {
   const rows = registry
     .names()
@@ -1325,11 +1390,11 @@ export function sharedKindsSection(registry: GraphTypologyRegistry = defaultGrap
       // build machine's absolute path means nothing on the published page.
       const tier = graphTypologyLayer(kind, def);
       const from = declaringInstanceOf(def)?.name ?? (tier === "harness" ? "cat-harness" : tier === "core" ? "folio-assistant-core" : tier);
-      return { kind, title: def.title ?? kind, holds: def.holds, from, summary: def.summary ?? "" };
+      return { kind, title: def.title ?? kind, holds: def.holds, from, summary: def.summary ?? "", href: kindSourceHref(registry, kind) };
     })
     .sort((a, b) => a.title.localeCompare(b.title));
   const tr = rows
-    .map((r) => `<tr><td>${esc(r.title)}</td><td><code>${esc(r.kind)}</code></td><td>${esc(r.holds)}</td><td>${esc(r.from)}</td><td>${esc(r.summary)}</td></tr>`)
+    .map((r) => `<tr id="kind-${esc(r.kind)}"><td>${esc(r.title)}</td><td>${r.href ? `<a href="${esc(r.href)}" rel="noopener" title="where this kind is defined"><code>${esc(r.kind)}</code></a>` : `<code>${esc(r.kind)}</code>`}</td><td>${esc(r.holds)}</td><td>${esc(r.from)}</td><td>${esc(r.summary)}</td></tr>`)
     .join("");
   return (
     `<h2 class="sv-h2" id="all-kinds">Every folder kind — ${rows.length}</h2>` +
