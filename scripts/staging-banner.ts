@@ -300,6 +300,16 @@ function link(href,text,extra){var a=el('a',{href:href,style:'color:#fff;text-de
 function chip(text){return el('span',{style:${JSON.stringify(CHIP)}},text);}
 function sep(){return document.createTextNode(' \\u00b7 ');}
 function root(){var m=location.pathname.match(/^(.*\\/(?:branches|STAGING)\\/[^/]+\\/)/);return m?m[1]:null;}
+// Ways out of a preview (owner, 2026-12-27: "link to other previews/non
+// preview in header"): the board of every preview and the published site
+// itself. Both are derived from the preview root, not from staging.json, so
+// they show even when the build details cannot be read; and not from
+// f.mainSite, which for a stacked PR is the base branch's preview.
+function nav(d,r){var m=r&&r.match(/^(.*\\/)(branches|STAGING)\\/[^/]+\\/$/);if(!m)return;
+  var n=el('span',{'data-fa-staging-nav':''});
+  n.appendChild(sep());n.appendChild(link(m[1]+m[2]+'/','All previews'));
+  n.appendChild(sep());n.appendChild(link(m[1],'Main site'));
+  d.appendChild(n);}
 // Release or preview (owner, 2026-11-05): a full build is a release and is
 // drawn purple, a preview green. Set here from staging.json, not in the
 // fragment, so the fragment stays byte-identical on every build.
@@ -310,6 +320,7 @@ function fill(d,f,r){
   while(d.firstChild)d.removeChild(d.firstChild);
   d.appendChild(document.createTextNode('\\u2014 '));
   var b=link(f.branchUrl,'');b.appendChild(chip(f.branch));d.appendChild(b);
+  nav(d,r);
   var rv=el('span',{'data-fa-staging-review':''});d.appendChild(rv);
   d.appendChild(sep());d.appendChild(document.createTextNode('commit '));d.appendChild(chip(f.sha));
   d.appendChild(sep());d.appendChild(document.createTextNode('built '+f.built));
@@ -388,7 +399,7 @@ function go(){
   if(!r){d.textContent='\\u2014 build details unavailable (not served from a preview path)';return;}
   fetch(r+'staging.json',{cache:'no-store'}).then(function(x){if(!x.ok)throw 0;return x.json();})
     .then(function(f){fill(d,f,r);})
-    .catch(function(){d.textContent='\\u2014 build details unavailable';measure();});
+    .catch(function(){d.textContent='\\u2014 build details unavailable';nav(d,r);measure();});
 }
 // First visit to a preview: the shared stylesheets 404 until the worker is
 // in control, so the page would paint unstyled (a page-wide search icon) for
@@ -427,7 +438,7 @@ if(b)document.documentElement.style.setProperty('--fa-staging-offset',b.getBound
 var m=location.pathname.match(/^(.*\\/(?:branches|STAGING)\\/[^/]+\\/)/);
 if(!m){if(d)d.textContent='\\u2014 build details unavailable (not served from a preview path)';return;}
 var s=document.createElement('script');s.src=m[1]+'${BANNER_SCRIPT}';
-s.onerror=function(){if(d)d.textContent='\\u2014 build details unavailable';};
+s.onerror=function(){if(!d)return;d.textContent='\\u2014 build details unavailable';var h=m[1].match(/^(.*\\/)([^/]+\\/)[^/]+\\/$/);[[h[1]+h[2],'All previews'],[h[1],'Main site']].forEach(function(x){var a=document.createElement('a');a.href=x[0];a.textContent=x[1];a.style.cssText='color:#fff;text-decoration:underline';d.appendChild(document.createTextNode(' \\u00b7 '));d.appendChild(a);});};
 (document.head||document.documentElement).appendChild(s);
 })();`;
 
