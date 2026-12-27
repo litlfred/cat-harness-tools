@@ -241,6 +241,8 @@ export function railModel(o: RailOptions): NavbarModel & { graphs: NavGroup } {
     // No home row (owner, 2026-10-30: "dont need home on bottomof harnes
     // navbars"): the header's mark and name are the link to the landing page.
     headHref: o.homeHref ?? `${o.toRoot}/`,
+    // The Drafts folder (owner, 2026-12-27), hidden until the board answers.
+    drafts: { href: `${o.toRoot}/branches/` },
     ...(folderOf(o) ? { folder: folderOf(o)! } : {}),
     ...(o.homeName ? { headName: o.homeName } : {}),
   };

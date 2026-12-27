@@ -272,6 +272,18 @@ export const OFFSET_STYLE =
   "html{padding-top:var(--fa-staging-offset,0px)}" +
   "</style>";
 
+/**
+ * The drafts board for a preview root: the main site's `branches/`, which
+ * lists every live preview (`staging-index.ts`). Owner, 2026-12-27: the
+ * DRAFT banner links it. Only a `branches/` preview has one; a legacy
+ * `STAGING/` root answers null. {@link CLIENT}'s `board()` is the same
+ * expression, and `staging-banner.test.ts` holds them equal.
+ */
+export function draftsBoardOf(previewRoot: string): string | null {
+  const m = previewRoot.match(/^(.*\/branches\/)[^/]+\/$/);
+  return m ? m[1]! : null;
+}
+
 /** Where the preview root is, given a page's pathname. Exported to be tested. */
 export function previewRootOf(pathname: string): string | null {
   const m = pathname.match(/^(.*\/(?:branches|STAGING)\/[^/]+\/)/);
@@ -300,6 +312,7 @@ function link(href,text,extra){var a=el('a',{href:href,style:'color:#fff;text-de
 function chip(text){return el('span',{style:${JSON.stringify(CHIP)}},text);}
 function sep(){return document.createTextNode(' \\u00b7 ');}
 function root(){var m=location.pathname.match(/^(.*\\/(?:branches|STAGING)\\/[^/]+\\/)/);return m?m[1]:null;}
+function board(r){var m=String(r).match(/^(.*\\/branches\\/)[^/]+\\/$/);return m?m[1]:null;}
 // Release or preview (owner, 2026-11-05): a full build is a release and is
 // drawn purple, a preview green. Set here from staging.json, not in the
 // fragment, so the fragment stays byte-identical on every build.
@@ -327,6 +340,7 @@ function fill(d,f,r){
   }else{
     d.appendChild(link(f.mainSite+'/'+rel,'compare with '+(f.beforeRef||'main')+' \\u2197'));
   }
+  var bd=board(r);if(bd){d.appendChild(sep());d.appendChild(link(bd,'All drafts','font-weight:bold'));}
   d.appendChild(sep());d.appendChild(link(f.runUrl,'build log'));
   if(f.checksUrl){d.appendChild(sep());d.appendChild(link(f.checksUrl,'CI results'));}
   stamp(f);

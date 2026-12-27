@@ -64,6 +64,7 @@ export const RAIL_CHROME_STRINGS: readonly { msgid: string; note: string }[] = [
   { msgid: RAIL_SECTION_LABELS.onThisPage, note: "Navbar section heading: the headings of the page being read." },
   { msgid: RAIL_SECTION_LABELS.folders, note: "Navbar section heading: the site's folders (its graphs)." },
   { msgid: RAIL_SECTION_LABELS.harnesses, note: "Navbar section heading: the harnesses (layers) the site is built on." },
+  { msgid: RAIL_SECTION_LABELS.drafts, note: "Navbar folder row: the board of every open branch preview (draft) of this site." },
   { msgid: NAV_TOGGLE_LABEL, note: "Tooltip and accessible name of the navbar's open/close control." },
   { msgid: NAV_RESIZE_LABEL, note: "Tooltip and accessible name of the navbar's drag-to-resize edge." },
 ];
