@@ -2144,6 +2144,14 @@ ${REALISATION_VIEW_JS}
     workLoad().then(() => {
       if (!workData) return;
       for (const box of (root || document).querySelectorAll(".block-actions[data-block]")) if (!box.closest(".fa-block-panel")) workIcon(box);
+      // The panel docks on a wide screen as the page loads, which can be
+      // before this file arrives: its block then sits in the panel, missed by
+      // the loop above, and the panel's tray was drawn without a Bugs tab.
+      const open1 = state && state.box;
+      if (open1 && open1.closest(".fa-block-panel") && workOf(open1.dataset.block).length && !open1.querySelector(":scope > .ba-work")) {
+        workIcon(open1);
+        if (panel && panel.classList.contains("open")) open(open1, state.id, state.from, true);
+      }
     });
   };
   const copyLink = (b) => {

@@ -108,6 +108,15 @@ describe.skipIf(!HD)("block panel: one icon, a tray of the block's actions", () 
     expect(panel.textContent).toContain("One open bug about this block");
   });
 
+  test("a panel already open when the file arrives gains the badge and the Bugs tab (the wide-screen dock)", async () => {
+    const { w, d, box } = page("<p>Text.</p>", { "https://example.test/assets/work-items/blocks.json": WORK }, undefined, WORK_META);
+    (box.querySelector(".ba-trigger") as unknown as HTMLElement).click();
+    await settle(w);
+    expect(box.querySelector(":scope > .ba-work")).not.toBeNull();
+    const tabs = Array.from(d.querySelectorAll(".fa-block-panel .bp-tab")).map((t) => t.textContent);
+    expect(tabs.some((t) => t!.includes("Bugs"))).toBe(true);
+  });
+
   test("no work-items file, or none for the block, is no badge and no Bugs pane", async () => {
     const none = page("<p>Text.</p>", {}, undefined, WORK_META);
     await settle(none.w);
