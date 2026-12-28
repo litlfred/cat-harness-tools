@@ -54,6 +54,11 @@ import { proseBody, type SummaryStatus } from "../schemas/content/block-summary.
 import { withheldEntryFor } from "./lib/withheld.ts";
 import { entryItems, type SummaryTally } from "./summaries.ts";
 import { ingestRungOf, placedFigures, type IngestRung } from "../pipeline/gen-library-jsonld.ts";
+import { tabularShapeOf } from "../pipeline/tabular-nodes.ts";
+import { TABULAR_CSVW_FILENAME } from "../schemas/library/tabular-csvw.ts";
+import { TRANSCRIPT_DIR } from "../schemas/library/recording.ts";
+import { INGEST_CANDIDATES_FILE } from "../schemas/library/ingest-candidates.ts";
+import { depthLabel, ingestionDepthOf, type IngestionDepthReport } from "../schemas/library/ingestion-depth.ts";
 import { VECTOR_FIGURES_FILE } from "../schemas/content/vector-figure.ts";
 import { pagesOf, readStructure, STRUCTURE_FILENAME } from "../schemas/content/document-structure.ts";
 import { corpusDirectoriesForGraph, rootInstanceName } from "../schemas/kg/harness-config.js";
@@ -97,6 +102,8 @@ export interface LibraryEntry {
   provenance: string;
   /** Which ingest rung: `paged`, `tabular`, or a determined `none`. */
   rung: IngestRung;
+  /** `light` (metadata and provenance) or `deep` (content addressable), read off the folder. */
+  ingestion: IngestionDepthReport;
   docId: string;
   sourceFile: string;
   sourceSha256: string;
@@ -261,6 +268,28 @@ export function referencedLinksOf(dir: string): { label: string; href: string }[
   const r = ReferencedSourceSchema.safeParse(readJson<unknown>(join(dir, "referenced.json")));
   if (!r.success || !r.data.links?.length) return undefined;
   return r.data.links.map((l) => ("url" in l ? { label: l.label, href: l.url } : { label: l.label, href: `/${l.site_path}` }));
+}
+
+/**
+ * How deep an entry was ingested, from the files in its folder — skill
+ * `ingestion-depth`. An unreadable tabular or candidates record contributes
+ * nothing, so it can never make an entry read as deep.
+ */
+export function entryIngestionDepth(dir: string): IngestionDepthReport {
+  const has = (f: string) => existsSync(join(dir, f));
+  const count = (sub: string, ext: string) => filesIn(join(dir, sub)).filter((f) => f.endsWith(ext)).length;
+  const candidates = readJson<{ candidates?: unknown }>(join(dir, INGEST_CANDIDATES_FILE))?.candidates;
+  const columns = ["tabular.jsonld", TABULAR_CSVW_FILENAME]
+    .flatMap((f) => tabularShapeOf(readJson<unknown>(join(dir, f)))?.sheets ?? [])
+    .reduce((n, s) => n + s.headers.length, 0);
+  return ingestionDepthOf({
+    recorded: ingestRungOf(has) !== "none" || has("contents.jsonld"),
+    sections: count("sections", ".md"),
+    statements: Array.isArray(candidates) ? candidates.length : 0,
+    transcripts: count(TRANSCRIPT_DIR, ".json"),
+    values: has("values.json"),
+    columns,
+  });
 }
 
 /** Where an entry's picture came from, where it lives, and where it is published. */
@@ -973,6 +1002,7 @@ export function readLibraryGraph(roots: string[], repoRoot: string = checkoutRoo
         })(),
         provenance: manifest?.provenance ?? "",
         rung: ingestRungOf(has),
+        ingestion: entryIngestionDepth(dir),
         docId: str("doc_id"),
         sourceFile,
         sourceSha256: sourceSha,
@@ -1161,7 +1191,7 @@ if (import.meta.main) {
   console.log(`entries  ${g.entries.length}`);
   for (const e of g.entries) {
     console.log(
-      `  ${e.id.padEnd(24)} ${e.rung.padEnd(8)} sections=${String(e.sections).padStart(4)} ` +
+      `  ${e.id.padEnd(24)} ${e.rung.padEnd(8)} ${depthLabel(e.ingestion).padEnd(18)} sections=${String(e.sections).padStart(4)} ` +
         `blocks=${String(e.blocks).padStart(4)} ocr=${String(e.ocrPages).padStart(4)} upload=${e.upload}`,
     );
   }
@@ -1239,6 +1269,7 @@ export function referencedCatalogueEntries(roots: string[], repoRoot: string, ta
           title,
           provenance: "catalogued",
           rung: "none",
+          ingestion: { depth: "light" },
           docId: id, sourceFile, sourceSha256: "", arxiv: "", doi: "", documentClass: "",
           sections: 0, blocks: 0, images: 0, figures: 0, ocrPages: 0,
           hasOcr: false, hasManifest: false, hasStructure: false, hasImagesJson: false,
