@@ -1221,6 +1221,43 @@ const PROOF: QaCriterionDefinition[] = [
     applies_to: ["definition", "theorem", "lemma", "proposition", "corollary"],
   },
   {
+    id: "lean-mathlib-reuse",
+    domain: "proof",
+    description:
+      "Each theorem in the block's Lean either does not re-prove a Mathlib " +
+      "result, or has a reviewer's verdict saying why it must. Read from the " +
+      "folio's Mathlib QA witness (`lean-mathlib-qa-witness/v1`, at " +
+      "`<site dir>/audits/lean-mathlib-qa.witness.json`): `warn` for a " +
+      "theorem whose name matches a Mathlib theorem and has no current " +
+      "verdict, or whose verdict proposes a Mathlib declaration to use; " +
+      "`warn` when the witness is missing, stale or silent on the block, or " +
+      "was built without a Mathlib tree, never a pass on an unchecked block; " +
+      "`n/a` with no Lean. A shared name is a candidate, not a verdict.",
+    default_severity: "minor",
+    depends_on: ["lean"],
+    // The rule is here; the checker is the science layer's
+    // (folio-assistant-sci pipeline/qa-checkers-mathlib.ts). See `checker_contributed`.
+    checker_contributed: true,
+    automated: true,
+  },
+  {
+    id: "lean-mathlib-contribute",
+    domain: "proof",
+    description:
+      "General mathematics in the block's Lean has a recorded verdict on " +
+      "whether it goes upstream (a Mathlib PR or a Lean Reservoir library). " +
+      "Read from the same witness as `lean-mathlib-reuse`: `warn` for a " +
+      "theorem in a file that imports only upstream libraries and uses no " +
+      "folio vocabulary, or in a Mathlib-extension tree without an upstream " +
+      "tag, with no current verdict, and for a verdict proposing an upstream " +
+      "home not yet acted on; the same `warn` on a missing or stale witness; " +
+      "`n/a` with no Lean. A candidate, never the verdict.",
+    default_severity: "minor",
+    depends_on: ["lean"],
+    checker_contributed: true,
+    automated: true,
+  },
+  {
     id: "proof-no-false-premise",
     domain: "proof",
     description:
