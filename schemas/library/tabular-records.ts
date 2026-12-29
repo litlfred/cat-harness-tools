@@ -84,9 +84,8 @@ export const TabularRecordsSchema = z
     // headers and shape, and `source.selection` says which rows. `format` names
     // what the source file is, not the shape of the records.
     // `json-extract`: the source is a hand-checked `extract.json`
-    // (`folio-reference-extract/v1`) of rows read off a published query form,
-    // written by folio-assistant-sci's `reference-extract-ingest`. It is JSON,
-    // so none of the formats above describes it.
+    // (`folio-reference-extract/v1`) of rows read off a published query form.
+    // It is JSON, so none of the formats above describes it.
     format: z.enum(["xlsx", "ods", "csv", "fixed-width", "sqlite", "json-extract"]),
     sheets: z.array(TabularSheetSchema),
     n_sheets: z.number().int().nonnegative(),
