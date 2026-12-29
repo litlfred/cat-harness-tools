@@ -1235,8 +1235,7 @@ const PROOF: QaCriterionDefinition[] = [
       "`n/a` with no Lean. A shared name is a candidate, not a verdict.",
     default_severity: "minor",
     depends_on: ["lean"],
-    // The rule is here; the checker is the science layer's
-    // (folio-assistant-sci pipeline/qa-checkers-mathlib.ts). See `checker_contributed`.
+    // The checker is the science layer's (pipeline/qa-checkers-mathlib.ts there). See `checker_contributed`.
     checker_contributed: true,
     automated: true,
   },
