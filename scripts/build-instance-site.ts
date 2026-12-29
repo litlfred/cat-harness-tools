@@ -84,7 +84,7 @@
  *
  * @covers none — a build step: it composes existing generators and judges no graph
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -131,6 +131,10 @@ import { runStripPreviewSeo } from "./strip-preview-seo.ts";
 import { langTabs, UN_LOCALES } from "./lib/lang-tabs.ts";
 import { writeLocaleFallback404 } from "./lib/locale-fallback-404.ts";
 import { describeSplit, SCOPES_DIR, SOURCE_PATH as SEARCH_SOURCE, splitSite } from "./search-split.ts";
+import { besideRenderLanes, LanePool, type LaneCache, mergeTree, poolSize, runLane, StageClock } from "./lib/site-step-pool.ts";
+import { cacheDirOf, deriveCacheEnabled } from "./derive-cache.ts";
+import { FileDigests } from "./input-hash.ts";
+import { collectTaskIo } from "./task-io.ts";
 import { offloadSearch } from "./search-offload.ts";
 import { PREVIEW_PREFIX, PREVIEW_PREFIXES, previewPath } from "./lib/preview-prefix.ts";
 import { rootPublishKeep } from "./lib/root-prune.ts";
@@ -149,6 +153,12 @@ export interface BuildOptions {
   sourceSteps: string[];
   /** Package scripts run as `bun run <name> <built site>` after Jekyll: generators that write finished pages. */
   siteSteps?: string[];
+  /**
+   * The site steps that read nothing of the rendered site ({@link SiteRecipe.besideRender}):
+   * each runs while Jekyll renders, into a fragment directory merged into the site where
+   * the step stands in {@link siteSteps}. A list of names is a lane: run in order, one fragment.
+   */
+  besideRender?: Array<string | string[]>;
   /**
    * Package scripts run as `bun run <name> <built site>` LAST: after the platform's own writers
    * (layer docs, identifier lookup, the rail on standalone pages), before the parity guard and
@@ -441,6 +451,13 @@ export interface SiteRecipe {
   pre: string[];
   sourceSteps: string[];
   siteSteps: string[];
+  /**
+   * The site steps that read nothing of the rendered site, so they run while Jekyll renders
+   * (cat-harness-tools#2773): a name, or a list of names run in order in one directory, for a
+   * step that reads an earlier one's output. Each is merged into the site where it stands in
+   * `siteSteps`, so every later step sees what it saw when the step ran after the render.
+   */
+  besideRender?: Array<string | string[]>;
   /** Run after the platform's own writers ({@link BuildOptions.finalSteps}). */
   finalSteps?: string[];
   /** Root entries a root publish keeps, besides `branches/` and `_render-log/`: an IG keeps `branches/`, its Publisher previews. */
@@ -532,6 +549,10 @@ export function recipeRead(root: string, instance: string): { recipe?: SiteRecip
   if (ext !== undefined && (typeof ext !== "string" || !PRESET_NAME.test(ext))) throw new Error(`${where}: site.build.extends must be a site preset name`);
   const rootIndex = b.rootIndex ?? false;
   if (typeof rootIndex !== "boolean") throw new Error(`${where}: site.build.rootIndex must be true or false`);
+  const beside = b.besideRender ?? [];
+  if (!Array.isArray(beside) || !beside.every((e) => (typeof e === "string" && SCRIPT_NAME.test(e)) || (Array.isArray(e) && e.length > 0 && e.every((x) => typeof x === "string" && SCRIPT_NAME.test(x))))) {
+    throw new Error(`${where}: site.build.besideRender must list package script names, or lists of them`);
+  }
   const keep = b.keep ?? [];
   if (!Array.isArray(keep) || !keep.every((x) => typeof x === "string" && KEEP_NAME.test(x))) throw new Error(`${where}: site.build.keep must be a list of root entry names`);
   return {
@@ -541,6 +562,7 @@ export function recipeRead(root: string, instance: string): { recipe?: SiteRecip
       sourceSteps: list("sourceSteps"),
       siteSteps: list("siteSteps"),
       ...(list("finalSteps").length ? { finalSteps: list("finalSteps") } : {}),
+      ...(beside.length ? { besideRender: beside as Array<string | string[]> } : {}),
       ...(keep.length ? { keep: keep as string[] } : {}),
       ...(profile !== "folio" ? { profile } : {}),
       ...(links !== undefined ? { links: links as "refuse" | "report" } : {}),
@@ -1137,16 +1159,43 @@ export function declaredIriBase(declFile: string): string | undefined {
  */
 export function softRun(label: string, argv: readonly string[], cwd: string, spawn = spawnSync, ok: readonly number[] = [0]): boolean {
   console.log(`▶ ${label}`);
+  const t = Date.now();
   const r = spawn("bun", [...argv], { cwd, stdio: "inherit", env: process.env });
-  if (r.status !== null && ok.includes(r.status)) return true;
+  const passed = r.status !== null && ok.includes(r.status);
+  clock.record(label, Date.now() - t, passed);
+  if (passed) return true;
   console.log(`::error::${label} failed (exit ${r.status}): bun ${argv.join(" ")} — the site is published without it`);
   return false;
 }
 
+/** The current build's stage timings, printed after each stage and as a profile at the end. */
+let clock = new StageClock();
+
 function run(label: string, cmd: string, cwd: string, env: Record<string, string> = {}): void {
   console.log(`▶ ${label}`);
+  const t = Date.now();
   const r = spawnSync("bash", ["-c", cmd], { cwd, stdio: "inherit", env: { ...process.env, ...env } });
+  clock.record(label, Date.now() - t, r.status === 0);
   if (r.status !== 0) throw new Error(`${label} failed (exit ${r.status}): ${cmd}`);
+}
+
+/**
+ * {@link run}, without stopping the event loop: for the render, while lanes run beside it
+ * ({@link BuildOptions.besideRender}), so a lane that ends can start the next one queued.
+ */
+function runAsync(label: string, cmd: string, cwd: string, env: Record<string, string> = {}): Promise<void> {
+  console.log(`▶ ${label}`);
+  const t = Date.now();
+  return new Promise((done, fail) => {
+    const p = spawn("bash", ["-c", cmd], { cwd, stdio: "inherit", env: { ...process.env, ...env } });
+    const end = (status: number | null): void => {
+      clock.record(label, Date.now() - t, status === 0);
+      if (status === 0) done();
+      else fail(new Error(`${label} failed (exit ${status}): ${cmd}`));
+    };
+    p.on("error", () => end(null));
+    p.on("close", end);
+  });
 }
 
 function capture(cmd: string, cwd: string): string {
@@ -1260,6 +1309,38 @@ export function siteStepEnv(v: { instance: string; title: string; baseurl: strin
 }
 
 /**
+ * The derive cache the besideRender lanes reuse their output from
+ * (`site-step-pool.ts` {@link LaneCache}), or undefined when the cache is off:
+ * `SITE_LANE_REUSE=0`, `--no-cache`, or `CI` with no `CAT_DERIVE_CACHE_DIR`, as for
+ * `derive:publish`.
+ *
+ * The salt is what a step's output can depend on beyond its declared inputs:
+ * this runner's own commit and the site's identity. `SITE_COMMIT` and `SITE_REF`
+ * are left out on purpose, or no lane would ever be reused; a step that writes
+ * the commit into its pages declares `{tracked}` as an input.
+ */
+export function laneCacheFor(root: string, env: Readonly<Record<string, string>>): LaneCache | undefined {
+  const on = process.env.SITE_LANE_REUSE === "0" ? { on: false as const, why: "SITE_LANE_REUSE=0" } : deriveCacheEnabled(process.argv, process.env);
+  if (!on.on) {
+    console.log(`▷ besideRender reuse OFF (${on.why})`);
+    return undefined;
+  }
+  const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf-8")) as { scripts?: Record<string, string> }).scripts ?? {};
+  const tools = capture("git rev-parse HEAD", dirname(import.meta.dir)) || "unknown";
+  const identity = ["SITE_INSTANCE", "SITE_TITLE", "SITE_BASEURL", "SITE_URL", "SITE_LINK_ROOT", "SITE_REPOSITORY"].map((k) => `${k}=${env[k] ?? ""}`).join("\n");
+  const dir = cacheDirOf(root, process.env);
+  console.log(`▷ besideRender reuse ON (${dir}): a lane whose steps declare taskIo inputs is put back when they are unchanged`);
+  let io: LaneCache["io"];
+  try {
+    io = collectTaskIo(root);
+  } catch (e) {
+    console.log(`▷ besideRender reuse OFF (task declarations unreadable: ${(e as Error).message})`);
+    return undefined;
+  }
+  return { dir, io, scripts, salt: `tools ${tools}\n${identity}`, digests: new FileDigests(root) };
+}
+
+/**
  * The publish branch's current root, laid out in a temporary directory, the
  * `exclude`d root entries left out; undefined when the branch does not exist
  * yet. Read with `git fetch --depth 1` + `git archive`: nothing is cloned
@@ -1364,6 +1445,7 @@ export function publishedRoot(remote: string, branch: string, exclude: readonly 
 }
 
 export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string; base: string }> {
+  clock = new StageClock();
   const root = resolve(o.root);
   const declFile = findDeclarationFile(root);
   const declared = declFile === undefined ? undefined : siteFields(readFileSync(join(root, declFile), "utf-8"), join(root, declFile));
@@ -1472,6 +1554,8 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
   const writeVisualisers = o.writeVisualisers ?? writeMissingVisualisers;
   /** What this build publishes with instead of refusing ({@link isGraphData}), for {@link BUILD_QA_REPORT}. */
   const findings: BuildFinding[] = [];
+  /** The lanes running beside the render, when the recipe declares any ({@link BuildOptions.besideRender}). */
+  let pool: LanePool | undefined;
   try {
     const has = PROFILE_STEPS[o.profile ?? "folio"];
     if (has.has("sync")) run("sync docs harness", `bun run ${TOOLS}/sync-docs-harness.ts`, root);
@@ -1493,6 +1577,21 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     // below by the coverage guard, which reports (or refuses, when the recipe says `refuse`).
     writeVisualisers(root, docs, { staging: Boolean(staging), ...(o.scope ? { scope: o.scope } : {}) });
 
+    // The site steps that read nothing of the rendered site start now, each lane into a
+    // fragment of its own beside the site (so `dirname` of it is the work directory, as the
+    // site's is), and run while the gems install and Jekyll renders (cat-harness-tools#2773).
+    const lanes = besideRenderLanes(o.besideRender, o.siteSteps ?? []);
+    const jobs = lanes.length ? poolSize() : 0;
+    if (lanes.length && jobs === 0) console.log(`▷ besideRender: SITE_STEP_JOBS=0, so ${lanes.flat().join(", ")} run after the render, in order`);
+    if (lanes.length && jobs > 0) {
+      pool = new LanePool(jobs);
+      console.log(`▶ besideRender: ${lanes.length} lane(s), ${jobs} at a time, beside the render: ${lanes.map((l) => l.join(" → ")).join("; ")}`);
+      const cache = laneCacheFor(root, env);
+      // A fragment is named after its lane's first step, not its index, so the derive cache
+      // puts a reused lane back at the same path whatever order the recipe lists the lanes in.
+      lanes.forEach((lane) => pool!.add(lane, () => runLane(lane, (n) => step("site", n), join(out, `fragment-${lane[0]!.replace(/[^A-Za-z0-9._-]/g, "_")}`), root, env, clock, shellQuote, cache)));
+    }
+
     // The Gemfile is the mounted harness's, in its site CHROME (semantic subgraphs, slice 1).
     const harness = join(root, "cat-harness");
     // Bundler writes Gemfile.lock beside the Gemfile: copy it out, so the mount stays as pinned.
@@ -1508,13 +1607,27 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
       overrideConfig({ title, description: decl.description, baseurl, url: `https://${gh.owner}.github.io` }),
     );
     run("bundle install", "bundle install >/dev/null", gemDir);
-    run(
+    await (pool ? runAsync : run)(
       "jekyll",
       `BUNDLE_GEMFILE=${shellQuote(join(gemDir, "Gemfile"))} bundle exec ${jekyllExe(gemDir)} build --source ${shellQuote(docs)} --destination ${shellQuote(site)} --config ${shellQuote(join(out, "build-config.yml"))},${shellQuote(join(out, "override.yml"))}`,
       gemDir,
     );
 
+    const merged = new Set<string>();
     for (const st of o.siteSteps ?? []) {
+      const lane = pool?.laneOf(st);
+      if (lane !== undefined) {
+        // A lane is merged where its first step stands; its later steps are in the merge.
+        if (merged.has(st)) continue;
+        const t = Date.now();
+        const r = await lane;
+        r.lane.forEach((n) => merged.add(n));
+        if (r.failed) throw new Error(`site: ${r.failed.step} failed (exit ${r.failed.status}), beside the render`);
+        const m = mergeTree(r.fragment, site);
+        clock.record(`merge: ${r.lane.join(" → ")}`, Date.now() - t, true);
+        console.log(`  merged ${m.files} file(s) from ${r.lane.join(" → ")}${m.replaced.length ? `; ${m.replaced.length} replaced a rendered file (${m.replaced.slice(0, 5).join(", ")}${m.replaced.length > 5 ? ", …" : ""})` : ""}`);
+        continue;
+      }
       const c = step("site", st);
       if (c !== undefined) run(`site: ${st}`, `${c} ${s}`, root, env);
     }
@@ -1612,6 +1725,8 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
       console.log(`search: ${split.manifest.scopes.length} scope(s) from ${split.manifest.source.entries} entries (${(split.manifest.source.bytes / 1e6).toFixed(2)} MB) → ${SCOPES_DIR}/`);
     } else console.log(`search: no ${SEARCH_SOURCE} in the site — nothing to split`);
   } finally {
+    // A failed render still waits for its lanes, so none is left writing.
+    await pool?.settle();
     restoreHarnessData();
   }
   writeFileSync(join(site, ".nojekyll"), "");
@@ -1798,6 +1913,7 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
   } else {
     console.log(`built, not published: ${site} (base ${baseurl}/)`);
   }
+  for (const l of clock.profile()) console.log(l);
   return { site, base: `${baseurl}/` };
 }
 
@@ -1835,7 +1951,7 @@ if (import.meta.main) {
     process.exit(2);
   }
   // Explicit step flags win. With none, the layer's own `site.build`.
-  const stepsOrRecipe = (): Pick<BuildOptions, "home" | "pre" | "sourceSteps" | "siteSteps" | "finalSteps" | "keep" | "profile" | "links" | "coverage" | "extends" | "rootIndex"> => {
+  const stepsOrRecipe = (): Pick<BuildOptions, "home" | "pre" | "sourceSteps" | "siteSteps" | "besideRender" | "finalSteps" | "keep" | "profile" | "links" | "coverage" | "extends" | "rootIndex"> => {
     const flags = { home: one("--home"), pre: many("--pre"), sourceSteps: many("--source-step"), siteSteps: many("--site-step"), finalSteps: many("--final-step") };
     if (flags.home !== undefined || flags.pre.length + flags.sourceSteps.length + flags.siteSteps.length + flags.finalSteps.length > 0) return { ...flags, keep: many("--keep") };
     const { recipe: r, read } = recipeRead(root, instance);
