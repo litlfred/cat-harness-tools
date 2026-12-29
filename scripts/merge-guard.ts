@@ -115,6 +115,12 @@
  *    link, a bean, or an editing-hci-validation instance
  *    ({@link contentReviewRecord}). A draft without one is not-ready; a PR
  *    marked ready without one is a defect. Owner, 2026-11-15.
+ * 10. `origin` — ADVISORY, never a refusal under either gate: the body names
+ *    the thread the work came from (a `thread=` link, as in the project
+ *    attribution line) or says there is none (`<!-- no-project-thread -->`).
+ *    The `origin` field of cat-harness's change-set contract, requirement
+ *    `pr-names-origin-thread` (owner card 2026-12-29: backfill, add a check;
+ *    the check warns and never blocks). {@link originOf}.
  *
  * ## Exit codes
  *
@@ -254,6 +260,7 @@ export const CHECKS = [
   "open-question",
   "mergeable",
   "content-review",
+  "origin",
 ] as const;
 export type CheckId = (typeof CHECKS)[number];
 
@@ -1278,7 +1285,48 @@ function checkContentReview(s: GuardSnapshot): CheckResult {
     : R(9, "content-review", "refuse", `marked ready without a documented content review: ${rec.why}. Convert it back to draft, or add the \`## ${CONTENT_REVIEW_HEADING}\` section`, "defect");
 }
 
-/** Run the nine checks. Pure: everything it reads is in `s`. */
+// ─── check 10: origin (advisory) ──────────────────────────────────────────
+
+/** The marker a PR from a session with no project thread writes instead of a link. */
+export const NO_THREAD_MARKER = "<!-- no-project-thread";
+
+/** A link to the thread a PR came from: a `thread=<id>` query parameter. */
+const THREAD_LINK = /https?:\/\/\S*[?&]thread=([\w-]+)/;
+
+export type Origin = { kind: "thread"; link: string } | { kind: "outside" } | { kind: "missing" };
+
+/**
+ * Where a PR body says its work came from: a thread link, the
+ * no-project-thread marker, or neither. A thread id typed as plain text is
+ * not a link and does not count (the defect the rule was made for). Pure.
+ */
+export function originOf(body: string | null | undefined): Origin {
+  const text = body ?? "";
+  const m = text.match(THREAD_LINK);
+  if (m) return { kind: "thread", link: m[0].replace(/[).,]+$/, "") };
+  if (text.includes(NO_THREAD_MARKER)) return { kind: "outside" };
+  return { kind: "missing" };
+}
+
+const ORIGIN_RULING = "owner card 2026-12-29: warn, never block";
+
+/**
+ * Check 10: advisory under both gates. It always passes; when the body names
+ * no origin, the detail says so, so the warning shows on the status.
+ */
+function checkOrigin(s: GuardSnapshot): CheckResult {
+  const o = originOf(s.pr.body);
+  if (o.kind === "thread") return R(10, "origin", "pass", `names its thread: ${o.link}`);
+  if (o.kind === "outside") return R(10, "origin", "pass", "says it has no project thread");
+  return R(
+    10,
+    "origin",
+    "pass",
+    `advisory: the body names no origin thread. Keep the attribution line with its \`thread=\` link, or write \`${NO_THREAD_MARKER} -->\` (requirement pr-names-origin-thread; ${ORIGIN_RULING})`,
+  );
+}
+
+/** Run the ten checks. Pure: everything it reads is in `s`. */
 /** The label that makes a merge a release, so CI gates it (check 5). */
 export const RELEASE_LABEL = "release";
 
@@ -1419,6 +1467,7 @@ export function evaluate(s: GuardSnapshot, o: GuardOptions = {}): GuardVerdict {
       fastAdvisory(checkOpenQuestion(s)),
       checkMergeable(s),
       fastAdvisory(checkContentReview(s)),
+      checkOrigin(s),
     ]);
   }
   const checks = [
@@ -1431,6 +1480,7 @@ export function evaluate(s: GuardSnapshot, o: GuardOptions = {}): GuardVerdict {
     checkOpenQuestion(s),
     checkMergeable(s),
     checkContentReview(s),
+    checkOrigin(s),
   ];
   return verdictOf(s, checks);
 }
