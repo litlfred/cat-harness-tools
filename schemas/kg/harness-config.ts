@@ -314,6 +314,11 @@ const PackageScriptName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/, "a p
  * - `sourceSteps`: run as `bun run <name> <site source>`, before Jekyll.
  * - `siteSteps`: run as `bun run <name> <built site>`, after Jekyll: generators
  *   that write finished pages, which Jekyll would otherwise drop.
+ * - `besideRender`: the site steps that read nothing of the rendered site, so
+ *   they run while Jekyll renders, each into a fragment merged into the site
+ *   where it stands in `siteSteps` (cat-harness-tools#2773). A list of names
+ *   is a lane: run in order in one fragment. `SITE_STEP_JOBS` caps how many
+ *   lanes run at once; `0` runs them after the render, in order, as before.
  * - `home`: the page that becomes the site's `index.md`.
  * - `rootIndex`: publish every layer's graph document and the root index,
  *   `index.jsonld` (`publish-root-index.ts`). Off unless declared.
@@ -328,6 +333,7 @@ export const HarnessSiteBuildSchema = z.object({
   pre: z.array(PackageScriptName).default([]),
   sourceSteps: z.array(PackageScriptName).default([]),
   siteSteps: z.array(PackageScriptName).default([]),
+  besideRender: z.array(z.union([PackageScriptName, z.array(PackageScriptName).min(1)])).optional(),
   rootIndex: z.boolean().optional(),
 });
 

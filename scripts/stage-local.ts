@@ -1075,6 +1075,7 @@ export async function stageDeclared(
   log(`pre         ${d.recipe.pre.join(", ") || "(none)"}`);
   log(`source      ${d.recipe.sourceSteps.join(", ") || "(none)"}`);
   log(`site        ${d.recipe.siteSteps.join(", ") || "(none)"}`);
+  if (d.recipe.besideRender?.length) log(`beside      ${d.recipe.besideRender.map((e) => (typeof e === "string" ? e : e.join(" → "))).join("; ")} (while Jekyll renders; SITE_STEP_JOBS caps them)`);
   if (d.recipe.finalSteps?.length) log(`final       ${d.recipe.finalSteps.join(", ")} (after the platform's own writers)`);
   log(`profile     ${d.recipe.profile ?? "folio"}${d.recipe.profile === "ig-repo-site" ? " (the platform steps folio-site.yml runs: the shell, its navbar, Jekyll, the rail)" : ""}`);
   if (d.recipe.extends) log(`extends     ${d.recipe.extends} (shared site preset: its steps run first, read once the layers are mounted)`);
@@ -1099,6 +1100,7 @@ export async function stageDeclared(
     pre: d.recipe.pre,
     sourceSteps: d.recipe.sourceSteps,
     siteSteps: d.recipe.siteSteps,
+    ...(d.recipe.besideRender ? { besideRender: d.recipe.besideRender } : {}),
     ...(d.recipe.finalSteps ? { finalSteps: d.recipe.finalSteps } : {}),
     ...(d.recipe.keep ? { keep: d.recipe.keep } : {}),
     ...(d.recipe.profile ? { profile: d.recipe.profile } : {}),

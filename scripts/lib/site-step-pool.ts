@@ -1,0 +1,253 @@
+/**
+ * Site steps that run beside the Jekyll render, and the build's per-step timings
+ * (cat-harness-tools#2773; owner, 2026-12-29: "Can we have the PDF run concurrently?
+ * What about some of the other processes as well … they should all be layers upon
+ * the published knowledge graph", and "also profile how we can save time").
+ *
+ * `jekyll build --destination` empties the site directory, so a site step that
+ * writes into it has to wait for the render. A step that reads nothing of the
+ * rendered site need not: it writes into a FRAGMENT directory of its own while
+ * Jekyll renders, and the runner merges the fragment into the site at the point
+ * the step used to run, so every later step (relink, the rail, the search split,
+ * the link check) sees exactly what it saw before.
+ *
+ * A recipe declares those steps in `site.build.besideRender`: a step name, or a
+ * list of names that run in order in ONE fragment (a lane), for a step that reads
+ * an earlier step's output (an API page that links into the Lean render).
+ *
+ * @covers none — a build helper: it runs and times declared steps and judges no graph
+ */
+import { spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+/** One timed stage of the build. */
+export interface StageTime {
+  label: string;
+  ms: number;
+  /** Ran beside the render (in a lane), so its time overlapped the render's. */
+  beside: boolean;
+  ok: boolean;
+}
+
+/** The build's stage timings, in the order the stages ended. */
+export class StageClock {
+  readonly stages: StageTime[] = [];
+  private readonly t0 = Date.now();
+
+  /** Record a stage and print its time on one line. */
+  record(label: string, ms: number, ok: boolean, beside = false): void {
+    this.stages.push({ label, ms, ok, beside });
+    console.log(`${ok ? "✓" : "✗"} ${label} — ${formatMs(ms)}${beside ? " (beside the render)" : ""}`);
+  }
+
+  /** The profile printed at the end of a build: the longest stages and the wall time. */
+  profile(top = 15): string[] {
+    const wall = Date.now() - this.t0;
+    const serial = this.stages.filter((s) => !s.beside).reduce((a, s) => a + s.ms, 0);
+    const beside = this.stages.filter((s) => s.beside).reduce((a, s) => a + s.ms, 0);
+    const rows = [...this.stages].sort((a, b) => b.ms - a.ms).slice(0, top);
+    const w = Math.max(5, ...rows.map((r) => r.label.length));
+    return [
+      `▶ profile: ${formatMs(wall)} wall; ${formatMs(serial)} in serial stages, ${formatMs(beside)} in steps beside the render`,
+      ...rows.map((r) => `  ${r.label.padEnd(w)}  ${formatMs(r.ms).padStart(9)}  ${pct(r.ms, wall)}${r.beside ? "  (beside)" : ""}${r.ok ? "" : "  FAILED"}`),
+    ];
+  }
+}
+
+export function formatMs(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  const m = Math.floor(ms / 60_000);
+  return `${m} min ${Math.round((ms % 60_000) / 1000)} s`;
+}
+
+function pct(ms: number, wall: number): string {
+  return wall > 0 ? `${((100 * ms) / wall).toFixed(0).padStart(3)}%` : "";
+}
+
+/**
+ * The declared `besideRender` lanes, checked against the site steps: every name a
+ * site step, none twice. A bare name is a lane of one.
+ */
+export function besideRenderLanes(declared: ReadonlyArray<string | readonly string[]> | undefined, siteSteps: readonly string[], where = "site.build.besideRender"): string[][] {
+  if (declared === undefined) return [];
+  const lanes = declared.map((e) => (typeof e === "string" ? [e] : [...e]));
+  const seen = new Set<string>();
+  for (const lane of lanes) {
+    if (lane.length === 0) throw new Error(`${where}: an empty lane`);
+    for (const n of lane) {
+      if (!siteSteps.includes(n)) throw new Error(`${where}: ${n} is not one of the site steps (${siteSteps.join(", ") || "none"})`);
+      if (seen.has(n)) throw new Error(`${where}: ${n} is named twice`);
+      seen.add(n);
+    }
+  }
+  return lanes;
+}
+
+/**
+ * How many lanes run at once: `SITE_STEP_JOBS` when set (0 turns the pool off:
+ * every step runs after the render, in order, into the site as before), else the
+ * CPU count less one for the render.
+ */
+export function poolSize(env: Record<string, string | undefined> = process.env): number {
+  const v = env.SITE_STEP_JOBS;
+  if (v !== undefined && v !== "") {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0) throw new Error(`SITE_STEP_JOBS must be a whole number, not ${JSON.stringify(v)}`);
+    return n;
+  }
+  return Math.max(1, availableParallelism() - 1);
+}
+
+/**
+ * Move every file of `from` into `into`, a file of `from` replacing one of the
+ * same path (as the step, run after the render, would have). A directory `into`
+ * lacks is moved whole. Returns the files moved and those that replaced one.
+ * `from` is removed.
+ */
+export function mergeTree(from: string, into: string): { files: number; replaced: string[] } {
+  let files = 0;
+  const replaced: string[] = [];
+  const count = (p: string): number => (lstatSync(p).isDirectory() ? readdirSync(p).reduce((a, e) => a + count(join(p, e)), 0) : 1);
+  const walk = (src: string, dst: string, rel: string): void => {
+    mkdirSync(dst, { recursive: true });
+    for (const e of readdirSync(src)) {
+      const s = join(src, e);
+      const d = join(dst, e);
+      const r = rel ? `${rel}/${e}` : e;
+      const sIsDir = lstatSync(s).isDirectory();
+      if (!existsSync(d)) {
+        files += count(s);
+        try {
+          renameSync(s, d);
+        } catch {
+          // Another filesystem: copy.
+          if (sIsDir) walk(s, d, r);
+          else copyFileSync(s, d);
+        }
+      } else if (sIsDir && lstatSync(d).isDirectory()) walk(s, d, r);
+      else {
+        rmSync(d, { recursive: true, force: true });
+        files += count(s);
+        replaced.push(r);
+        renameSync(s, d);
+      }
+    }
+  };
+  if (existsSync(from)) walk(from, into, "");
+  rmSync(from, { recursive: true, force: true });
+  return { files, replaced };
+}
+
+/** The result of one lane. */
+export interface LaneResult {
+  lane: string[];
+  fragment: string;
+  /** The first step that failed, with its exit, if one did; the lane stops there. */
+  failed?: { step: string; status: number | null };
+}
+
+/**
+ * Run a lane's steps in order, each as `<command> <fragment>` in `cwd`, as ONE
+ * shell process whose output goes to `<fragment>.log`, not a pipe: the runner's
+ * own serial steps are `spawnSync`, which stops Node's event loop, and a pipe
+ * nobody drains would stop the lane once it filled. The log is printed, each
+ * line tagged with its step, when the lane ends; each step's time is read from
+ * the markers the shell writes around it. `SITE_DIR` is the fragment, so a step
+ * that reads it writes where it is merged from.
+ */
+export function runLane(lane: readonly string[], command: (step: string) => string | undefined, fragment: string, cwd: string, env: Record<string, string>, clock: StageClock, quote: (s: string) => string): Promise<LaneResult> {
+  mkdirSync(fragment, { recursive: true });
+  const steps = lane.flatMap((st) => {
+    const c = command(st);
+    return c === undefined ? [] : [{ st, c }];
+  });
+  const script = steps
+    .map(({ st, c }) => `echo ${MARK}start ${quote(st)}; t=$(date +%s%3N); ( ${c} ${quote(fragment)} ); rc=$?; echo ${MARK}end ${quote(st)} $rc $(( $(date +%s%3N) - t )); [ "$rc" = 0 ] || exit "$rc"`)
+    .join("\n");
+  console.log(`▶ beside the render: ${steps.map((x) => x.st).join(" → ") || "(every step skipped)"} into ${fragment}`);
+  const log = `${fragment}.log`;
+  return new Promise((done) => {
+    const fd = openSync(log, "w");
+    const p = spawn("bash", ["-c", script || "true"], { cwd, env: { ...process.env, ...env, SITE_DIR: fragment }, stdio: ["ignore", fd, fd] });
+    closeSync(fd);
+    const finish = (code: number | null): void => {
+      const r = readLaneLog(existsSync(log) ? readFileSync(log, "utf-8") : "", clock);
+      rmSync(log, { force: true });
+      const failed = r.failed ?? (code === 0 ? undefined : { step: steps.map((x) => x.st).find((x) => !r.ended.has(x)) ?? lane[0]!, status: code });
+      done({ lane: [...lane], fragment, ...(failed ? { failed } : {}) });
+    };
+    p.on("error", () => finish(null));
+    p.on("close", (code) => finish(code));
+  });
+}
+
+const MARK = "@@lane:";
+
+/** Print a lane's log, each line tagged with its step, and record each step's time. */
+export function readLaneLog(text: string, clock: StageClock): { ended: Set<string>; failed?: { step: string; status: number | null } } {
+  let cur = "";
+  const ended = new Set<string>();
+  let failed: { step: string; status: number | null } | undefined;
+  for (const l of text.split("\n")) {
+    if (l.startsWith(`${MARK}start `)) {
+      cur = l.slice(MARK.length + 6);
+      console.log(`▶ site: ${cur} (beside the render)`);
+    } else if (l.startsWith(`${MARK}end `)) {
+      const [st, rc, ms] = l.slice(MARK.length + 4).split(" ");
+      ended.add(st!);
+      clock.record(`site: ${st}`, Number(ms), rc === "0", true);
+      if (rc !== "0") failed = { step: st!, status: Number(rc) };
+      cur = "";
+    } else if (l !== "") console.log(cur ? `[${cur}] ${l}` : l);
+  }
+  return { ended, ...(failed ? { failed } : {}) };
+}
+
+/**
+ * A pool that starts lanes up to `size` at a time and hands back each lane's
+ * result by the name of any of its steps.
+ */
+export class LanePool {
+  private readonly results = new Map<string, Promise<LaneResult>>();
+  private running = 0;
+  private readonly queue: Array<() => void> = [];
+
+  constructor(private readonly size: number) {}
+
+  /** Queue a lane; it starts when a slot is free. */
+  add(lane: readonly string[], start: () => Promise<LaneResult>): void {
+    const p = new Promise<LaneResult>((resolveLane) => {
+      const go = (): void => {
+        this.running++;
+        start().then(
+          (r) => {
+            this.running--;
+            this.queue.shift()?.();
+            resolveLane(r);
+          },
+          (e: unknown) => {
+            this.running--;
+            this.queue.shift()?.();
+            resolveLane({ lane: [...lane], fragment: "", failed: { step: `${lane[0]} (${(e as Error).message})`, status: null } });
+          },
+        );
+      };
+      if (this.running < this.size) go();
+      else this.queue.push(go);
+    });
+    for (const st of lane) this.results.set(st, p);
+  }
+
+  /** The lane holding `step`, or undefined when it runs in order after the render. */
+  laneOf(step: string): Promise<LaneResult> | undefined {
+    return this.results.get(step);
+  }
+
+  /** Every lane, settled: a failed render still waits for them, so none is left writing. */
+  async settle(): Promise<void> {
+    await Promise.allSettled([...new Set(this.results.values())]);
+  }
+}
