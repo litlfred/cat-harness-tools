@@ -525,6 +525,12 @@ function ocrState(e){
   if (e.ocrPages > 0) return { label: e.ocrPages + " OCR pages", cls: "info" };
   return { label: "ocr/ present, empty", cls: "warn" };
 }
+/* How deep the entry was ingested: light is metadata and provenance; deep
+   means its content can be addressed (skill ingestion-depth). */
+function depthState(e){
+  var i = e.ingestion || { depth: "undetermined" };
+  return { label: i.mode ? i.depth + ": " + i.mode : i.depth, cls: i.depth === "deep" ? "ok" : i.depth === "light" ? "info" : "warn" };
+}
 /* Three states again, and the middle one is the point of the whole column.
    The library is L1 because every reference to a source resolves through it,
    so a slug nothing names is a slug that claim is NOT true of -- a finding
@@ -595,6 +601,7 @@ var COLS = [
     } },
   { k:"instance", t:"instance", n:false, f:function(e){ return '<span class="pill">'+esc(e.instance)+"</span>"; } },
   { k:"rung",     t:"rung",     n:false, f:function(e){ return '<span class="pill '+(e.rung==="none"?"warn":"ok")+'">'+esc(e.rung)+"</span>"; } },
+  { k:"depth",    t:"depth",    n:false, f:function(e){ return '<span class="pill '+depthState(e).cls+'">'+esc(depthState(e).label)+"</span>"; } },
   { k:"sections", t:"sections", n:true },
   { k:"blocks",   t:"blocks",   n:true },
   { k:"images",   t:"images",   n:true },
@@ -736,6 +743,7 @@ function renderDesk(){
         "<span>size</span><b>"+kb(e.bytes)+"</b>" +
       "</div>" +
       '<div class="tags"><span class="pill '+(e.rung==="none"?"warn":"ok")+'">'+esc(e.rung)+"</span>" +
+        '<span class="pill '+depthState(e).cls+'">'+esc(depthState(e).label)+"</span>" +
         '<span class="pill '+o.cls+'">'+esc(o.label)+"</span>" +
         '<span class="pill '+u.cls+'">'+esc(u.label)+"</span>" +
         '<span class="pill '+refState(e).cls+'">'+esc(refState(e).label)+"</span></div>" +
@@ -1039,7 +1047,7 @@ fetch(DATA_HREF).then(function(r){
   G = data;
   /* A sortable number for the referenced-by column. -1 for "not scanned" so
      it sorts apart from a real zero rather than beside it. */
-  G.entries.forEach(function(e){ e.refCount = e.referencedBy ? e.referencedBy.length : -1; });
+  G.entries.forEach(function(e){ e.refCount = e.referencedBy ? e.referencedBy.length : -1; e.depth = depthState(e).label; });
   var scoped = G.entries.filter(inScope);
   var words = scoped.reduce(function(n,e){ return n + e.words; }, 0);
   $("status").textContent = (SCOPE ? SCOPE + " · " : "") + scoped.length + " entries · " +
