@@ -134,7 +134,10 @@ export function isCrossPaperRef(label: string, contributedPrefixes: readonly str
  * which is why {@link unresolvedReference} asks the local label set first.
  */
 export function splitCrossPaperRef(ref: string): { doc: string; label: string } | undefined {
-  const m = ref.match(/^([a-z0-9-]+):([a-z]+:.+)$/);
+  // The label may carry no kind prefix: a prose block's label is a bare slug,
+  // and `<doc>:<slug>` names it as surely as `<doc>:def:<slug>` names a
+  // definition (a paper split into several moves prose blocks too).
+  const m = ref.match(/^([a-z0-9][a-z0-9-]*):(.+)$/);
   if (!m || KNOWN_LABEL_PREFIXES.includes(`${m[1]!}:`)) return undefined;
   return { doc: m[1]!, label: m[2]! };
 }
@@ -321,7 +324,9 @@ const RenderedAssetSchema = z.object({
 });
 
 const SimulatorRefSchema = z.object({
-  ref: z.string().startsWith("sim:", { message: "Simulator ref must start with 'sim:'" }),
+  // `sim:<slug>`, or `<doc>:sim:<slug>` for a simulator in another document
+  // of the same folio (checked by `simulator-ref-resolve`).
+  ref: z.string().regex(/^(?:[a-z0-9][a-z0-9-]*:)?sim:/, { message: "Simulator ref must start with 'sim:' (or '<doc>:sim:')" }),
   view: z.string().optional(),
 });
 
@@ -877,10 +882,13 @@ export const CONSTRAINT_RULES: ConstraintRule[] = [
     check: (block, ctx) => {
       if (!("simulator" in block) || !block.simulator) return null;
       const ref = (block.simulator as { ref: string }).ref;
-      if (!ctx.allLabels.has(ref)) {
-        return `Simulator ref "${ref}" not found in document labels`;
+      if (ctx.allLabels.has(ref)) return null;
+      const cross = splitCrossPaperRef(ref);
+      if (cross?.label.startsWith("sim:")) {
+        const why = unresolvedReference(ref, () => false, ctx.folioLabels);
+        return why === undefined ? null : `Simulator ref "${ref}": ${why}`;
       }
-      return null;
+      return `Simulator ref "${ref}" not found in document labels`;
     },
   },
   {

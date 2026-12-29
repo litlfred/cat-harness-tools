@@ -63,3 +63,15 @@ describe("folioTermIndex", () => {
     expect([...idx.get("paper-a")!].sort()).toEqual(["aether", "vacuum"]);
   });
 });
+
+import { splitCrossPaperRef } from "../schemas/constraints";
+
+describe("cross-paper refs to unprefixed labels", () => {
+  test("<doc>:<slug> splits; a kind prefix is never a document", () => {
+    expect(splitCrossPaperRef("vol-a:intro-overview")).toEqual({ doc: "vol-a", label: "intro-overview" });
+    expect(splitCrossPaperRef("vol-a:def:foo")).toEqual({ doc: "vol-a", label: "def:foo" });
+    expect(splitCrossPaperRef("def:foo")).toBeUndefined();
+    expect(splitCrossPaperRef("def:foo:bar")).toBeUndefined();
+    expect(splitCrossPaperRef("plain-slug")).toBeUndefined();
+  });
+});
