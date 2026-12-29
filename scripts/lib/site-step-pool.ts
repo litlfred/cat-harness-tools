@@ -18,9 +18,13 @@
  * @covers none — a build helper: it runs and times declared steps and judges no graph
  */
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+
+import { commitStaged, hasEntry, restoreOutputs, stageOutputs, writerKey } from "../derive-cache.ts";
+import { entryFiles, expandGlobs, type FileDigests, TRACKED, trackedTreeDigest } from "../input-hash.ts";
 
 /** One timed stage of the build. */
 export interface StageTime {
@@ -145,6 +149,8 @@ export function mergeTree(from: string, into: string): { files: number; replaced
 export interface LaneResult {
   lane: string[];
   fragment: string;
+  /** Its output was the cached fragment of an earlier build with the same inputs; no step ran. */
+  cached?: boolean;
   /** The first step that failed, with its exit, if one did; the lane stops there. */
   failed?: { step: string; status: number | null };
 }
@@ -158,12 +164,24 @@ export interface LaneResult {
  * the markers the shell writes around it. `SITE_DIR` is the fragment, so a step
  * that reads it writes where it is merged from.
  */
-export function runLane(lane: readonly string[], command: (step: string) => string | undefined, fragment: string, cwd: string, env: Record<string, string>, clock: StageClock, quote: (s: string) => string): Promise<LaneResult> {
+export function runLane(lane: readonly string[], command: (step: string) => string | undefined, fragment: string, cwd: string, env: Record<string, string>, clock: StageClock, quote: (s: string) => string, cache?: LaneCache): Promise<LaneResult> {
   mkdirSync(fragment, { recursive: true });
   const steps = lane.flatMap((st) => {
     const c = command(st);
     return c === undefined ? [] : [{ st, c }];
   });
+  const writer = laneWriter(lane);
+  const k = cache ? laneKey(cwd, steps, cache) : undefined;
+  const key = k !== undefined && "key" in k ? k.key : undefined;
+  if (k !== undefined && "why" in k) console.log(`  ${writer} runs: ${k.why}`);
+  if (key !== undefined) {
+    const t = Date.now();
+    if (restoreLane(cache!, writer, key, fragment)) {
+      clock.record(`site: ${lane.join(" → ")} (reused ${key.slice(0, 12)}: inputs unchanged)`, Date.now() - t, true, true);
+      return Promise.resolve({ lane: [...lane], fragment, cached: true });
+    }
+    console.log(`  ${writer} runs: no result recorded for ${key.slice(0, 12)}`);
+  }
   const script = steps
     .map(({ st, c }) => `echo ${MARK}start ${quote(st)}; t=$(date +%s%3N); ( ${c} ${quote(fragment)} ); rc=$?; echo ${MARK}end ${quote(st)} $rc $(( $(date +%s%3N) - t )); [ "$rc" = 0 ] || exit "$rc"`)
     .join("\n");
@@ -177,6 +195,7 @@ export function runLane(lane: readonly string[], command: (step: string) => stri
       const r = readLaneLog(existsSync(log) ? readFileSync(log, "utf-8") : "", clock);
       rmSync(log, { force: true });
       const failed = r.failed ?? (code === 0 ? undefined : { step: steps.map((x) => x.st).find((x) => !r.ended.has(x)) ?? lane[0]!, status: code });
+      if (!failed && key !== undefined) storeLane(cache!, writer, key, fragment);
       done({ lane: [...lane], fragment, ...(failed ? { failed } : {}) });
     };
     p.on("error", () => finish(null));
@@ -185,6 +204,84 @@ export function runLane(lane: readonly string[], command: (step: string) => stri
 }
 
 const MARK = "@@lane:";
+
+/**
+ * Reuse of a lane's output between builds, through the derive cache
+ * (`derive-cache.ts`, issue #400) that `derive:publish` keeps its writers'
+ * results in: the same store, the same entry format, the same `--no-cache` /
+ * `CI` switch. Until this, the instance site build ran every site step from
+ * scratch on every build; `derive:publish` was incremental and the site
+ * steps of a layer's own site never were.
+ *
+ * What a step reads is DECLARED, where every other task's is: `taskIo.<step>.inputs`
+ * in the layer's `<instance>.json` (`task-io.ts`). The key is the declared
+ * inputs' content, the files the step's command runs (`entryFiles`), the
+ * commands themselves, the declarations, and {@link LaneCache.salt}.
+ *
+ * Unlike `derive:publish`, the key is not the AUDITED fingerprint
+ * (`input-hash.ts` `fingerprint`): that audits a TypeScript closure for what
+ * it reads from the environment, the clock and the network, and a site step is
+ * usually a shell script, which it cannot audit. So a reused lane is evidence,
+ * not proof, exactly as a skipped writer without an audited closure is
+ * (`writer-cone.ts`); a declaration that misses an input makes a stale page,
+ * and `--no-cache` is the remedy. A lane any of whose steps declares no inputs
+ * always runs.
+ */
+export interface LaneCache {
+  /** The derive cache directory (`cacheDirOf`). */
+  dir: string;
+  /** The checkout's task declarations (`collectTaskIo`). */
+  io: Readonly<Record<string, { inputs?: readonly string[] | undefined }>>;
+  /** The checkout's package.json scripts, to find the files each step runs. */
+  scripts: Readonly<Record<string, string>>;
+  /** What else the output depends on: the runner's commit, the site's base URL. */
+  salt: string;
+  digests: FileDigests;
+}
+
+/** The derive-cache writer name a lane is stored under. */
+export const laneWriter = (lane: readonly string[]): string => `site-lane:${lane.join("+")}`;
+
+/** The lane's key, or why it cannot be reused. */
+export function laneKey(root: string, steps: ReadonlyArray<{ st: string; c: string }>, cache: LaneCache): { key: string } | { why: string } {
+  if (steps.length === 0) return { why: "no step to run" };
+  const h = createHash("sha256");
+  h.update(`site-lane 1\n${cache.salt}\n`);
+  const files = new Set<string>();
+  for (const { st, c } of steps) {
+    const inputs = cache.io[st]?.inputs;
+    if (inputs === undefined || inputs.length === 0) return { why: `${st} declares no inputs (taskIo.${st}.inputs)` };
+    h.update(`step ${st}\0${c}\0${JSON.stringify(inputs)}\n`);
+    if (inputs.includes(TRACKED)) {
+      cache.digests.tree ??= trackedTreeDigest(root, cache.digests);
+      if ("undetermined" in cache.digests.tree) return { why: cache.digests.tree.undetermined };
+      h.update(`tree ${cache.digests.tree.hash}\n`);
+    }
+    const declared = expandGlobs(root, inputs.filter((g) => g !== TRACKED));
+    if ("undetermined" in declared) return { why: `${st}: ${declared.undetermined}` };
+    for (const f of declared.files) files.add(f);
+    const runs = entryFiles(root, cache.scripts, st);
+    if (runs === undefined) return { why: `${st} does not resolve to script files` };
+    for (const f of runs) files.add(f);
+  }
+  for (const f of [...files].sort()) h.update(`${f}\0${cache.digests.digest(f)}\n`);
+  return { key: writerKey(laneWriter(steps.map((s) => s.st)), h.digest("hex"), "") };
+}
+
+/** Put a lane's stored output back into `fragment`; false when nothing is stored under the key. */
+function restoreLane(cache: LaneCache, writer: string, key: string, fragment: string): boolean {
+  if (!hasEntry(cache.dir, writer, key)) return false;
+  return restoreOutputs(cache.dir, writer, key, dirname(fragment), []);
+}
+
+/** Store a finished lane's output under its key, replacing the lane's older entry. Never fails the build. */
+function storeLane(cache: LaneCache, writer: string, key: string, fragment: string): void {
+  try {
+    commitStaged(cache.dir, writer, key, stageOutputs(cache.dir, writer, key, dirname(fragment), [`${basename(fragment)}/`], []));
+  } catch (e) {
+    console.log(`  (${writer}: not stored in the derive cache: ${(e as Error).message})`);
+  }
+}
 
 /** Print a lane's log, each line tagged with its step, and record each step's time. */
 export function readLaneLog(text: string, clock: StageClock): { ended: Set<string>; failed?: { step: string; status: number | null } } {

@@ -1,10 +1,11 @@
 /** cat-harness-tools#2773: site steps beside the render, their fragments and timings. */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { besideRenderLanes, LanePool, mergeTree, poolSize, readLaneLog, runLane, StageClock } from "../scripts/lib/site-step-pool.ts";
+import { FileDigests } from "../scripts/input-hash.ts";
+import { besideRenderLanes, type LaneCache, laneKey, LanePool, mergeTree, poolSize, readLaneLog, runLane, StageClock } from "../scripts/lib/site-step-pool.ts";
 
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -88,5 +89,53 @@ describe("readLaneLog", () => {
     expect([...r.ended]).toEqual(["s"]);
     expect(clock.stages[0]).toMatchObject({ label: "site: s", ms: 1500, ok: true, beside: true });
     expect(clock.profile()[0]).toContain("profile");
+  });
+});
+
+describe("lane reuse through the derive cache", () => {
+  const setup = () => {
+    const d = mkdtempSync(join(tmpdir(), "lane-cache-"));
+    writeFileSync(join(d, "a.sh"), 'echo "$(cat in.txt)" > "$1/out.txt"; echo ran >> runs.log\n');
+    writeFileSync(join(d, "in.txt"), "one\n");
+    const scripts = { "site:a": "bash a.sh" };
+    const cache = (io: LaneCache["io"]): LaneCache => ({ dir: join(d, "cache"), io, scripts, salt: "s", digests: new FileDigests(d) });
+    const cmd = () => "bash a.sh";
+    return { d, cache, cmd };
+  };
+
+  test("a lane with no declared inputs always runs, and says why", () => {
+    const { d, cache } = setup();
+    const k = laneKey(d, [{ st: "site:a", c: "bash a.sh" }], cache({}));
+    expect("why" in k && k.why).toContain("declares no inputs");
+  });
+
+  test("the key follows the declared inputs' content and the step's own script", () => {
+    const { d, cache } = setup();
+    const c = cache({ "site:a": { inputs: ["in.txt"] } });
+    const k1 = laneKey(d, [{ st: "site:a", c: "bash a.sh" }], c);
+    writeFileSync(join(d, "in.txt"), "two\n");
+    const k2 = laneKey(d, [{ st: "site:a", c: "bash a.sh" }], cache({ "site:a": { inputs: ["in.txt"] } }));
+    writeFileSync(join(d, "a.sh"), 'echo changed > "$1/out.txt"\n');
+    const k3 = laneKey(d, [{ st: "site:a", c: "bash a.sh" }], cache({ "site:a": { inputs: ["in.txt"] } }));
+    expect("key" in k1 && "key" in k2 && "key" in k3).toBe(true);
+    const keys = [k1, k2, k3].map((k) => ("key" in k ? k.key : ""));
+    expect(new Set(keys).size).toBe(3);
+  });
+
+  test("an unchanged lane is put back instead of run; a changed one runs again", async () => {
+    const { d, cache, cmd } = setup();
+    const io = { "site:a": { inputs: ["in.txt"] } };
+    const r1 = await runLane(["site:a"], cmd, join(d, "work", "fragment-a"), d, {}, new StageClock(), q, cache(io));
+    expect(r1.cached).toBeUndefined();
+    rmSync(join(d, "work"), { recursive: true });
+    const r2 = await runLane(["site:a"], cmd, join(d, "work", "fragment-a"), d, {}, new StageClock(), q, cache(io));
+    expect(r2.cached).toBe(true);
+    expect(readFileSync(join(d, "work", "fragment-a", "out.txt"), "utf-8")).toBe("one\n");
+    expect(readFileSync(join(d, "runs.log"), "utf-8")).toBe("ran\n");
+    writeFileSync(join(d, "in.txt"), "two\n");
+    rmSync(join(d, "work"), { recursive: true });
+    const r3 = await runLane(["site:a"], cmd, join(d, "work", "fragment-a"), d, {}, new StageClock(), q, cache(io));
+    expect(r3.cached).toBeUndefined();
+    expect(readFileSync(join(d, "work", "fragment-a", "out.txt"), "utf-8")).toBe("two\n");
   });
 });

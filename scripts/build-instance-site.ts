@@ -131,7 +131,10 @@ import { runStripPreviewSeo } from "./strip-preview-seo.ts";
 import { langTabs, UN_LOCALES } from "./lib/lang-tabs.ts";
 import { writeLocaleFallback404 } from "./lib/locale-fallback-404.ts";
 import { describeSplit, SCOPES_DIR, SOURCE_PATH as SEARCH_SOURCE, splitSite } from "./search-split.ts";
-import { besideRenderLanes, LanePool, mergeTree, poolSize, runLane, StageClock } from "./lib/site-step-pool.ts";
+import { besideRenderLanes, LanePool, type LaneCache, mergeTree, poolSize, runLane, StageClock } from "./lib/site-step-pool.ts";
+import { cacheDirOf, deriveCacheEnabled } from "./derive-cache.ts";
+import { FileDigests } from "./input-hash.ts";
+import { collectTaskIo } from "./task-io.ts";
 import { offloadSearch } from "./search-offload.ts";
 import { PREVIEW_PREFIX, PREVIEW_PREFIXES, previewPath } from "./lib/preview-prefix.ts";
 import { rootPublishKeep } from "./lib/root-prune.ts";
@@ -1306,6 +1309,38 @@ export function siteStepEnv(v: { instance: string; title: string; baseurl: strin
 }
 
 /**
+ * The derive cache the besideRender lanes reuse their output from
+ * (`site-step-pool.ts` {@link LaneCache}), or undefined when the cache is off:
+ * `SITE_LANE_REUSE=0`, `--no-cache`, or `CI` with no `CAT_DERIVE_CACHE_DIR`, as for
+ * `derive:publish`.
+ *
+ * The salt is what a step's output can depend on beyond its declared inputs:
+ * this runner's own commit and the site's identity. `SITE_COMMIT` and `SITE_REF`
+ * are left out on purpose, or no lane would ever be reused; a step that writes
+ * the commit into its pages declares `{tracked}` as an input.
+ */
+export function laneCacheFor(root: string, env: Readonly<Record<string, string>>): LaneCache | undefined {
+  const on = process.env.SITE_LANE_REUSE === "0" ? { on: false as const, why: "SITE_LANE_REUSE=0" } : deriveCacheEnabled(process.argv, process.env);
+  if (!on.on) {
+    console.log(`▷ besideRender reuse OFF (${on.why})`);
+    return undefined;
+  }
+  const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf-8")) as { scripts?: Record<string, string> }).scripts ?? {};
+  const tools = capture("git rev-parse HEAD", dirname(import.meta.dir)) || "unknown";
+  const identity = ["SITE_INSTANCE", "SITE_TITLE", "SITE_BASEURL", "SITE_URL", "SITE_LINK_ROOT", "SITE_REPOSITORY"].map((k) => `${k}=${env[k] ?? ""}`).join("\n");
+  const dir = cacheDirOf(root, process.env);
+  console.log(`▷ besideRender reuse ON (${dir}): a lane whose steps declare taskIo inputs is put back when they are unchanged`);
+  let io: LaneCache["io"];
+  try {
+    io = collectTaskIo(root);
+  } catch (e) {
+    console.log(`▷ besideRender reuse OFF (task declarations unreadable: ${(e as Error).message})`);
+    return undefined;
+  }
+  return { dir, io, scripts, salt: `tools ${tools}\n${identity}`, digests: new FileDigests(root) };
+}
+
+/**
  * The publish branch's current root, laid out in a temporary directory, the
  * `exclude`d root entries left out; undefined when the branch does not exist
  * yet. Read with `git fetch --depth 1` + `git archive`: nothing is cloned
@@ -1551,7 +1586,10 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     if (lanes.length && jobs > 0) {
       pool = new LanePool(jobs);
       console.log(`▶ besideRender: ${lanes.length} lane(s), ${jobs} at a time, beside the render: ${lanes.map((l) => l.join(" → ")).join("; ")}`);
-      lanes.forEach((lane, i) => pool!.add(lane, () => runLane(lane, (n) => step("site", n), join(out, `fragment-${i}`), root, env, clock, shellQuote)));
+      const cache = laneCacheFor(root, env);
+      // A fragment is named after its lane's first step, not its index, so the derive cache
+      // puts a reused lane back at the same path whatever order the recipe lists the lanes in.
+      lanes.forEach((lane) => pool!.add(lane, () => runLane(lane, (n) => step("site", n), join(out, `fragment-${lane[0]!.replace(/[^A-Za-z0-9._-]/g, "_")}`), root, env, clock, shellQuote, cache)));
     }
 
     // The Gemfile is the mounted harness's, in its site CHROME (semantic subgraphs, slice 1).
