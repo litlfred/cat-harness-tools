@@ -168,6 +168,7 @@ describe("the declared source format", () => {
     expect(r.success).toBe(true);
     if (!r.success) return;
     expect(TabularRecordsSchema.safeParse({ ...r.data, format: "sqlite" }).success).toBe(true);
+    expect(TabularRecordsSchema.safeParse({ ...r.data, format: "json-extract" }).success).toBe(true);
     expect(TabularRecordsSchema.safeParse({ ...r.data, format: "parquet" }).success).toBe(false);
   });
 });
