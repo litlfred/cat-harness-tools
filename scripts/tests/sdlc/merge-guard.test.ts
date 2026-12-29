@@ -47,6 +47,7 @@ import {
   signingSession,
   untickedItems,
   contentReviewRecord,
+  originOf,
   CONTENT_LABEL,
   SELF_WORKFLOW_FILE,
   SIGNAL_WORKFLOW_FILE,
@@ -777,6 +778,7 @@ describe("every check passes only when every fact is in hand", () => {
       ["open-question", "pass"],
       ["mergeable", "pass"],
       ["content-review", "pass"],
+      ["origin", "pass"],
     ]);
     expect(v.exitCode).toBe(0);
   });
@@ -1525,5 +1527,27 @@ describe("auto-merge — the push workflows of main it dispatches", () => {
 
   test("a root with no workflows dispatches nothing", () => {
     expect(postMergeWorkflows(join(tmpdir(), "no-such-root-mg"))).toEqual({ dispatch: [], undispatchable: [] });
+  });
+});
+
+describe("check 10 — origin, advisory (owner card 2026-12-29)", () => {
+  test("a thread link, the outside marker, and neither", () => {
+    expect(originOf("_Requested by x · [project thread](https://claude.ai/code/project/chan_1?thread=cmsg_01Ab)_")).toEqual({
+      kind: "thread",
+      link: "https://claude.ai/code/project/chan_1?thread=cmsg_01Ab",
+    });
+    expect(originOf("<!-- no-project-thread: outside session -->").kind).toBe("outside");
+    expect(originOf("Thread: Drain stability beans (cmsg_01Ab)").kind).toBe("missing");
+    expect(originOf(null).kind).toBe("missing");
+  });
+
+  test("a body with no origin warns in the detail and still passes, under both gates", () => {
+    for (const gate of ["fast", "strict"] as const) {
+      const s = real(1960);
+      s.pr.body = "## Summary\nno origin";
+      const c = evaluate(s, { gate }).checks.find((x) => x.id === "origin")!;
+      expect(c.status).toBe("pass");
+      expect(c.detail).toContain("advisory");
+    }
   });
 });
