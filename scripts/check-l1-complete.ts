@@ -248,6 +248,11 @@ export const ENTRY_SIDECARS: readonly string[] = [
   // A dataset's addressable values, written by an ingest tool beside its
   // tabular.jsonld (e.g. codata-ingest, bean uyp8; resolved by liquid-values).
   "values.json",
+  // The hand-checked per-row extract a `json-extract` tabular record names as
+  // its source (folio-tabular-records/v1): the source of record for a database
+  // that publishes only query pages, written by a content layer's
+  // reference-extract ingest.
+  "extract.json",
   // A slide deck's accessibility report, written by `slides-structure.py`
   // beside its structure.json (bean `scfh`, issue #1614).
   "accessibility.json",

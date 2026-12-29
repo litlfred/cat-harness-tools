@@ -30,6 +30,14 @@
  * declares that, and each sheet is a flat selection taken from it (a table or a
  * query result), so a record never claims the database itself is one table.
  *
+ * ## `json-extract` names a hand-checked extract of a query-only source
+ *
+ * Some reference databases (an online spectra or thermochemistry database)
+ * publish no downloadable file: their values are read off query result pages.
+ * The source of record is then an `extract.json` beside the entry, which states
+ * each row's exact query and value, and `format: "json-extract"` declares that.
+ * Each sheet is a flat selection of those rows, as for `sqlite`.
+ *
  * @module schemas/tabular-records
  * @graphNode schema
  */
@@ -83,7 +91,10 @@ export const TabularRecordsSchema = z
     // selection (one query or table) taken from the database, with its own
     // headers and shape, and `source.selection` says which rows. `format` names
     // what the source file is, not the shape of the records.
-    format: z.enum(["xlsx", "ods", "csv", "fixed-width", "sqlite"]),
+    // `json-extract`: the SOURCE is the entry's `extract.json`, a hand-checked
+    // per-row extract of a database that publishes only query pages, written by
+    // a content layer's reference-extract ingest. `source.file` names it.
+    format: z.enum(["xlsx", "ods", "csv", "fixed-width", "sqlite", "json-extract"]),
     sheets: z.array(TabularSheetSchema),
     n_sheets: z.number().int().nonnegative(),
     /** Every distinct header across every sheet — what a grep lands in. */

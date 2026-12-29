@@ -79,11 +79,12 @@ Feature: Tabular records
     Given a PDF entry with a CSVW record of transcribed tables
     Then "tabular-records" is met with detail "not tabular (application/pdf); 0 table(s) transcribed from its pages as CSVW"
 
-  @test:scripts/tests/tabular-records.test.ts::the_real_corpus::every_entry_says_whether_it_is_tabular;_the_one_dataset_is_CODATA_2022
-  Scenario: The real corpus has one dataset, CODATA 2022
+  @test:scripts/tests/tabular-records.test.ts::the_real_corpus::every_entry_says_whether_it_is_tabular;_every_dataset_is_a_known_one
+  Scenario: Every dataset in the real corpus is a known one, CODATA 2022 among them
     When every library entry under the harness is checked
     Then there is at least one entry and every one meets "tabular-records"
-    And the only entry not saying "not tabular" is "codata-2022"
+    And "codata-2022" is among the entries not saying "not tabular"
+    And every entry not saying "not tabular" is one of the known datasets
 
   @test:scripts/tests/tabular-records.test.ts::a_committed_tabular_record_is_JSON-LD_a_processor_keeps_whole::every_key_a_committed_record_carries_is_a_declared_term_—_nested_data_rides_in_`@json`
   Scenario: Every key of a committed record is declared
@@ -105,3 +106,8 @@ Feature: Tabular records
     Given a committed v1 record, which the schema accepts
     Then the same record declared as format "sqlite" is accepted
     And a format "parquet" is refused
+
+  @test:scripts/tests/tabular-records.test.ts::the_declared_source_format::a_JSON_extract_source_is_accepted
+  Scenario: A JSON extract of a query-only database is a legitimate format
+    Given a committed v1 record, which the schema accepts
+    Then the same record declared as format "json-extract" is accepted
