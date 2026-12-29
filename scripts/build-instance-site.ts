@@ -1582,7 +1582,7 @@ export async function buildInstanceSite(o: BuildOptions): Promise<{ site: string
     // site's is), and run while the gems install and Jekyll renders (cat-harness-tools#2773).
     const lanes = besideRenderLanes(o.besideRender, o.siteSteps ?? []);
     const jobs = lanes.length ? poolSize() : 0;
-    if (lanes.length && jobs === 0) console.log(`▷ besideRender: SITE_STEP_JOBS=0, so ${lanes.flat().join(", ")} run after the render, in order`);
+    if (lanes.length && jobs === 0) console.log(`▷ besideRender: pool size 0 (SITE_STEP_JOBS=0, or under SITE_STEP_GB_PER_LANE of free memory), so ${lanes.flat().join(", ")} run after the render, in order`);
     if (lanes.length && jobs > 0) {
       pool = new LanePool(jobs);
       console.log(`▶ besideRender: ${lanes.length} lane(s), ${jobs} at a time, beside the render: ${lanes.map((l) => l.join(" → ")).join("; ")}`);
