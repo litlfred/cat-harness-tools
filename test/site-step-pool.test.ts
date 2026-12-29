@@ -25,7 +25,16 @@ describe("poolSize", () => {
     expect(poolSize({ SITE_STEP_JOBS: "3" })).toBe(3);
     expect(poolSize({ SITE_STEP_JOBS: "0" })).toBe(0);
     expect(() => poolSize({ SITE_STEP_JOBS: "-1" })).toThrow();
-    expect(poolSize({})).toBeGreaterThanOrEqual(1);
+    expect(poolSize({})).toBeGreaterThanOrEqual(0);
+  });
+  test("the default is capped by CPUs and by free memory", () => {
+    const GB = 1024 ** 3;
+    expect(poolSize({}, { cpus: 16, memBytes: 15 * GB })).toBe(1);
+    expect(poolSize({}, { cpus: 16, memBytes: 7 * GB })).toBe(0);
+    expect(poolSize({}, { cpus: 4, memBytes: 64 * GB })).toBe(3);
+    expect(poolSize({ SITE_STEP_GB_PER_LANE: "4" }, { cpus: 16, memBytes: 15 * GB })).toBe(3);
+    expect(poolSize({ SITE_STEP_JOBS: "5" }, { cpus: 2, memBytes: 1 * GB })).toBe(5);
+    expect(() => poolSize({ SITE_STEP_GB_PER_LANE: "0" })).toThrow();
   });
 });
 

@@ -19,7 +19,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { availableParallelism } from "node:os";
+import { availableParallelism, freemem } from "node:os";
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
@@ -91,18 +91,41 @@ export function besideRenderLanes(declared: ReadonlyArray<string | readonly stri
 }
 
 /**
+ * The memory a lane may use is unknown, so the default pool is capped by free
+ * memory as well as by CPUs: one lane per `SITE_STEP_GB_PER_LANE` GB (default 8)
+ * of available memory. A 15 GB container ran out of memory with one lane per CPU
+ * beside the render (qou#21628), so below 8 GB free the pool is off.
+ */
+export function availableMemoryBytes(): number {
+  try {
+    const m = /^MemAvailable:\s+(\d+)\s+kB/m.exec(readFileSync("/proc/meminfo", "utf8"));
+    if (m) return Number(m[1]) * 1024;
+  } catch { /* not Linux: fall back to the OS figure */ }
+  return freemem();
+}
+
+/**
  * How many lanes run at once: `SITE_STEP_JOBS` when set (0 turns the pool off:
  * every step runs after the render, in order, into the site as before), else the
- * CPU count less one for the render.
+ * smaller of the CPU count less one for the render and one lane per
+ * `SITE_STEP_GB_PER_LANE` GB of available memory (which can be 0).
  */
-export function poolSize(env: Record<string, string | undefined> = process.env): number {
+export function poolSize(
+  env: Record<string, string | undefined> = process.env,
+  host: { cpus?: number; memBytes?: number } = {},
+): number {
   const v = env.SITE_STEP_JOBS;
   if (v !== undefined && v !== "") {
     const n = Number(v);
     if (!Number.isInteger(n) || n < 0) throw new Error(`SITE_STEP_JOBS must be a whole number, not ${JSON.stringify(v)}`);
     return n;
   }
-  return Math.max(1, availableParallelism() - 1);
+  const g = env.SITE_STEP_GB_PER_LANE;
+  const gb = g === undefined || g === "" ? 8 : Number(g);
+  if (!(gb > 0)) throw new Error(`SITE_STEP_GB_PER_LANE must be a positive number, not ${JSON.stringify(g)}`);
+  const byCpu = Math.max(1, (host.cpus ?? availableParallelism()) - 1);
+  const byMem = Math.floor((host.memBytes ?? availableMemoryBytes()) / (gb * 1024 ** 3));
+  return Math.min(byCpu, byMem);
 }
 
 /**
