@@ -36,7 +36,7 @@ import { validateDefterms } from "./validate-defterm";
 import { externallyLinkedTerms } from "./external-term-links";
 import { validateValueDirectives } from "./validate-value";
 import { validateSimulatorAssets } from "./validate-simulator";
-import { findContentRepoRoot, findPapers, folioLabelIndex } from "./repo-root";
+import { findContentRepoRoot, findPapers, folioLabelIndex, folioTermIndex } from "./repo-root";
 import { blockQaPath, blockOfQaPath, BLOCK_QA_SUFFIX } from "./qa-paths";
 import { referenceRegistryConfigured, getReferenceRegistry } from "./references-registry-di";
 import { referenceEntryIds } from "./reference-entries";
@@ -1038,6 +1038,7 @@ export async function validateObjects(
       strict: opts.strict,
       readingOrder: manifestKind === "chapter" || manifestKind === "paper",
       forwardRefExemptTerms: externallyLinkedTerms(objectsDir),
+      folioTerms: inFolio && folioRoot ? folioTermIndex(folioRoot) : undefined,
     }),
   );
 
