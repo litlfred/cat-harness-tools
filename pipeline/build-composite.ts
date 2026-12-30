@@ -587,13 +587,12 @@ const VOLUMEPART_FALLBACK_TEX = [
   "% ── Multi-volume Part divider fallback (overridden when preamble defines it) ─",
   "\\providecommand{\\volumepart}[2]{%",
   "  \\clearpage\\phantomsection%",
-  "  \\def\\vp@lbl{#1}%",
-  "  \\ifx\\vp@lbl\\empty",
+  "  \\ifx\\relax#1\\relax",
   "    \\addcontentsline{toc}{part}{#2}%",
   "    \\vspace*{2em}{\\noindent\\Huge\\bfseries\\raggedright #2\\par}\\vspace{2em}%",
   "  \\else",
   "    \\addcontentsline{toc}{part}{#1: #2}%",
-  "    \\vspace*{2em}{\\noindent\\Large\\bfseries\\raggedright #1\\par\\vspace{0.5em}\\Huge\\bfseries\\raggedright #2\\par}\\vspace{2em}%",
+  "    \\vspace*{2em}{\\noindent\\LARGE\\bfseries\\raggedright #1\\par\\vspace{0.5em}\\Huge\\bfseries\\raggedright #2\\par}\\vspace{2em}%",
   "  \\fi",
   "}",
 ];
@@ -631,9 +630,7 @@ export function generateCompositeMainTex(
     lines.push("");
   }
 
-  lines.push("\\makeatletter");
   lines.push(...VOLUMEPART_FALLBACK_TEX);
-  lines.push("\\makeatother");
   lines.push("");
 
   lines.push("% ── Print mode (per-render) ─────────────────────────────────────────────────");
