@@ -32,7 +32,7 @@ import type { Root, RootContent, Parent, Table, TableRow, ListItem } from "mdast
 import type {} from "mdast-util-math";
 import type {} from "mdast-util-directive";
 import type { Block, Chapter, Section, RenderOptions } from "../schemas/types.ts";
-import { isCrossPaperRef, leanStatusBucket } from "../schemas/types.ts";
+import { isCrossPaperRef, leanStatusBucket, splitCrossPaperRef } from "../schemas/types.ts";
 import { parseMdCached } from "./markdown-ast";
 import { resolveLiquidValues } from "./liquid-values";
 import { extractCitations } from "./citations";
@@ -52,6 +52,17 @@ export interface LatexTranslationOptions {
   translations?: Map<string, string>;
   /** Per-block translation overrides (`rootName -> Map<string, string>`). */
   blockTranslations?: Map<string, Map<string, string>>;
+  /**
+   * Member paper directory slugs included in a unified {@link CompositePublication}
+   * LaTeX build, enabling internal `\hyperref` / `\refterm` resolution across
+   * included volumes.
+   */
+  includedPapers?: ReadonlySet<string>;
+}
+
+export interface MarkdownLatexOptions {
+  /** Member paper slugs included in the unified compilation. */
+  includedPapers?: ReadonlySet<string>;
 }
 
 // ── LaTeX character escaping ─────────────────────────────────────
@@ -386,11 +397,11 @@ function terminateRunInHeadings(latex: string): string {
   );
 }
 
-export function markdownToLatex(md: string): string {
+export function markdownToLatex(md: string, opts?: MarkdownLatexOptions): string {
   // Liquid value references resolve BEFORE parsing, the same way for every
   // target (`liquid-values.ts`, bean kott): the PDF and the site print one number.
   const tree = parseMdCached(resolveLiquidValues(md));
-  return terminateRunInHeadings(renderMdastNode(tree).trim());
+  return terminateRunInHeadings(renderMdastNode(tree, opts).trim());
 }
 
 /**
@@ -711,13 +722,13 @@ function childrenOf(node: MdNode): RootContent[] {
 }
 
 /** Render a single mdast node to LaTeX. */
-function renderMdastNode(node: MdNode): string {
+function renderMdastNode(node: MdNode, opts?: MarkdownLatexOptions): string {
   switch (node.type) {
     case "root":
-      return joinBlocks(childrenOf(node), renderChildren(node));
+      return joinBlocks(childrenOf(node), renderChildren(node, opts));
 
     case "paragraph":
-      return renderChildren(node).join("");
+      return renderChildren(node, opts).join("");
 
     case "text": {
       // Preserve \cite{...} commands (LaTeX citations) while escaping other text.
@@ -733,10 +744,10 @@ function renderMdastNode(node: MdNode): string {
     }
 
     case "strong":
-      return `\\textbf{${renderChildren(node).join("")}}`;
+      return `\\textbf{${renderChildren(node, opts).join("")}}`;
 
     case "emphasis":
-      return `\\emph{${renderChildren(node).join("")}}`;
+      return `\\emph{${renderChildren(node, opts).join("")}}`;
 
     case "inlineMath":
       return `$${splitLongMath(substituteValuesInMath(node.value))}$`;
@@ -763,13 +774,19 @@ function renderMdastNode(node: MdNode): string {
       return `\\begin{verbatim}\n${transliterateForVerbatim(node.value)}\n\\end{verbatim}`;
 
     case "link": {
-      const text = renderChildren(node).join("");
+      const text = renderChildren(node, opts).join("");
       const url: string = node.url ?? "";
       if (url.startsWith("#")) {
         const label = url.slice(1);
-        // Cross-paper references (e.g. "unital-groebner-bases:def:foo")
-        // cannot resolve in a single-paper PDF — render as plain text.
+        // Cross-paper references (e.g. "vol-a:def:foo") cannot resolve in a
+        // standalone single-paper PDF (render as plain text), EXCEPT when
+        // assembling a unified CompositePublication whose `includedPapers`
+        // contains `vol-a`, where `<label>` is present in the same compile unit.
         if (isCrossPaperRef(label)) {
+          const cross = splitCrossPaperRef(label);
+          if (cross && opts?.includedPapers?.has(cross.doc)) {
+            return `\\hyperref[${cross.label}]{${text}}`;
+          }
           return `${text}`;
         }
         // Internal cross-ref: [text](#label) → \hyperref[label]{text}
@@ -782,22 +799,22 @@ function renderMdastNode(node: MdNode): string {
     case "list": {
       const env = node.ordered ? "enumerate" : "itemize";
       const items = (node.children ?? [])
-        .map((item) => `  \\item ${renderListItem(item)}`)
+        .map((item) => `  \\item ${renderListItem(item, opts)}`)
         .join("\n");
       return `\\begin{${env}}\n${items}\n\\end{${env}}`;
     }
 
     case "listItem":
-      return renderListItem(node);
+      return renderListItem(node, opts);
 
     case "blockquote": {
-      const inner = renderChildren(node).join("\n");
+      const inner = renderChildren(node, opts).join("\n");
       return `\\begin{quote}\n${inner}\n\\end{quote}`;
     }
 
     case "heading": {
       const depth = node.depth ?? 1;
-      const text = renderChildren(node).join("");
+      const text = renderChildren(node, opts).join("");
       // Block bodies render inside a \chapter + \section context that
       // renderChapter / renderSection already emitted, so `#`-style
       // markdown headings inside a block must NOT introduce new TOC
@@ -845,13 +862,13 @@ function renderMdastNode(node: MdNode): string {
     }
 
     case "table": {
-      return renderTable(node);
+      return renderTable(node, opts);
     }
 
     case "tableRow":
     case "tableCell":
       // Handled by renderTable; should not be reached directly
-      return renderChildren(node).join("");
+      return renderChildren(node, opts).join("");
 
     case "html": {
       // Raw HTML in markdown — handle <table> elements for LaTeX
@@ -887,16 +904,26 @@ function renderMdastNode(node: MdNode): string {
         return renderValue(valName, attrs, "text");
       }
       if (name === "defterm" || name === "refterm") {
-        const label = renderChildren(node).join("").trim();
+        const label = renderChildren(node, opts).join("").trim();
         const slug = (node.attributes && (node.attributes.id || node.attributes["#"])) || label;
         const slugStr = String(slug).trim();
         const macro = name === "defterm" ? "defterm" : "refterm";
         if (!slugStr) return label;
         // A qualified slug `<doc>:<slug>` is a term another paper of the
-        // folio defines. Its glossary entry is not in this PDF, so render the
-        // visible label as plain text, as a cross-paper link is rendered.
+        // folio defines. In a standalone single-paper PDF its glossary entry is
+        // absent (render as plain text); inside a unified CompositePublication
+        // where `includedPapers` contains `<doc>`, emit `\refterm{<slug>}{…}`.
         if (/^[a-z0-9][a-z0-9-]*:[^:\s]+$/.test(slugStr)) {
-          return label || slugStr.slice(slugStr.indexOf(":") + 1).replace(/-/g, " ");
+          const colon = slugStr.indexOf(":");
+          const doc = slugStr.slice(0, colon);
+          const innerSlug = slugStr.slice(colon + 1);
+          if (name === "refterm" && opts?.includedPapers?.has(doc)) {
+            if (label && label !== innerSlug) {
+              return `\\refterm{${innerSlug}}{${label}}`;
+            }
+            return `\\refterm{${innerSlug}}`;
+          }
+          return label || innerSlug.replace(/-/g, " ");
         }
         if (label && label !== slugStr) {
           return `\\${macro}{${slugStr}}{${label}}`;
@@ -904,13 +931,13 @@ function renderMdastNode(node: MdNode): string {
         return `\\${macro}{${slugStr}}`;
       }
       // Other text directives: render children only (don't drop content)
-      return renderChildren(node).join("");
+      return renderChildren(node, opts).join("");
     }
 
     case "leafDirective":
     case "containerDirective":
       // Non-inline directives are not currently used; render children if any.
-      return renderChildren(node).join("");
+      return renderChildren(node, opts).join("");
 
     default: {
       // Unknown node — render children if any, otherwise its literal value.
@@ -918,7 +945,7 @@ function renderMdastNode(node: MdNode): string {
       // compile once this file entered the tsconfig program.
       const kids = childrenOf(node);
       if (kids.length > 0) {
-        return renderChildren(node).join("");
+        return renderChildren(node, opts).join("");
       }
       return nodeValue(node);
     }
@@ -931,7 +958,7 @@ function renderMdastNode(node: MdNode): string {
  * Reads alignment from `node.align` (array of "left"|"right"|"center"|null)
  * and renders rows with `&` separators and `\\` terminators.
  */
-function renderTable(node: Table): string {
+function renderTable(node: Table, opts?: MarkdownLatexOptions): string {
   const rows: TableRow[] = node.children ?? [];
   if (rows.length === 0) return "";
 
@@ -948,7 +975,7 @@ function renderTable(node: Table): string {
 
   // Render every cell once — used for both width estimation and emission.
   const cellRows: string[][] = rows.map((row) =>
-    (row.children ?? []).map((cell) => renderChildren(cell).join("")),
+    (row.children ?? []).map((cell) => renderChildren(cell, opts).join("")),
   );
   const colspec = chooseColumnSpec(cellRows, aligns);
   const lines: string[] = [];
@@ -1003,10 +1030,10 @@ function rawText(node: MdNode): string {
  *  at any math↔word seam (see isMathTextSeam) so it doesn't form one unbreakable
  *  box that overflows a narrow cell. It inserts a *break*, not a space; the
  *  missing space itself, if a typo, is a content fix (see findMathTextSeams). */
-function renderChildren(node: MdNode): string[] {
+function renderChildren(node: MdNode, opts?: MarkdownLatexOptions): string[] {
   const kids: RootContent[] = childrenOf(node);
   return kids.map((child, i) => {
-    const s = renderMdastNode(child);
+    const s = renderMdastNode(child, opts);
     return isMathTextSeam(kids[i - 1], child) ? "\\allowbreak{}" + s : s;
   });
 }
@@ -1077,14 +1104,14 @@ export function findMathTextSeams(md: string): MathTextSeam[] {
 }
 
 /** Render a list item's content (unwrap single-paragraph items). */
-function renderListItem(item: ListItem): string {
+function renderListItem(item: ListItem, opts?: MarkdownLatexOptions): string {
   const children = item.children ?? [];
   // Single-paragraph list items: render inline (no extra \par)
   if (children.length === 1 && children[0].type === "paragraph") {
-    return renderChildren(children[0]).join("");
+    return renderChildren(children[0], opts).join("");
   }
   // Multi-block list items: render each block
-  return children.map((c) => renderMdastNode(c)).join("\n");
+  return children.map((c) => renderMdastNode(c, opts)).join("\n");
 }
 
 // ── Block → LaTeX rendering ──────────────────────────────────────
@@ -1152,6 +1179,14 @@ export function renderBlock(
       mdContent = injectMarkdown(mdContent, translationOpts.translations).translated;
     }
   }
+  const mdOpts: MarkdownLatexOptions | undefined = translationOpts?.includedPapers
+    ? { includedPapers: translationOpts.includedPapers }
+    : undefined;
+  const normalizeUseRef = (u: string): string => {
+    if (!mdOpts?.includedPapers) return u;
+    const cross = splitCrossPaperRef(u);
+    return cross && mdOpts.includedPapers.has(cross.doc) ? cross.label : u;
+  };
   const lines: string[] = [];
 
   // Build the `\sourcebase`-relative path for the .md GitHub link.  The
@@ -1184,7 +1219,7 @@ export function renderBlock(
       ) {
         lines.push(`\\phantomsection\\label{${block.label}}`);
       }
-      lines.push(markdownToLatex(mdContent));
+      lines.push(markdownToLatex(mdContent, mdOpts));
       break;
     }
 
@@ -1202,7 +1237,7 @@ export function renderBlock(
       if ("label" in block && block.label && block.label !== enclosingSectionLabel) {
         lines.push(`\\phantomsection\\label{${block.label}}`);
       }
-      lines.push(markdownToLatex(mdContent));
+      lines.push(markdownToLatex(mdContent, mdOpts));
       break;
     }
 
@@ -1277,7 +1312,7 @@ export function renderBlock(
         // Use markdownToLatex (not extractMathContent) so that prose
         // paragraphs surrounding the tikzcd block render correctly —
         // in particular, inline math keeps its $...$ delimiters.
-        const tex = block.tex || markdownToLatex(mdContent);
+        const tex = block.tex || markdownToLatex(mdContent, mdOpts);
         if (block.label) lines.push(`% diagram: ${block.label}`);
         lines.push(tex);
         if (block.caption) lines.push(`% caption: ${escapeLatex(block.caption)}`);
@@ -1296,7 +1331,7 @@ export function renderBlock(
         lines.push(`  \\blockannot{${block.label}}{}{${mdRelPath}}`);
       }
       if (block.uses?.length) {
-        lines.push(`  \\uses{${block.uses.join(", ")}}`);
+        lines.push(`  \\uses{${block.uses.map(normalizeUseRef).join(", ")}}`);
       }
       // Render snapshot if available
       if (block.rendered?.length) {
@@ -1305,7 +1340,7 @@ export function renderBlock(
         lines.push(`    \\includegraphics[width=0.8\\textwidth]{${snap.url}}`);
         lines.push(`  \\end{center}`);
       }
-      lines.push(markdownToLatex(mdContent));
+      lines.push(markdownToLatex(mdContent, mdOpts));
       lines.push(`\\end{remark}`);
       break;
     }
@@ -1317,7 +1352,7 @@ export function renderBlock(
       if (block.label) lines.push(`% table: ${block.label}`);
       const caption = block.caption || ("title" in block && block.title) || "";
       // Use block.tex if provided, otherwise render from .md
-      const tex = block.tex || markdownToLatex(mdContent);
+      const tex = block.tex || markdownToLatex(mdContent, mdOpts);
       const isLongtable = tex.includes("\\begin{longtable");
       if (caption && !isLongtable) {
         lines.push("\\begin{table}[htbp]");
@@ -1381,17 +1416,17 @@ export function renderBlock(
 
       // Uses
       if ("uses" in block && block.uses?.length) {
-        lines.push(`  \\uses{${block.uses.join(", ")}}`);
+        lines.push(`  \\uses{${block.uses.map(normalizeUseRef).join(", ")}}`);
       }
 
       // Body content
       // The proof environment draws the end mark, so the author's own is
       // dropped, and text below that mark follows the environment.
       const { proof: bodyMd, after } = isProof ? splitProof(mdContent) : { proof: mdContent, after: "" };
-      lines.push(markdownToLatex(bodyMd));
+      lines.push(markdownToLatex(bodyMd, mdOpts));
 
       lines.push(`\\end{${envName}}`);
-      if (after) lines.push("", markdownToLatex(after));
+      if (after) lines.push("", markdownToLatex(after, mdOpts));
       break;
     }
   }
@@ -1648,6 +1683,14 @@ export function renderSection(
         continue;
       }
       const blockTrans = opts.blockTranslations?.get(rootName) ?? opts.translations;
+      const blockRenderOpts: LatexTranslationOptions | undefined =
+        blockTrans || opts.locale || opts.includedPapers
+          ? {
+              locale: opts.locale,
+              translations: blockTrans,
+              includedPapers: opts.includedPapers,
+            }
+          : undefined;
       lines.push(
         renderBlock(
           entry.block,
@@ -1655,7 +1698,7 @@ export function renderSection(
           entry.sourceDir,
           rootName,
           section.label,
-          blockTrans || opts.locale ? { locale: opts.locale, translations: blockTrans } : undefined,
+          blockRenderOpts,
           leanIndex(blocks),
         ),
       );
