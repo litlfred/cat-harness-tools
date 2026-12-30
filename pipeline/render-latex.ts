@@ -892,6 +892,12 @@ function renderMdastNode(node: MdNode): string {
         const slugStr = String(slug).trim();
         const macro = name === "defterm" ? "defterm" : "refterm";
         if (!slugStr) return label;
+        // A qualified slug `<doc>:<slug>` is a term another paper of the
+        // folio defines. Its glossary entry is not in this PDF, so render the
+        // visible label as plain text, as a cross-paper link is rendered.
+        if (/^[a-z0-9][a-z0-9-]*:[^:\s]+$/.test(slugStr)) {
+          return label || slugStr.slice(slugStr.indexOf(":") + 1).replace(/-/g, " ");
+        }
         if (label && label !== slugStr) {
           return `\\${macro}{${slugStr}}{${label}}`;
         }

@@ -219,6 +219,67 @@ export function folioLabelIndex(folioRoot: string): Map<string, Set<string>> {
 }
 
 /**
+ * The glossary terms of every document in a folio, keyed by document slug:
+ * each document's `defines: [...]` slugs, read from its block manifests the
+ * same way {@link documentLabels} reads labels. This is what lets a
+ * qualified `:refterm[label]{#<doc>:<slug>}` in one paper resolve against a
+ * term another paper of the same folio defines, so a work split into several
+ * papers keeps one glossary.
+ */
+export function folioTermIndex(folioRoot: string): Map<string, Set<string>> {
+  const index = new Map<string, Set<string>>();
+  if (!existsSync(folioRoot)) return index;
+  const definesRe = /(?:^|[\s,{])"?defines"?\s*:\s*\[([^\]]*)\]/gm;
+  const slugRe = /"([^"\n]+)"/g;
+  for (const entry of readdirSync(folioRoot).sort()) {
+    if (entry.startsWith(".")) continue;
+    const d = join(folioRoot, entry);
+    try {
+      if (!statSync(d).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    if (!existsSync(join(d, `${entry}.ts`))) continue;
+    const terms = new Set<string>();
+    const walk = (dir: string): void => {
+      let entries: string[];
+      try {
+        entries = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (e.startsWith(".") || e === "node_modules" || e === "lean") continue;
+        const full = join(dir, e);
+        let st;
+        try {
+          st = statSync(full);
+        } catch {
+          continue;
+        }
+        if (st.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        if (!e.endsWith(".ts") || e.endsWith(".test.ts")) continue;
+        let text: string;
+        try {
+          text = readFileSync(full, "utf-8");
+        } catch {
+          continue;
+        }
+        for (const m of text.matchAll(definesRe)) {
+          for (const t of m[1]!.matchAll(slugRe)) terms.add(t[1]!);
+        }
+      }
+    };
+    walk(d);
+    index.set(entry, terms);
+  }
+  return index;
+}
+
+/**
  * The single paper of a one-paper folio.
  *
  * Returns `undefined` when the folio has zero or several papers —

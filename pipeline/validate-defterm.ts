@@ -120,6 +120,23 @@ export interface DeftermValidationOptions {
    * `externallyLinkedTerms` in `external-term-links.ts`.
    */
   forwardRefExemptTerms?: ReadonlySet<string>;
+  /**
+   * The glossary terms of every document in the folio, keyed by document
+   * slug (`folioTermIndex`). A qualified `:refterm[…]{#<doc>:<slug>}`
+   * resolves against it. Absent when the directory is not inside a folio:
+   * qualified refterms are then NOT judged, and one info line says so.
+   */
+  folioTerms?: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/**
+ * Split a qualified glossary slug `<doc>:<slug>` (a term another document of
+ * the same folio defines) into its parts, or `undefined` for a local slug.
+ * Slugs never carry a colon, so one colon after a document slug is the mark.
+ */
+export function splitQualifiedTerm(slug: string): { doc: string; slug: string } | undefined {
+  const m = slug.match(/^([a-z0-9][a-z0-9-]*):([^:\s]+)$/);
+  return m ? { doc: m[1]!, slug: m[2]! } : undefined;
 }
 
 /** Shortest phrase `defterm-forward-ref` will look for in bare prose. */
@@ -217,14 +234,62 @@ export function validateDefterms(
   }
 
   // ── Rule: refterm-resolves ──
+  // A qualified slug `<doc>:<slug>` names a term another document of the
+  // folio defines, and resolves against `folioTerms`. A local slug resolves
+  // against this document's own blocks.
+  let unjudgedQualified = 0;
   for (const [name] of blocks) {
     const usage = usageByBlock.get(name)!;
     for (const slug of usage.refs.keys()) {
+      const q = splitQualifiedTerm(slug);
+      if (q) {
+        if (!opts.folioTerms) {
+          unjudgedQualified++;
+          continue;
+        }
+        const docTerms = opts.folioTerms.get(q.doc);
+        if (!docTerms || !docTerms.has(q.slug)) {
+          issues.push({
+            level: "error",
+            block: name,
+            message: docTerms
+              ? `refterm-resolves: :refterm[${slug}] — document "${q.doc}" defines no term "${q.slug}"`
+              : `refterm-resolves: :refterm[${slug}] — "${q.doc}" is not a document of this folio`,
+            file: `${name}.md`,
+          });
+        }
+        continue;
+      }
       if (!glossaryIndex.has(slug)) {
         issues.push({
           level: "error",
           block: name,
           message: `refterm-resolves: :refterm[${slug}] does not match any block's defines[]`,
+          file: `${name}.md`,
+        });
+      }
+    }
+  }
+
+  if (unjudgedQualified > 0) {
+    issues.push({
+      level: "info",
+      block: "(folio)",
+      message:
+        `${unjudgedQualified} qualified :refterm[…]{#<doc>:<slug>} directive(s) were NOT resolved: ` +
+        `no folio glossary index was supplied (the directory is not inside a folio)`,
+    });
+  }
+
+  // ── Rule: defterm-qualified ──
+  // A block defines terms of its own document only.
+  for (const [name] of blocks) {
+    for (const slug of usageByBlock.get(name)!.defs.keys()) {
+      if (splitQualifiedTerm(slug)) {
+        issues.push({
+          level: "error",
+          block: name,
+          message: `defterm-qualified: :defterm[${slug}] names another document; a block defines only its own document's terms`,
           file: `${name}.md`,
         });
       }
@@ -261,7 +326,7 @@ export function validateDefterms(
     for (const [name] of blocks) {
       const usage = usageByBlock.get(name)!;
       if (!usage.plainText) continue;
-      const wrappedSlugs = new Set<string>(usage.refs.keys());
+      const wrappedSlugs = new Set<string>([...usage.refs.keys()].map((k) => splitQualifiedTerm(k)?.slug ?? k));
       const definedHere = new Set<string>(usage.defs.keys());
       const haystack = usage.plainText.toLowerCase();
 
