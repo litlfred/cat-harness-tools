@@ -45,7 +45,7 @@ describe("refterm-resolves across a folio", () => {
   });
 
   test("a block may not define another document's term", () => {
-    const d = blocks([["b2", { kind: "definition", label: "def:b2", defines: [] }, "A :defterm[vacuum]{#paper-a:vacuum}."]]);
+    const d = blocks([["b2", { kind: "remark", label: "rem:b2", defines: [] }, "A :defterm[vacuum]{#paper-a:vacuum}."]]);
     expect(validateDefterms(d, { folioTerms }).some((i) => i.message.startsWith("defterm-qualified"))).toBe(true);
   });
 });
