@@ -33,6 +33,9 @@ import type {
   SectionRef,
   Paper,
   PaperRef,
+  CompositePublication,
+  CompositePublicationPartRef,
+  CompositePublicationRef,
   Folio,
   Document,
   FeedbackItem,
@@ -63,6 +66,9 @@ import {
   SectionRefSchema,
   PaperSchema,
   PaperRefSchema,
+  CompositePublicationSchema,
+  CompositePublicationPartRefSchema,
+  CompositePublicationRefSchema,
   FolioSchema,
   DocumentSchema,
   FeedbackItemSchema,
@@ -197,6 +203,30 @@ export function paper(data: Paper): Paper {
 
 export function paperRef(data: PaperRef): PaperRef {
   return validated(PaperRefSchema, data) as PaperRef;
+}
+
+export function compositePublicationPartRef(
+  data: CompositePublicationPartRef,
+): CompositePublicationPartRef {
+  return validated(
+    CompositePublicationPartRefSchema,
+    data,
+  ) as CompositePublicationPartRef;
+}
+
+export function compositePublication(
+  data: CompositePublication,
+): CompositePublication {
+  return validated(CompositePublicationSchema, data) as CompositePublication;
+}
+
+export function compositePublicationRef(
+  data: CompositePublicationRef,
+): CompositePublicationRef {
+  return validated(
+    CompositePublicationRefSchema,
+    data,
+  ) as CompositePublicationRef;
 }
 
 export function folio(data: Folio): Folio {

@@ -720,7 +720,89 @@ export const DocumentSchema = z.object({
   meta: z.record(z.string(), z.unknown()).optional(),
 });
 
-// ── Folio schemas ─────────────────────────────────────────────
+// ── Folio & CompositePublication schemas ─────────────────────────
+
+export const COMPOSITE_PUBLICATION_KINDS = [
+  "multi-volume-book",
+  "edited-book",
+  "proceedings",
+  "anthology",
+] as const;
+
+export const CompositePublicationKindSchema = z.enum(COMPOSITE_PUBLICATION_KINDS);
+
+export const CompositePublicationBibliographyModeSchema = z.enum([
+  "unified",
+  "per-volume",
+]);
+
+export const CompositePublicationRenderModeSchema = z.enum([
+  "unified-latex",
+  "pdf-stitch",
+]);
+
+export const CompositePublicationFrontMatterSchema = z.object({
+  authorsNotePath: z.string().min(1).optional(),
+  epigraph: z.string().min(1).optional(),
+});
+
+export const CompositePublicationPartRefSchema = z.object({
+  dir: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "part dir must be a lowercase hyphen-separated paper directory slug"),
+  volumeNumber: z.union([z.number().int().nonnegative(), z.string().min(1)]).optional(),
+  partLabel: z.string().trim().min(1).optional(),
+  title: z.string().trim().min(1).optional(),
+  summary: z.string().trim().min(1).optional(),
+});
+
+export const CompositePublicationSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "composite publication id must be lowercase, hyphen-separated"),
+    kind: CompositePublicationKindSchema,
+    title: z.string().min(1),
+    subtitle: z.string().trim().min(1).optional(),
+    authors: z.array(z.string().min(1)).min(1),
+    affiliations: z.array(z.string()).optional(),
+    emails: z.array(z.string().email()).optional(),
+    urls: z.array(z.string().url()).optional(),
+    date: z.string().optional(),
+    abstract: z.string().optional(),
+    description: z.string().optional(),
+    tags: z.array(z.string()).optional(),
+    audience: z.array(z.string().min(1)).optional(),
+    citationKey: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:+-]*$/, "invalid citationKey").optional(),
+    frontMatter: CompositePublicationFrontMatterSchema.optional(),
+    parts: z.array(CompositePublicationPartRefSchema).min(1, "composite publication must list at least one part"),
+    bibliographyMode: CompositePublicationBibliographyModeSchema.optional(),
+    renderMode: CompositePublicationRenderModeSchema.optional(),
+    macros: z.record(z.string(), PaperMacroSchema).optional(),
+    meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .superRefine((pub, ctx) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < pub.parts.length; i++) {
+      const dir = pub.parts[i]!.dir;
+      if (seen.has(dir)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["parts", i, "dir"],
+          message: `duplicate part dir "${dir}" in composite publication "${pub.id}"`,
+        });
+      }
+      seen.add(dir);
+    }
+  });
+
+export const CompositePublicationRefSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "composite publication id must be lowercase, hyphen-separated"),
+  manifest: z.string().min(1).optional(),
+  title: z.string().optional(),
+  kind: CompositePublicationKindSchema.optional(),
+  description: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  audience: z.array(z.string().min(1)).optional(),
+  url: z.string().optional(),
+  pdfUrl: z.string().optional(),
+});
 
 export const PaperRefSchema = z.object({
   dir: z.string().min(1),
@@ -728,13 +810,31 @@ export const PaperRefSchema = z.object({
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
   audience: z.array(z.string().min(1)).optional(),
+  url: z.string().optional(),
 });
 
-export const FolioSchema = z.object({
-  title: z.string().min(1),
-  papers: z.array(PaperRefSchema).min(1),
-  meta: z.record(z.string(), z.unknown()).optional(),
-});
+export const FolioSchema = z
+  .object({
+    title: z.string().min(1),
+    papers: z.array(PaperRefSchema).min(1),
+    compilations: z.array(CompositePublicationRefSchema).optional(),
+    meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .superRefine((f, ctx) => {
+    if (!f.compilations) return;
+    const seen = new Set<string>();
+    for (let i = 0; i < f.compilations.length; i++) {
+      const id = f.compilations[i]!.id;
+      if (seen.has(id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["compilations", i, "id"],
+          message: `duplicate compilation id "${id}" in folio`,
+        });
+      }
+      seen.add(id);
+    }
+  });
 
 // ── Constraint rules (beyond schema shape) ───────────────────────
 

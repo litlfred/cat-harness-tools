@@ -1,4 +1,9 @@
-export { isCrossPaperRef, KNOWN_LABEL_PREFIXES } from "./constraints.js";
+export {
+  COMPOSITE_PUBLICATION_KINDS,
+  isCrossPaperRef,
+  KNOWN_LABEL_PREFIXES,
+  splitCrossPaperRef,
+} from "./constraints.js";
 /**
  * @module @folio-assistant/schemas
  * @description Core TypeScript type definitions for the agent skills framework.
@@ -1441,6 +1446,124 @@ export interface PaperRef {
   url?: string;
 }
 
+// ── Composite publications (multi-volume books, proceedings, anthologies) ───
+
+/**
+ * Supported formal bibliographic publication kinds for a {@link CompositePublication}.
+ *
+ * Each kind projects onto `bibo:CollectedDocument` paired with its specific
+ * BIBO or FaBiO class (`bibo:MultiVolumeBook`, `bibo:EditedBook`,
+ * `bibo:Proceedings`, `fabio:Anthology`).
+ */
+export type CompositePublicationKind =
+  | "multi-volume-book"
+  | "edited-book"
+  | "proceedings"
+  | "anthology";
+
+/** How bibliography sections are emitted across a composite publication. */
+export type CompositePublicationBibliographyMode = "unified" | "per-volume";
+
+/** How a composite publication is assembled into a single PDF. */
+export type CompositePublicationRenderMode = "unified-latex" | "pdf-stitch";
+
+/** Optional front-matter configuration for a composite publication's cover. */
+export interface CompositePublicationFrontMatter {
+  /** Path (relative to the folio directory) to an authors' note / declaration `.md` file. */
+  authorsNotePath?: string;
+  /** Optional epigraph or edition note rendered on the title page. */
+  epigraph?: string;
+}
+
+/**
+ * Ordered member reference inside a {@link CompositePublication}.
+ *
+ * Points to a standalone {@link Paper} directory (`<folio>/<dir>/<dir>.ts`)
+ * and supplies its volume numbering and Part divider heading.
+ */
+export interface CompositePublicationPartRef {
+  /** Directory name of the member paper under folio/ (e.g. "vol-foundations"). */
+  dir: string;
+  /** Optional volume numeral or index (e.g. 0, 1, "I"). */
+  volumeNumber?: number | string;
+  /** Optional explicit Part / Volume label prefix (e.g. "Volume 0", "Volume I", "Annexes"). */
+  partLabel?: string;
+  /** Optional display title override for this part (defaults to the member paper's title). */
+  title?: string;
+  /** Optional short summary for this part on landing pages or divider pages. */
+  summary?: string;
+}
+
+/**
+ * A formal composite publication over two or more standalone {@link Paper}s
+ * in the same folio — a multi-volume monograph, edited book, conference
+ * proceedings, or anthology.
+ *
+ * Projected to JSON-LD as `bibo:CollectedDocument` + its specific BIBO/FaBiO
+ * class with an ordered `dcterms:hasPart` `@list` over the member papers and
+ * inverse `dcterms:isPartOf` assertions.
+ */
+export interface CompositePublication {
+  /** Publication identifier / slug (lowercase hyphen-separated, e.g. "complete-treatise"). */
+  id: string;
+  /** Formal bibliographic publication kind. */
+  kind: CompositePublicationKind;
+  /** Display title of the collected publication. */
+  title: string;
+  /** Optional subtitle printed beneath the main title on the cover page. */
+  subtitle?: string;
+  /** Ordered authors or editors of the composite publication. */
+  authors: string[];
+  affiliations?: string[];
+  emails?: string[];
+  urls?: string[];
+  date?: string;
+  /** Master abstract for the complete work (plain text / LaTeX / Markdown links). */
+  abstract?: string;
+  /** Short landing-page summary. */
+  description?: string;
+  tags?: string[];
+  audience?: string[];
+  /** Optional bibliography citation key (`references/<citationKey>`). */
+  citationKey?: string;
+  /** Optional front-matter configuration for Page 1. */
+  frontMatter?: CompositePublicationFrontMatter;
+  /** Ordered member papers included in this composite publication. */
+  parts: CompositePublicationPartRef[];
+  /** Bibliography layout: one unified bibliography (default) or per-volume. */
+  bibliographyMode?: CompositePublicationBibliographyMode;
+  /** PDF assembly strategy: unified LaTeX compile (default) or `pdfpages` stitch. */
+  renderMode?: CompositePublicationRenderMode;
+  /** Custom LaTeX macros overriding or supplementing member-paper macros. */
+  macros?: Record<string, PaperMacro>;
+  meta?: Record<string, unknown>;
+}
+
+/**
+ * Reference to a {@link CompositePublication} declared in `folio/folio.ts`.
+ */
+export interface CompositePublicationRef {
+  /** Publication identifier (matches `CompositePublication.id`). */
+  id: string;
+  /**
+   * Path to the composite publication `.ts` manifest relative to `folio/`.
+   * Defaults to `compilations/<id>.ts`.
+   */
+  manifest?: string;
+  /** Optional display title override on the folio landing page. */
+  title?: string;
+  /** Optional publication kind hint on the folio landing page. */
+  kind?: CompositePublicationKind;
+  /** Optional description shown on the folio landing page. */
+  description?: string;
+  tags?: string[];
+  audience?: string[];
+  /** Viewer or landing page URL for the composite publication. */
+  url?: string;
+  /** Published all-volumes PDF URL. */
+  pdfUrl?: string;
+}
+
 /**
  * Folio — a collection of papers in this repository.
  *
@@ -1452,6 +1575,8 @@ export interface Folio {
   title: string;
   /** Papers in the folio, ordered by display preference. */
   papers: PaperRef[];
+  /** Optional formal composite publications (multi-volume books, proceedings, anthologies) assembled from papers in this folio. */
+  compilations?: CompositePublicationRef[];
   meta?: Record<string, unknown>;
 }
 
@@ -1497,6 +1622,17 @@ export interface RenderOptions {
    * stays compact.
    */
   referencedTerms?: Set<string>;
+  /**
+   * Set of member paper directory slugs included in the same unified
+   * {@link CompositePublication} LaTeX compilation.
+   *
+   * When present, cross-paper links `[text](#<doc>:<label>)` and qualified
+   * glossary references `:refterm[…]{#<doc>:<slug>}` targeting any `<doc>` in
+   * `includedPapers` resolve to internal `\hyperref[<label>]{text}` and
+   * `\refterm{<slug>}{…}` targets instead of degrading to plain text, while
+   * references to papers outside `includedPapers` remain plain text.
+   */
+  includedPapers?: ReadonlySet<string>;
 }
 
 // ── Validation result ────────────────────────────────────────────

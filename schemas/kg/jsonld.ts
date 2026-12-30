@@ -774,3 +774,16 @@ export function assertEdgeTermsAreIdTyped(): void {
     throw new Error(`file-link terms must not be traversed as edges: ${overlap.join(", ")}`);
   }
 }
+
+export {
+  BIBO_NS,
+  FABIO_NS,
+  COMPOSITE_KIND_TO_RDF_CLASS,
+  COMPOSITE_PUBLICATION_CONTEXT,
+  compositeMemberNodesToJsonLd,
+  compositePublicationIri,
+  compositePublicationToJsonLd,
+  compositePublicationTypes,
+  paperNodeIri,
+  type CompositePublicationJsonLdOptions,
+} from "./composite-publication-jsonld";

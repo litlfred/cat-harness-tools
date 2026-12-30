@@ -101,20 +101,35 @@ export function parseMdCached(md: string): Root {
 /**
  * Scan every loaded block for glossary-term references and return the
  * document-wide `term:<slug>` set for {@link RenderOptions.referencedTerms}.
+ *
+ * When `includedPapers` is supplied (a multi-volume {@link CompositePublication}
+ * build), qualified cross-paper directives `:refterm[…]{#<doc>:<slug>}` whose
+ * `<doc>` belongs to `includedPapers` also register `term:<slug>` so compact
+ * mode retains the defining glossary entry in `<doc>`.
  */
 export function collectReferencedTerms(
   blocks: Map<string, { block: Block; mdContent: string; sourceDir?: string }>,
+  includedPapers?: ReadonlySet<string>,
 ): Set<string> {
   const refs = new Set<string>();
+  const addSlug = (rawSlug: string) => {
+    refs.add(`term:${rawSlug}`);
+    if (includedPapers && includedPapers.size > 0) {
+      const m = /^([a-z0-9][a-z0-9-]*):([^:\s]+)$/.exec(rawSlug.trim());
+      if (m && includedPapers.has(m[1]!)) {
+        refs.add(`term:${m[2]!}`);
+      }
+    }
+  };
   for (const { mdContent } of blocks.values()) {
     if (!mdContent) continue;
     for (const m of mdContent.matchAll(
       /:refterm\[([^\]]*)\](?:\{#([^}]+)\})?/g,
     )) {
-      refs.add(`term:${m[2] ?? m[1]}`);
+      addSlug(m[2] ?? m[1]);
     }
     for (const m of mdContent.matchAll(/\\refterm\{([^}]+)\}/g)) {
-      refs.add(`term:${m[1]}`);
+      addSlug(m[1]);
     }
   }
   return refs;

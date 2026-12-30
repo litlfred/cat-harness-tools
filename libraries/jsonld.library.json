@@ -28,6 +28,7 @@
     "scripts/tests/sdlc/publish-verify.test.ts",
     "scripts/tests/todo-graph.test.ts",
     "scripts/tests/workflow-view.test.ts",
+    "test/composite-publication.test.ts",
     "test/coordinator/prov-jsonld-checkout.test.ts"
   ]
 }

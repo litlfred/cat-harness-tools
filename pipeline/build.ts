@@ -219,9 +219,12 @@ export async function buildPaper(
   // the loop: body prose citing a glossary term is almost always in a
   // different chapter from the entry that defines it, and a chapter-local
   // scan cannot see across that boundary.
+  const localTerms = collectReferencedTerms(blocks, opts.includedPapers);
   const renderOpts: RenderOptions & LatexTranslationOptions = {
     ...opts,
-    referencedTerms: collectReferencedTerms(blocks),
+    referencedTerms: opts.referencedTerms
+      ? new Set([...opts.referencedTerms, ...localTerms])
+      : localTerms,
   };
 
   const locale = opts.locale;
@@ -358,6 +361,12 @@ export async function buildPaper(
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
+  if (args.includes("--composite")) {
+    const { runBuildCompositeCli } = await import("./build-composite");
+    const filtered = args.filter((a) => a !== "--composite");
+    const code = await runBuildCompositeCli(filtered);
+    process.exit(code);
+  }
   // Resolve relative paths against cwd so `bun run cat-harness-tools/pipeline/build.ts rel/path` works.
   // Only treat args[0] as a paper path if it's a positional argument (not a --flag);
   // otherwise fall back to the default paper. This allows invocations like
