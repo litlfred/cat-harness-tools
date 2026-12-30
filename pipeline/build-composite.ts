@@ -90,16 +90,43 @@ export interface CompositeBuildResult {
   astValid: boolean;
 }
 
+const LATEX_CHAR_ESCAPES: Readonly<Record<string, string>> = {
+  "\\": "\\textbackslash{}",
+  "&": "\\&",
+  "%": "\\%",
+  "$": "\\$",
+  "#": "\\#",
+  "_": "\\_",
+  "{": "\\{",
+  "}": "\\}",
+  "~": "\\textasciitilde{}",
+  "^": "\\textasciicircum{}",
+};
+
+/**
+ * Single-pass LaTeX text escaper preserving `$...$` inline math spans while
+ * escaping backslashes and all TeX special characters without double-escaping
+ * the `{}` inside `\textbackslash{}`.
+ */
 function escapeLatexMeta(text: string): string {
   return text
-    .replace(/&/g, "\\&")
-    .replace(/#/g, "\\#")
-    .replace(/%/g, "\\%")
-    .replace(/_/g, "\\_");
+    .split(/(\$[^$]+\$)/)
+    .map((seg) =>
+      seg.startsWith("$") && seg.endsWith("$") && seg.length > 1
+        ? seg
+        : seg.replace(/[\\&%$#_{}~^]/g, (ch) => LATEX_CHAR_ESCAPES[ch] ?? ch),
+    )
+    .join("");
 }
 
+const LATEX_URL_ESCAPES: Readonly<Record<string, string>> = {
+  "\\": "%5C",
+  "#": "\\#",
+  "%": "\\%",
+};
+
 function escapeLatexUrl(url: string): string {
-  return url.replace(/(?<!\\)([#%])/g, "\\$1");
+  return url.replace(/[\\#%]/g, (ch) => LATEX_URL_ESCAPES[ch] ?? ch);
 }
 
 function symbolFootnoteTex(noteLatex: string): string {

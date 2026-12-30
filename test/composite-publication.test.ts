@@ -492,11 +492,20 @@ describe("buildCompositePublication LaTeX assembly", () => {
     expect(perVolTex).toContain("\\begin{bibunit}");
     expect(perVolTex).toContain("\\putbib");
 
-    const stitchTex = generateCompositeStitchTex(resolvedBuild.publication, {
-      preamblePath: resolvedFixture.preamblePath,
-      partPdfsDir: "pdfs",
-    });
+    const stitchTex = generateCompositeStitchTex(
+      {
+        ...resolvedBuild.publication,
+        title: "Work & Co \\_ Edition",
+        emails: ["a_b#1@example.org"],
+      },
+      {
+        preamblePath: resolvedFixture.preamblePath,
+        partPdfsDir: "pdfs",
+      },
+    );
     expect(stitchTex).toContain("\\usepackage{pdfpages}");
+    expect(stitchTex).toContain("Work \\& Co \\textbackslash{}\\_ Edition");
+    expect(stitchTex).toContain("\\href{mailto:a_b\\#1@example.org}{\\texttt{a\\_b\\#1@example.org}}");
     expect(stitchTex).toContain("\\includepdf[pages=-]{pdfs/vol-foundations.pdf}");
     expect(stitchTex).toContain("\\includepdf[pages=-]{pdfs/vol-mechanics.pdf}");
     expect(stitchTex).toContain("\\includepdf[pages=-]{pdfs/vol-annexes.pdf}");
