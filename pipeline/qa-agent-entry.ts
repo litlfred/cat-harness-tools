@@ -27,7 +27,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { blockQaPath, existingBlockQaPath, findContentRepoRoot } from "./qa-paths";
 import { blockAttestationKey, composeCriteria, finalizeCriteria, refusalLine, resolvePrior } from "../schemas/sdlc/qa-attestations.ts";
-import { gitHeadTree, hashBlockFiles, loadPriorBlockReport, priorRefusalLine, resolveCanonicalLean } from "./qa-utils";
+import { extractManifestLeanRef, gitHeadTree, hashBlockFiles, loadPriorBlockReport, priorRefusalLine, resolveCanonicalLean } from "./qa-utils";
 import { priorFromOrExit } from "../scripts/qa-results.ts";
 import { HARNESS_ROOT } from "../scripts/lib/roots.ts";
 
@@ -166,8 +166,7 @@ doc.criteria[criterion] ??= [];
 // block re-queued forever. Upstreamed from litlfred/qou's fork (2026-10-04).
 let leanPath: string | undefined = existsSync(join(dir, `${root}.lean`)) ? join(dir, `${root}.lean`) : undefined;
 if (!leanPath && existsSync(tsPath)) {
-  const refMatch = readFileSync(tsPath, "utf8").match(/ref:\s*["']([^"']+)["']/);
-  leanPath = resolveCanonicalLean(refMatch?.[1], repoRoot);
+  leanPath = resolveCanonicalLean(extractManifestLeanRef(readFileSync(tsPath, "utf8")), repoRoot);
 }
 const entry: QaEntry = {
   field_hash: hashBlockFiles({

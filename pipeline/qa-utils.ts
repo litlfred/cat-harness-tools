@@ -541,6 +541,19 @@ export function resolveCanonicalLean(
 }
 
 /**
+ * Extract `lean.ref` from a `.ts` or `.json` block manifest without
+ * truncating primed Lean identifiers (e.g. `VacuumEpsilon'`,
+ * `IsStrictlyNoncommutative'`, `aether_parameter_unique'`) on a mismatched
+ * quote character class `["']([^"']+)["']` (bean qou-ghia).
+ */
+export function extractManifestLeanRef(src: string): string | undefined {
+  const leanObj = src.match(/(?:["']lean["']|\blean)\s*:\s*\{([^}]*)\}/s);
+  if (!leanObj) return undefined;
+  const m = leanObj[1].match(/(?:["']ref["']|\bref)\s*:\s*(["'`])([^\r\n]+?)\1/);
+  return m?.[2];
+}
+
+/**
  * Enumerate every `*.lean` file under every configured package's Lake tree
  * (absolute paths). Consumed by orphan-coverage scans that audit Lean files
  * reachable by **no** block's `lean.ref`.
@@ -1051,12 +1064,10 @@ export function* walkBlocks(
         const lean = root + ".lean";
         let leanResolved: string | undefined = existsSync(lean) ? lean : undefined;
         if (!leanResolved) {
-          // Parse the .ts source for a lean.ref URI and try Lake-tree
-          // resolution.  Manifest is already loaded; extract the URI
-          // via a regex over the raw file (mirrors q-usage-audit).
+          // Parse the .ts/.json source for a lean.ref URI and try Lake-tree
+          // resolution, preserving primed identifiers (bean qou-ghia).
           const tsSrc = readFileSync(full, "utf-8");
-          const refMatch = tsSrc.match(/["']?ref["']?:\s*["']([^"']+)["']/);
-          leanResolved = resolveCanonicalLean(refMatch?.[1], REPO_ROOT, lakeCache);
+          leanResolved = resolveCanonicalLean(extractManifestLeanRef(tsSrc), REPO_ROOT, lakeCache);
         }
         const mdResolved = existsSync(md) ? md : undefined;
         yield {

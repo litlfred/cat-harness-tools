@@ -18,6 +18,7 @@ import { basename, join, relative, resolve } from "node:path";
 import type { KgCriterionEntry, KgFinding } from "../schemas/sdlc/kg-qa.js";
 import { folioDir } from "../schemas/kg/cat-harness.js";
 import { fileDeclaresName } from "../pipeline/lean-lexer.ts";
+import { extractManifestLeanRef } from "../pipeline/qa-utils.ts";
 import { inputSiteReached } from "../schemas/sdlc/input-trace.ts";
 
 export type LeanRefClassification = "built" | "sibling_only" | "dangling" | "unknown";
@@ -385,14 +386,12 @@ export function scanBlockRefs(dir: string): BlockRefInfo[] {
         } else if (entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".json"))) {
           try {
             const content = readFileSync(full, "utf-8");
-            const refM = content.match(/lean:\s*\{[^}]*ref:\s*["']([^"']+)["']/s) ??
-                         content.match(/["']ref["']\s*:\s*["']([^"']+)["']/);
-            if (refM) {
-              const labelM = content.match(/label:\s*["']([^"']+)["']/) ??
-                             content.match(/["']label["']\s*:\s*["']([^"']+)["']/);
+            const ref = extractManifestLeanRef(content);
+            if (ref) {
+              const labelM = content.match(/(?:["']label["']|\blabel)\s*:\s*(["'`])([^\r\n]+?)\1/);
               blocks.push({
-                ref: refM[1],
-                label: labelM ? labelM[1] : undefined,
+                ref,
+                label: labelM ? labelM[2] : undefined,
                 file: relative(dir, full),
               });
             }
