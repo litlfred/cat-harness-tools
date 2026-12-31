@@ -358,6 +358,7 @@ export function buildVocabulary(
     if ((g.layer ?? "harness") === "bootstrap") return;
     defined.add(name);
     const l = g.layer ?? "harness";
+    const label = g.label ?? name;
     nodes.push({
       "@id": `${prefixForLayer(l)}:${name}`,
       // TWO types on purpose, and the tension is named rather than hidden.
@@ -369,14 +370,14 @@ export function buildVocabulary(
       // something ever does, this is the line to revisit — splitting the
       // concept onto its own node linked by `foaf:focus` is the usual repair.
       "@type": [kind === "class" ? "rdfs:Class" : "rdf:Property", "skos:Concept"],
-      label: name,
+      label,
       comment: g.gloss,
       // The SKOS half. `prefLabel`/`definition` restate `label`/`comment`
       // rather than replacing them, because a consumer arriving by either
       // vocabulary must find the term — and `skos:prefLabel` is a declared
       // sub-property of `rdfs:label`, so the two agreeing is the spec's own
       // expectation rather than a duplication this file invented.
-      prefLabel: name,
+      prefLabel: label,
       definition: g.gloss,
       // THE CODE the owner asked for, and it is not a new field to author:
       // the prefixed name IS the notation, unique across the vocabulary
@@ -390,6 +391,7 @@ export function buildVocabulary(
       // (owner, bean `xsqm`), and a definition has one home per layer.
       isDefinedBy: conceptSchemeIriFor(l),
       layer: l,
+      ...(g.range ? { range: g.range } : {}),
       // `seeAlso` is authored as the page's SOURCE location; where Jekyll
       // publishes it differs for the docs-folder pages (bean `kc7k`).
       ...(g.seeAlso
@@ -565,6 +567,7 @@ export function buildVocabulary(
       label: "rdfs:label",
       comment: "rdfs:comment",
       isDefinedBy: { "@id": "rdfs:isDefinedBy", "@type": "@id" },
+      range: { "@id": "rdfs:range", "@type": "@id" },
       seeAlso: { "@id": "rdfs:seeAlso", "@type": "@id" },
       prefLabel: "skos:prefLabel",
       definition: "skos:definition",

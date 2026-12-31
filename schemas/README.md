@@ -120,7 +120,7 @@ around it, and they are read by tools rather than rendered.
   each holds (`tools`, `kg`, `schemas`, `beans`, and `folio`, which core
   registers because only core can render).
 - **[bean-graph.ts](./sdlc/bean-graph.ts)** — what `beans/` is: a graph with named
-  nodes (`defs` for work items, `workflows` for running BPMN state), declared by
+  nodes (`defs` for [work items](https://litlfred.github.io/cat-harness/v0/ns/WorkItem), `workflows` for running BPMN state), declared by
   `beans/beans.json` so the whole store relocates by moving one folder.
 - **[role-graph.ts](./process/role-graph.ts)** — **Actor, Role, Skill.** *An actor
   performs a task in a process as a role, using that role's skills.* A role **is
