@@ -78,6 +78,7 @@ import { beanIndexOf } from "./lib/bean-index.ts";
 import { PREVIEW_LIMIT, beanBodySectionHtml, renderMarkdown, type BodyLinkContext } from "./lib/bean-body.ts";
 import { NAVBAR_LINKED } from "./lib/harness-rail.ts";
 import { siteDirFor, siteFileFor } from "../schemas/kg/cat-harness.ts";
+import { CAT_HARNESS_NS } from "../schemas/kg/namespaces.ts";
 import { HARNESS_ROOT } from "./lib/roots.ts";
 
 /** One `--flag value` (or `--flag=value`) from argv. */
@@ -190,8 +191,8 @@ ${inlineSafe(asset("css/work-plan.css"), "style")}
 <div class="bb-shell">
 <header class="bb-head">
 <h1>${esc(opts.title)}</h1>
-<p>The bean work plan of <a href="${esc(opts.repoWeb)}">${esc(opts.repoWeb.replace(/^https:\/\/github\.com\//, ""))}</a>.
-Each bean links to its own page and its file on the branch that keeps the store.</p>
+<p>The <a href="${esc(`${CAT_HARNESS_NS}WorkItem`)}">work item</a> plan of <a href="${esc(opts.repoWeb)}">${esc(opts.repoWeb.replace(/^https:\/\/github\.com\//, ""))}</a>.
+Each work item links to its own page and its file on the branch that keeps the store.</p>
 </header>
 <div class="fa-workplan" data-fa-workplan data-fa-workplan-only="beans">
   <p class="fa-workplan-fallback">This view needs JavaScript. The data is
@@ -236,22 +237,23 @@ export interface BeanSummaryMeta {
   priority?: string;
 }
 
-/** The DCMI and schema.org terms a bean node uses. Standard terms only. */
+/** The vocabulary terms a work item node uses: `cat-harness:WorkItem` plus DCMI and schema.org. */
 const BEAN_CONTEXT = {
+  "cat-harness": CAT_HARNESS_NS,
   dcterms: "http://purl.org/dc/terms/",
   schema: "https://schema.org/",
 } as const;
 
 /**
- * A bean as a JSON-LD node. `@id` is `./` (see the module note), and every
- * other bean it names is `../<id>/`, the sibling IRI.
+ * A work item as a JSON-LD node. `@id` is `./` (see the module note), and every
+ * other work item it names is `../<id>/`, the sibling IRI.
  */
 export function beanNode(b: BeanPageInput, title: (id: string) => string | undefined): Record<string, unknown> {
   const ref = (id: string) => ({ "@id": `../${id}/`, "dcterms:identifier": id, ...(title(id) ? { "dcterms:title": title(id) } : {}) });
   return {
     "@context": BEAN_CONTEXT,
     "@id": "./",
-    "@type": "schema:CreativeWork",
+    "@type": ["cat-harness:WorkItem", "schema:CreativeWork"],
     "dcterms:identifier": b.id,
     "dcterms:title": b.title,
     "schema:additionalType": b.type,
@@ -660,7 +662,7 @@ export function beanStub(b: BeanPageInput): Record<string, unknown> {
   return {
     "@context": BEAN_CONTEXT,
     "@id": "./",
-    "@type": "schema:CreativeWork",
+    "@type": ["cat-harness:WorkItem", "schema:CreativeWork"],
     "dcterms:identifier": b.id,
     "dcterms:title": b.title,
     "schema:additionalType": b.type,
@@ -687,8 +689,8 @@ function shellBody(b: BeanPageInput, sh: BeanShell): string {
   return `<section class="bb-body" aria-live="polite" data-bb-id="${esc(b.id)}" data-bb-src="${esc(sh.rawUrl)}" data-bb-refs="${esc(sh.refsHref)}"${
     sh.repoWeb ? ` data-bb-repo-web="${esc(sh.repoWeb)}"` : ""
   }>
-<p class="fa-workplan-empty bb-loading">Loading the bean's text from ${file}.</p>
-<noscript><p>This page loads the bean's text with JavaScript. Read it in ${file}, or as <a href="index.jsonld">JSON-LD</a>.</p></noscript>
+<p class="fa-workplan-empty bb-loading">Loading the work item's text from ${file}.</p>
+<noscript><p>This page loads the work item's text with JavaScript. Read it in ${file}, or as <a href="index.jsonld">JSON-LD</a>.</p></noscript>
 </section>`;
 }
 

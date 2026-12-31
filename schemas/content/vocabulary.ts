@@ -84,10 +84,14 @@ export type TermLayer = (typeof TERM_LAYERS)[number];
 export interface TermGloss {
   /** Which layer owns it. Absent means `harness` — the middle, not a guess. */
   readonly layer?: TermLayer;
+  /** Optional human-readable display label (defaults to the term's local name). */
+  readonly label?: string;
   /** One sentence. What the term IS, not why it was designed that way. */
   readonly gloss: string;
   /** Site-relative page carrying the full treatment, when one exists. */
   readonly seeAlso?: string;
+  /** Optional `rdfs:range` target for a property, as a CURIE or IRI (e.g. `cat-harness:WorkItem`). */
+  readonly range?: string;
   /**
    * The standard property that replaced this term, as a CURIE over
    * {@link REPLACEMENT_PREFIXES} — a CURIE rather than an IRI because
@@ -194,8 +198,15 @@ export const CLASS_GLOSSES: Readonly<Record<string, TermGloss>> = {
   Requirement: {
     layer: "harness",
     gloss:
-      "A stated need a change must satisfy, elicited and signed off in the CRDM process before implementation begins. Distinct from the issue that tracks it and the bean that plans the work.",
+      "A stated need a change must satisfy, elicited and signed off in the CRDM process before implementation begins. Distinct from the issue that tracks it and the work item that plans the work.",
     seeAlso: "/process/crdm-methodology.html",
+  },
+  WorkItem: {
+    layer: "harness",
+    label: "Work item",
+    gloss:
+      "One tracked unit of agent or project work in the work-plan graph — carrying status, type, priority, parent and blocking relations — stored as a `bean/1.0.0` Markdown file in `beans/` (the legacy storage directory read by the `beans` CLI). Claimed before starting and closed or scrapped with reasons rather than deleted.",
+    seeAlso: "/guides/beans-and-todos.html",
   },
   TranslationSource: {
     layer: "harness",
@@ -438,7 +449,12 @@ export const PROPERTY_GLOSSES: Readonly<Record<string, TermGloss>> = {
   movedOn: { gloss: "When a node was moved into the trashcan." },
   movedFrom: { gloss: "Where a node in the trashcan used to live." },
   issue: { gloss: "The issue that superseded this node, or that it was written for." },
-  bean: { gloss: "The work-plan item a node was written under, where there is one." },
+  bean: {
+    gloss:
+      "The work item (`cat-harness:WorkItem`) a node was written under, where there is one. Legacy property IRI retained for backward compatibility with `bean/1.0.0` data.",
+    range: "cat-harness:WorkItem",
+    seeAlso: "/guides/beans-and-todos.html",
+  },
   data: { gloss: "A trashcan node's kind-specific fields, kept whole as JSON because a node's kind is open." },
   nodeCount: { gloss: "How many nodes a graph or directory yielded." },
   layer: {
