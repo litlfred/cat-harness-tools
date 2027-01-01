@@ -1376,8 +1376,8 @@ export function renderBlock(
       const envName = envNameOf(block.kind);
       if (!envName) throw new Error(`Unknown block kind: ${block.kind}`);
 
-      // A proof says "Proof (sketch)" / "Proof (cited)" / "Proof (Lean
-      // verified)" in its optional argument, which replaces amsthm's "Proof",
+      // A proof says "Proof (sketch)" / "Proof (cited)" / "Proof (in
+      // Lean, no sorry)" in its optional argument, which replaces amsthm's "Proof",
       // and its title follows without a second "Proof" (proof-qualifier.ts).
       const isProof = (block.kind as string) === "proof";
       const rawTitle = "title" in block && block.title ? block.title : "";
