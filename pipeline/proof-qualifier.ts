@@ -1,7 +1,7 @@
 /**
  * What a proof's heading says about the proof: "Proof (sketch)" when its
- * Markdown is only a sketch, "Proof (Lean verified)" when the result has a
- * full Lean formalization, both when both hold.
+ * Markdown is only a sketch, "Proof (in Lean, no sorry)" when the result's
+ * Lean has no `sorry`, both when both hold.
  *
  * Owner, litlfred/qou, 2026-12-18: "for the KG node for a theorem/proof/lean,
  * we should really add a fourth markdown component 'proof sketch' which
@@ -9,9 +9,14 @@
  * Proof(sketch). if a proof full lean formalization, then write Proof (lean
  * verified)".
  *
- * A proof is Lean verified when its own `lean`, or the `lean` of the result it
- * proves (`of`), is built sorry-free: `validation: "leanok"` or
- * `sorryFree: true`. `validated` (built, sorry not ruled out), `axioms_only`,
+ * That second heading read "Proof (Lean verified)" until 2027-01-01. Nothing
+ * here knows that Lean compiled the proof, or which axioms and hypotheses it
+ * rests on, so the heading says what is known (owner, litlfred/qou,
+ * 2027-01-01, decision card, verbatim option: "Reword it everywhere now").
+ *
+ * A proof gets it when its own `lean`, or the `lean` of the result it
+ * proves (`of`), is recorded as sorry-free: `validation: "leanok"` or
+ * `sorryFree: true`, each read from the file or set by hand. `validated` (built, sorry not ruled out), `axioms_only`,
  * `stub` and `not_checked` are not. The schema field `sketch` is the science
  * layer's (`ProofBlock.sketch`); this module only reads it, so a layer that
  * has no proofs pays nothing.
@@ -35,7 +40,10 @@ export interface LeanStatus {
   sorryFree?: boolean;
 }
 
-/** Built sorry-free: the formalization is complete. */
+/** The qualifier of a proof whose Lean has no `sorry`. */
+export const IN_LEAN = "in Lean, no sorry";
+
+/** Recorded as sorry-free. This is not a record of a build, or of the axioms used. */
 export function isLeanVerified(lean: LeanStatus | undefined): boolean {
   return !!lean && (lean.validation === "leanok" || lean.sorryFree === true);
 }
@@ -62,7 +70,7 @@ export function leanIndex(blocks: ReadonlyMap<string, { block: unknown }>): Lean
   return of;
 }
 
-/** The qualifiers a proof's heading carries, in order: "sketch", "cited", "Lean verified". */
+/** The qualifiers a proof's heading carries, in order: "sketch", "cited", {@link IN_LEAN}. */
 export function proofQualifiers(block: unknown, leanOf?: LeanOf): string[] {
   const b = block as { kind?: string; sketch?: unknown; citedSteps?: unknown; of?: unknown; lean?: LeanStatus } | undefined;
   if (!b || b.kind !== "proof") return [];
@@ -70,11 +78,11 @@ export function proofQualifiers(block: unknown, leanOf?: LeanOf): string[] {
   if (b.sketch === true) out.push("sketch");
   if (Array.isArray(b.citedSteps) && b.citedSteps.length > 0) out.push("cited");
   const verified = isLeanVerified(b.lean) || (typeof b.of === "string" && isLeanVerified(leanOf?.(b.of)));
-  if (verified) out.push("Lean verified");
+  if (verified) out.push(IN_LEAN);
   return out;
 }
 
-/** `Proof` → `Proof (sketch)`, `Proof (cited)`, `Proof (sketch; Lean verified)`, and so on. */
+/** `Proof` → `Proof (sketch)`, `Proof (cited)`, `Proof (sketch; in Lean, no sorry)`, and so on. */
 export function qualifyProofHeading(heading: string, block: unknown, leanOf?: LeanOf): string {
   const q = proofQualifiers(block, leanOf);
   return q.length ? `${heading} (${q.join("; ")})` : heading;

@@ -38,7 +38,7 @@
  * @covers folio
  */
 
-import { type LeanOf, leanIndex, proofQualifiers } from "./proof-qualifier.ts";
+import { IN_LEAN, type LeanOf, leanIndex, proofQualifiers } from "./proof-qualifier.ts";
 import { folioDir } from "../schemas/kg/cat-harness.js";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join, dirname, basename } from "path";
@@ -106,7 +106,7 @@ export function blockToJsonLd(
   unconventional: UnconventionalRef[] = [],
   /** Registry of contributed kinds, so a persona or requirement is typed. */
   contributions?: ContributionRegistry,
-  /** Lean reference by label, so a proof node says its result is Lean verified. */
+  /** Lean reference by label, so a proof node says its result is in Lean with no `sorry`. */
   leanOf?: LeanOf,
 ): Record<string, unknown> {
   const b = loaded.block;
@@ -196,7 +196,7 @@ export function blockToJsonLd(
   if (loaded.kind === "proof") {
     const q = proofQualifiers(b, leanOf);
     if (q.includes("sketch")) doc.proofSketch = true;
-    if (q.includes("Lean verified")) doc.leanVerified = true;
+    if (q.includes(IN_LEAN)) doc.leanVerified = true;
   }
 
   // Companions as links. Emitted only when the file is actually there, so a
