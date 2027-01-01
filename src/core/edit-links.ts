@@ -1601,6 +1601,34 @@ ${REALISATION_VIEW_JS}
     drafted: ["Drafted", "stated in Lean, not yet sorry-free", "#6a1b9a"],
     stubbed: ["Stub", "a placeholder, not yet a formalisation", "#c62828"],
   };
+  const LEAN_MAX = 800;
+  /** A github.com blob link's raw file, and the lines it names; undefined for any other address. */
+  const leanRaw = (u) => {
+    const m = /^https:\\/\\/github\\.com\\/([^/]+\\/[^/]+)\\/blob\\/([0-9a-f]{7,40})\\/([^#?]+\\.lean)(?:#L(\\d+)-L(\\d+))?$/.exec(u || "");
+    return m ? { raw: "https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3], from: m[4] ? +m[4] : 0, to: m[5] ? +m[5] : 0 } : undefined;
+  };
+  const leanTexts = new Map();
+  const leanText = (u) => {
+    if (!leanTexts.has(u)) {
+      const p = fetch(u).then((r) => { if (!r.ok) throw new Error(u + ": " + r.status); return r.text(); });
+      p.catch(() => leanTexts.delete(u));
+      leanTexts.set(u, p);
+    }
+    return leanTexts.get(u);
+  };
+  /** Lean text as nodes, its comments and keywords marked. Only text nodes carry the source, so nothing in it is read as markup. */
+  const leanMarkup = (t) => {
+    const re = /\\/-[\\s\\S]*?-\\/|--[^\\n]*|"(?:\\\\.|[^"\\\\])*"|(?<![\\w.'])(?:theorem|lemma|def|abbrev|structure|class|instance|inductive|axiom|opaque|alias|noncomputable|private|protected|where|extends|deriving|by|have|let|show|from|fun|match|with|if|then|else|do|at|calc|obtain|intro|exact|refine|apply|rw|simp|ring|rcases|constructor|ext|induction|cases|sorry)(?![\\w'])/g;
+    const out = [];
+    let i = 0;
+    for (const m of t.matchAll(re)) {
+      if (m.index > i) out.push(document.createTextNode(t.slice(i, m.index)));
+      out.push(el("span", { className: /^(?:\\/-|--)/.test(m[0]) ? "ls-c" : m[0][0] === '"' ? "ls-s" : "ls-k", textContent: m[0] }));
+      i = m.index + m[0].length;
+    }
+    out.push(document.createTextNode(t.slice(i)));
+    return out;
+  };
   const LEAN_DOT = { compiled: "pass", drafted: "warn", stubbed: "fail" };
   panes.lean = {
     icon: "\u2200",
@@ -1643,11 +1671,28 @@ ${REALISATION_VIEW_JS}
           document.head.append(s);
         }
       }
+      // The whole declaration, statement and proof, read from its .lean file at
+      // the commit the source link names (owner, 2027-01-01: "expected in lean
+      // to see a link to the compiled lean and full lean render"). It needs no
+      // Lean render, so a declaration newer than the last one is shown too.
+      const src = leanRaw(d.leanSrc);
+      if (src) {
+        const pre = el("pre", { className: "bp-lean-src", tabIndex: 0, textContent: "Loading the Lean source\u2026" });
+        pre.setAttribute("aria-label", "Lean source of " + d.lean);
+        body.append(el("p", { className: "bp-sub", textContent: src.from ? "The full Lean source:" : "The Lean file:" }), pre);
+        leanText(src.raw).then((t) => {
+          const all = t.split(/\\r?\\n/);
+          const lines = src.from ? all.slice(src.from - 1, src.to) : all;
+          pre.replaceChildren(...leanMarkup(lines.slice(0, LEAN_MAX).join("\\n")));
+          if (lines.length > LEAN_MAX) pre.after(el("p", { className: "bp-sub", textContent: "The first " + LEAN_MAX + " of " + lines.length + " lines; the source link has the rest." }));
+        }).catch(() => { pre.textContent = "The Lean source could not be loaded; the link below opens it."; });
+      }
       const links = [];
-      if (d.leanDoc) links.push(el("a", { href: d.leanDoc, textContent: "\ud83d\udcd8 Open in the Lean viewer", title: "The declaration in the folio's rendered Lean (its Lean graph viewer)" }));
+      if (d.leanDoc) links.push(el("a", { href: d.leanDoc, textContent: "\ud83d\udcd8 Compiled Lean", title: "The declaration as Lean compiled it, in the folio's Lean viewer" }));
       if (d.leanSrc) links.push(el("a", { href: d.leanSrc, textContent: "\u2200 Lean source on GitHub", title: "The declaration in its .lean file" }));
       for (const a of links) { a.className = "bp-lean-link"; body.append(a); }
       if (!links.length) body.append(el("p", { className: "bp-sub", textContent: "No published page or source link for this declaration." }));
+      else if (!d.leanDoc) body.append(el("p", { className: "bp-sub", textContent: "No compiled page yet: the site's last Lean render does not list this declaration." }));
     },
   };
   // Owner, 2026-11-02 (18:16Z): "already anchor in lhs gutter ... needs to
@@ -1820,7 +1865,7 @@ ${REALISATION_VIEW_JS}
     ".fa-block-panel .bp-copy.ba-copied,.fa-block-panel .bp-bookmark[aria-pressed=true]{border-color:#2e7d32;background:#2e7d32;color:#fff}" +
     ".fa-block-panel .bp-pane{margin-top:1rem}.fa-block-panel .bp-pane>h4{margin:0 0 .3rem;font-size:.9rem}" +
     ".fa-block-panel .bp-lean-node{margin:.5rem 0;padding:.5rem .6rem;border:1px solid #8885;border-radius:8px;font-size:.92em;overflow-wrap:anywhere}.fa-block-panel .bp-lean-node .lkg-sig{overflow-x:auto}" +
-    ".fa-block-panel .bp-lean-decl{word-break:break-all}.fa-block-panel .bp-lean-link{display:block;margin:.5rem 0;padding:.55rem .7rem;border:1px solid #8885;border-radius:8px;text-decoration:none}.fa-block-panel .bp-lean-link:hover{border-color:var(--link,#0b5cad)}";
+    ".fa-block-panel .bp-lean-decl{word-break:break-all}.fa-block-panel .bp-lean-src{max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;font-size:.82rem;line-height:1.45;padding:.6rem .7rem;border:1px solid #8885;border-radius:8px}.fa-block-panel .bp-lean-src .ls-k{font-weight:600;color:#1f4e9e}.fa-block-panel .bp-lean-src .ls-c{color:#5b6b5b;font-style:italic}.fa-block-panel .bp-lean-src .ls-s{color:#8a4b08}.fa-block-panel .bp-lean-link{display:block;margin:.5rem 0;padding:.55rem .7rem;border:1px solid #8885;border-radius:8px;text-decoration:none}.fa-block-panel .bp-lean-link:hover{border-color:var(--link,#0b5cad)}";
   const EXPLAIN = {
     suggest: ["\u270d Suggest a change", "Propose new wording in an editor. It is sent as a GitHub issue with your change, and the editors decide on it."],
     feedback: ["\ud83d\udce3 Give feedback", "Raise a question, concern or error without proposing text. Opens a GitHub issue that names this section."],

@@ -107,4 +107,47 @@ describe.skipIf(!HD)("∀ Lean icon: the runtime, in happy-dom", () => {
     const hrefs = Array.from(d.querySelectorAll(".fa-block-panel a.bp-lean-link")).map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["https://x/y.lean#L3"]);
   });
+
+  test("the pane shows the whole declaration, read from its .lean file at the linked lines (owner, 2027-01-01)", async () => {
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const source = `https://github.com/o/r/blob/${sha}/lean/A.lean#L2-L4`;
+    const text = "import X\n/-- a <b>note</b> -/\ntheorem A.b : 1 = 1 := by\n  rfl -- done\ntheorem other : True := trivial\n";
+    const asked: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (u: string) => { asked.push(String(u)); return new Response(text); }) as unknown as typeof fetch;
+    try {
+      const { d, box } = page({ decl: "A.b", status: "compiled", source });
+      (box.querySelector(".ba-lean") as unknown as HTMLElement).click();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(asked).toEqual([`https://raw.githubusercontent.com/o/r/${sha}/lean/A.lean`]);
+      const pre = d.querySelector(".fa-block-panel .bp-lean-src")!;
+      expect(pre.textContent).toBe("/-- a <b>note</b> -/\ntheorem A.b : 1 = 1 := by\n  rfl -- done");
+      expect(pre.querySelector("b")).toBeNull();
+      expect(Array.from(pre.querySelectorAll(".ls-k")).map((x) => x.textContent)).toEqual(["theorem", "by"]);
+      expect(Array.from(pre.querySelectorAll(".ls-c")).map((x) => x.textContent)).toEqual(["/-- a <b>note</b> -/", "-- done"]);
+      // The link stays, and the missing compiled page is said, not hidden.
+      expect(Array.from(d.querySelectorAll(".fa-block-panel a.bp-lean-link")).map((a) => a.getAttribute("href"))).toEqual([source]);
+      expect(d.querySelector(".fa-block-panel")!.textContent).toContain("No compiled page yet");
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("a source that cannot be loaded says so and keeps its link; another host's file is not fetched", async () => {
+    const real = globalThis.fetch;
+    let n = 0;
+    globalThis.fetch = (async () => { n++; return new Response("no", { status: 404 }); }) as unknown as typeof fetch;
+    try {
+      const a = page({ decl: "A.b", source: "https://github.com/o/r/blob/0123456/A.lean#L1-L2" });
+      (a.box.querySelector(".ba-lean") as unknown as HTMLElement).click();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(a.d.querySelector(".fa-block-panel .bp-lean-src")!.textContent).toContain("could not be loaded");
+      const b = page({ decl: "A.b", source: "https://x/y.lean#L3" });
+      (b.box.querySelector(".ba-lean") as unknown as HTMLElement).click();
+      expect(b.d.querySelector(".fa-block-panel .bp-lean-src")).toBeNull();
+      expect(n).toBe(1);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
 });
