@@ -1596,8 +1596,11 @@ ${REALISATION_VIEW_JS}
   // declaration, its status (the PDF ∀ mark's colours) and links to the
   // rendered Lean docs and the source. The facts are the box's data-lean-*
   // attributes (leanDataAttrs); a link the build could not resolve is absent.
+  // The bucket named "compiled" comes from a scan of the file for sorry, not
+  // from a build, so the words say only that. A build is shown by the rendered
+  // declaration's own Build row, which names the commit it was elaborated at.
   const LEAN_STATUS = {
-    compiled: ["Compiled", "sorry-free: Lean checks the statement and its proof", "#2e7d32"],
+    compiled: ["No sorry in the source", "read from the Lean file. This does not record a build, or the axioms and hypotheses it rests on", "#2e7d32"],
     drafted: ["Drafted", "stated in Lean, not yet sorry-free", "#6a1b9a"],
     stubbed: ["Stub", "a placeholder, not yet a formalisation", "#c62828"],
   };

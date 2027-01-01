@@ -73,7 +73,8 @@ describe.skipIf(!HD)("∀ Lean icon: the runtime, in happy-dom", () => {
     expect(panel.querySelector('.bp-tab[aria-selected="true"]')!.textContent).toContain("Lean");
     expect(panel.querySelector(".bp-where")!.textContent).toContain("Lean formalisation");
     expect(panel.querySelector(".bp-lean-decl")!.textContent).toBe("A.b");
-    expect(panel.querySelector(".bp-lean-status")!.textContent).toContain("Compiled");
+    expect(panel.querySelector(".bp-lean-status")!.textContent).toContain("No sorry in the source");
+    expect(panel.querySelector(".bp-lean-status")!.textContent).not.toContain("Lean checks");
     const hrefs = Array.from(panel.querySelectorAll("a.bp-lean-link")).map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["../lean/A.html#A.b", "https://x/y.lean#L3"]);
   });
