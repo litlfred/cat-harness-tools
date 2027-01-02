@@ -355,7 +355,7 @@ export function fileDeclaresName(file: string, name: string): boolean {
   const short = name.includes(".") ? name.split(".").pop()! : name;
   const esc = short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
-    `\\b(?:theorem|lemma|def|abbrev|instance|structure|class|inductive|opaque|axiom)\\s+(?:[\\w'.\\u00C0-\\uFFFF]*\\.)?${esc}\\b`,
+    `\\b(?:theorem|lemma|def|abbrev|instance|structure|class|inductive|opaque|axiom)\\s+(?:[\\w'.\\u00C0-\\uFFFF]*\\.)?${esc}(?![\\w'\\u00C0-\\uFFFF])`,
     "u",
   ).test(body);
 }

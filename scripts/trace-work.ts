@@ -23,7 +23,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { readBeans, resolveBeanDefs, type BeanNode } from "./beans.ts";
 import { folioDir } from "../schemas/kg/cat-harness.ts";
-import { walkBlocks } from "../pipeline/qa-utils.ts";
+import { extractManifestLeanRef, walkBlocks } from "../pipeline/qa-utils.ts";
 import { KNOWN_LABEL_PREFIXES } from "../schemas/constraints.ts";
 import type { KgCriterionEntry, KgFinding } from "../schemas/sdlc/kg-qa.ts";
 
@@ -234,9 +234,9 @@ export function collectBlocks(root: string, contentDir?: string): TraceableBlock
 
         if (existsSync(b.ts)) {
           const tsSrc = readFileSync(b.ts, "utf-8");
-          const refMatch = tsSrc.match(/ref:\s*["']([^"']+)["']/);
-          if (refMatch) {
-            leanRef = refMatch[1]!;
+          const extracted = extractManifestLeanRef(tsSrc);
+          if (extracted) {
+            leanRef = extracted;
             const parts = leanRef.split(":");
             leanDeclaration = parts.length > 1 ? parts[1] : parts[0];
           }

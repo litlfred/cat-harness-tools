@@ -36,6 +36,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import {
+  extractManifestLeanRef,
   hashBlockFiles,
   gitHeadTree,
   loadQaReport,
@@ -165,10 +166,10 @@ let leanPath: string | undefined = existsSync(`${base}.lean`)
   ? `${base}.lean`
   : undefined;
 if (!leanPath) {
-  const refMatch = readFileSync(tsPath, "utf-8").match(
-    /ref:\s*["']([^"']+)["']/,
+  leanPath = resolveCanonicalLean(
+    extractManifestLeanRef(readFileSync(tsPath, "utf-8")),
+    REPO_ROOT,
   );
-  leanPath = resolveCanonicalLean(refMatch?.[1], REPO_ROOT);
 }
 // Read where the readers look; write where they look FIRST (bean r7v6, R50).
 //
