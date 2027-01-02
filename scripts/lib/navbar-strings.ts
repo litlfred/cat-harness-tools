@@ -41,6 +41,7 @@ import { dirname, join } from "node:path";
 import { parsePo } from "../../pipeline/po-inject.ts";
 import type { PotEntry } from "../../pipeline/pot-extract.ts";
 import { NAV_STRINGS_GLOBAL, navbarStringsFile } from "./navbar-locale.ts";
+import { DATA_MODELS_LABEL, FHIR_LOGICAL_MODELS_LABEL, FOLDER_KINDS_LABEL } from "./data-models-folder.ts";
 import { NAV_RESIZE_LABEL, NAV_TOGGLE_LABEL, RAIL_SECTION_LABELS } from "./navbar.ts";
 
 /** A site's rail catalogue: `translations/<locale>/navbar.po`. */
@@ -64,6 +65,9 @@ export const RAIL_CHROME_STRINGS: readonly { msgid: string; note: string }[] = [
   { msgid: RAIL_SECTION_LABELS.onThisPage, note: "Navbar section heading: the headings of the page being read." },
   { msgid: RAIL_SECTION_LABELS.folders, note: "Navbar section heading: the site's folders (its graphs)." },
   { msgid: RAIL_SECTION_LABELS.harnesses, note: "Navbar section heading: the harnesses (layers) the site is built on." },
+  { msgid: DATA_MODELS_LABEL, note: "Navbar folder: the data models (schemas) of every harness the site is built on." },
+  { msgid: FHIR_LOGICAL_MODELS_LABEL, note: "Navbar row under Data Models: the logical models of the FHIR IG rendered on the site." },
+  { msgid: FOLDER_KINDS_LABEL, note: "Navbar row under Data Models: the declared kinds of folder (graph typologies)." },
   { msgid: NAV_TOGGLE_LABEL, note: "Tooltip and accessible name of the navbar's open/close control." },
   { msgid: NAV_RESIZE_LABEL, note: "Tooltip and accessible name of the navbar's drag-to-resize edge." },
 ];

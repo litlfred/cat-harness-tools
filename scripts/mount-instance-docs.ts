@@ -66,6 +66,7 @@ import { instanceDirectories, declarationPathIn, readDeclaration, siteDirFor, si
 import { declinesNavbar, type NavItem } from "./lib/harness-rail.js";
 import { injectRailOnce } from "./lib/rail-once.js";
 import { withIgRenderRow } from "./lib/ig-render-row.ts";
+import { withDataModelsFolder } from "./lib/data-models-folder.ts";
 import { type ForeignScope, foreignScopeFor, scopeNavbarRow, siteHref } from "./lib/foreign-site-scope.ts";
 import { navMarkFields, type HarnessMark } from "./lib/harness-mark.js";
 import { graphTypologyRowDecor } from "./lib/graph-typology-nav.js";
@@ -472,6 +473,12 @@ export function declaredGraphs(
   site: ReadonlyMap<string, GraphFallback> = new Map(),
   /** The harness's display name, from `harness.json`. Absent falls back to the directory name. */
   harnessName?: string,
+  /**
+   * The finished site and the page's way back to its root. Given, the
+   * `schemas` row becomes the Data Models folder, one row per harness and the
+   * FHIR logical models beneath it ({@link withDataModelsFolder}).
+   */
+  dataModels?: { siteAbs: string; toRoot: string },
 ): NavItem[] {
   const dir = instanceDirOf(instanceDirName);
   const decl = declarationPathIn(dir);
@@ -494,6 +501,8 @@ export function declaredGraphs(
   // it (`C@T Harness`, not the directory name `cat-harness`) — bean `ob3m`
   // finding 6. Read from the same `harness.json` as the rows' hrefs.
   const who = harnessName ?? instanceDirName;
+  let schemasRow: NavItem | undefined;
+  let typologiesRow: NavItem | undefined;
   for (const entry of d.directories ?? []) {
     for (const kind of entry.graphTypologies ?? []) {
       if (seen.has(kind)) continue;
@@ -511,15 +520,20 @@ export function declaredGraphs(
       // A distinct glyph and a full accessible name per kind (bean `yag0`):
       // `docs` and `library` were adjacent one-letter marks, and the owner
       // clicked the wrong one.
-      out.push({
+      const row: NavItem = {
         label: fallback?.label ?? kindTitle(kind),
         ...graphTypologyRowDecor(kind, who),
         ...(href ? { href } : {}),
         ...(note ? { note } : {}),
-      });
+      };
+      if (kind === "schemas") schemasRow = row;
+      if (kind === "typologies") typologiesRow = row;
+      out.push(row);
     }
   }
-  return out.sort((a, b) => a.label.localeCompare(b.label));
+  const sorted = out.sort((a, b) => a.label.localeCompare(b.label));
+  if (dataModels === undefined) return sorted;
+  return withDataModelsFolder(sorted, { ...dataModels, owner: instanceDirName, ...(schemasRow ? { schemasRow } : {}), ...(typologiesRow ? { typologiesRow } : {}) });
 }
 
 /**
@@ -1113,7 +1127,7 @@ function injectRails<T extends { name: string; kind: string; route: string; visu
       // now asks the same functions, so one site's rail says one thing.
       const ownSite = ownsCheckout(m.name);
       const site = ownSite ? ownSiteGraphs(siteAbs, built, m.name, toRoot) : publishedGraphs(built, m.name, toRoot);
-      const links: NavItem[] = declaredGraphs(m.name, linked, site, named.harness);
+      const links: NavItem[] = declaredGraphs(m.name, linked, site, named.harness, { siteAbs, toRoot });
 
       const overview = overviewHrefIn(siteAbs, toRoot);
       const harnesses = ownSite
@@ -1602,7 +1616,7 @@ export function railStandalonePages(
             : foreign && ownsCheckout(owner)
               ? ownSiteGraphs(siteAbs, built, owner, toRoot)
               : publishedGraphs(built, owner, linkRoot);
-          const declared = declaredGraphs(owner, new Map(), site, named.harness);
+          const declared = declaredGraphs(owner, new Map(), site, named.harness, { siteAbs, toRoot });
           // The landing's graphs this site does not hold are the landing's, not this site's.
           const links = landed ? declared.filter((l) => l.href !== undefined) : declared;
           // The folio's OWN mark is on its own site when it is the checkout's root (gap 4).

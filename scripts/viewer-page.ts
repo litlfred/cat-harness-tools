@@ -221,7 +221,7 @@ export function withViewerNav(html: string, pageAbs: string, o: ViewerNav): stri
   // label names the page's own section in the rail (#1757).
   let visualiserLabel: string | undefined;
   const named = railNames(o.built, instance);
-  const links: NavItem[] = declaredGraphs(instance, new Map(), site, named.harness).map((item) => {
+  const links: NavItem[] = declaredGraphs(instance, new Map(), site, named.harness, { siteAbs: o.docsRoot, toRoot }).map((item) => {
     // WHERE AM I — and the row loses its HREF, not just gains a mark.
     //
     // `state-visualizer.test.ts` states the rule this repository already

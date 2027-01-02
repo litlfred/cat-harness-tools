@@ -1552,9 +1552,11 @@ describe("a fold opens from its parent's row — owner, 2026-10-15: \"what is 26
   it("every fold is a button on the parent's row with a name that says whose and how many", () => {
     const buttons = [...html.matchAll(/<button type="button" class="fa-nav-twisty"[^>]*>/g)].map((m) => m[0]);
     expect(buttons).toHaveLength(2);
-    expect(buttons[0]).toContain(`aria-label="Show Skill schema reference's 2 pages"`);
-    expect(buttons[0]).toContain(`aria-expanded="false"`);
-    expect(buttons[0]).toContain("data-fa-tip=");
+    // Folders are listed by label (2026-12-27), so find the row by name, not position.
+    const skill = buttons.find((b) => b.includes("Skill schema reference"))!;
+    expect(skill).toContain(`aria-label="Show Skill schema reference's 2 pages"`);
+    expect(skill).toContain(`aria-expanded="false"`);
+    expect(skill).toContain("data-fa-tip=");
   });
   it("ids are unique and each toggle controls its own list", () => {
     const ids = [...html.matchAll(/aria-controls="([^"]+)"/g)].map((m) => m[1]!);
@@ -1562,8 +1564,9 @@ describe("a fold opens from its parent's row — owner, 2026-10-15: \"what is 26
     for (const id of ids) expect(html).toContain(`<div class="fa-nav-kids" id="${id}"`);
   });
   it("a fold holding the reader's page arrives OPEN, named 'Hide'", () => {
-    expect(html).toContain(`aria-expanded="true" aria-controls="fa-nav-fold-2" aria-label="Hide Guides's 1 page"`);
-    expect(html).toMatch(/<div class="fa-nav-kids" id="fa-nav-fold-2">/);
+    const m = /aria-expanded="true" aria-controls="(fa-nav-fold-\d+)" aria-label="Hide Guides's 1 page"/.exec(html);
+    expect(m).not.toBeNull();
+    expect(html).toContain(`<div class="fa-nav-kids" id="${m![1]}">`);
   });
   it("no row in any rail is a bare count", () => {
     expect(html).not.toMatch(/<span class="fa-nav-label">\d+ (?:pages?|sub-sections?)<\/span>/);

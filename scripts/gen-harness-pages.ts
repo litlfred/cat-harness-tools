@@ -496,7 +496,7 @@ export function overviewHtml(h: HarnessOverview, siteTitle: string, all: Readonl
         .map(
           (f) =>
             `<tr><td><code>${esc(f.id)}</code>${f.optIn ? ` <span class="${f.optIn.enabled ? "on" : "off"}">opt-in, ${f.optIn.enabled ? "on" : "off"}</span>` : ""}</td>` +
-            `<td><code>${esc(f.path)}</code></td><td>${f.kinds.map((k) => `<code>${esc(k)}</code>`).join(" ")}</td><td>${esc(f.where ?? "")}</td></tr>`,
+            `<td>${sourceLink(h, f.path)}</td><td>${f.kinds.map((k) => `<code>${esc(k)}</code>`).join(" ")}</td><td>${esc(f.where ?? "")}</td></tr>`,
         )
         .join("") +
       `</tbody></table></div>`;
@@ -505,13 +505,26 @@ export function overviewHtml(h: HarnessOverview, siteTitle: string, all: Readonl
   return pageHtml(`${h.label} · Harnesses · ${siteTitle}`, parts.join("\n"), { jsonld: true });
 }
 
+/**
+ * A folder's path, linked to that folder in the layer's repository at the
+ * commit the site was built from; plain code when the repository or the commit
+ * is not known, rather than a link to a guessed ref.
+ */
+export function sourceLink(h: Pick<HarnessOverview, "repository" | "pin">, path: string): string {
+  const ref = h.pin === undefined ? undefined : h.pin.local ? h.pin.commit : h.pin.sha;
+  const repo = h.repository;
+  if (!ref || !repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return `<code>${esc(path)}</code>`;
+  const rel = path.replace(/^\.?\/+/, "");
+  return `<a href="https://github.com/${esc(repo)}/tree/${esc(ref)}/${esc(rel)}" rel="noopener"><code>${esc(path)}</code></a>`;
+}
+
 /** The page listing every harness of the site. */
 export function indexHtml(hs: readonly HarnessOverview[], siteTitle: string): string {
   const rows = hs
     .map(
       (h) =>
         `<tr><td><a href="${esc(h.name)}/">${esc(h.label)}</a></td><td>${ROLE_TEXT[h.role]}</td>` +
-        `<td>${h.pin === undefined ? "" : h.pin.local ? "local" : `<code>${esc(h.pin.sha.slice(0, 12))}</code>`}</td></tr>`,
+        `<td>${h.pin === undefined ? "" : h.pin.local ? "local" : `<a href="https://github.com/${esc(h.pin.repository)}/tree/${esc(h.pin.sha)}" rel="noopener"><code>${esc(h.pin.sha.slice(0, 12))}</code></a>`}</td></tr>`,
     )
     .join("");
   return pageHtml(

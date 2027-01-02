@@ -806,6 +806,12 @@ export const VoicesIndexSchema = z
 export const FolioGraphProjectionSchema = z
   .object({
     ...envelope("folio-graph-projection/v1"),
+    /**
+     * `https://github.com/<repo>/blob/HEAD/`: where a listed directory or file
+     * links to (owner 2026-12-27, "make sure everything linked"). Absent when
+     * the checkout has no GitHub origin; the list is then shown unlinked.
+     */
+    source: z.string().url().optional(),
     directories: z.array(
       z
         .object({
