@@ -47,7 +47,7 @@ describe("the standalone fixture copies the real nodes", () => {
     const rels = copies.map((f) => relative(FIXTURE, f));
     // sci's adapter is `mathpaper` since bean bzwk (2026-10-12) renamed `paper`.
     expect(rels).toContain("folio-assistant-sci/content-adapters/mathpaper.json");
-    expect(rels.filter((r) => r.includes("/block-kinds/") && r.endsWith(".json")).length).toBe(17);
+    expect(rels.filter((r) => r.includes("/block-kinds/") && r.endsWith(".json")).length).toBe(18);
     expect(rels).toContain("folio-assistant-core/typologies/review-verdicts.json");
     expect(rels).toContain("fhir-harness/typologies/ig-metadata-index.json");
   });
