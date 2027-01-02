@@ -780,6 +780,7 @@
     "jsonld:context": "bun run cat-harness-tools/scripts/gen-jsonld-context.ts",
     "render:log": "bun run cat-harness-tools/scripts/render-log.ts",
     "search:split": "bun run cat-harness-tools/scripts/search-split.ts",
+    "search:offload": "bun run cat-harness-tools/scripts/search-offload.ts",
     "content:graph": "bun run cat-harness-tools/pipeline/content-graph.ts",
     "content:validate": "bun run cat-harness-tools/pipeline/validate.ts",
     "content:graph-analysis": "python3 cat-harness-tools/pipeline/content-graph-analysis.py",
