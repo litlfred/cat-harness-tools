@@ -501,15 +501,19 @@ describe("working-directory — does the cwd exist at all", () => {
   // `tools/hecke-engine` rather than `content`: the `content` entry left
   // FOLIO_WORKDIRS under bean `52dz`, when the workflows that `cd content`
   // became `folio_init` templates, and `folio-assistant/snappea-wasm` left it
-  // with `snappea_wasm.yml` (folio-assistant#3066).
+  // with `snappea_wasm.yml` (folio-assistant#3066). The live table is empty
+  // since folio-assistant#3244 moved the last workflows that declared one, so
+  // these tests pass their own table.
+  const FOLIO = [{ match: "tools/hecke-engine", reason: "a folio's own source, absent here" }];
+
   test("a folio directory is exempt WITH A REASON, not silently skipped", () => {
-    const [wd] = workDirsFrom("w.yml", wfCwd("tools/hecke-engine"));
+    const [wd] = workDirsFrom("w.yml", wfCwd("tools/hecke-engine"), FOLIO);
     expect(wd?.verdict).toBe(Verdict.NeedsFolio);
     expect(wd?.note ?? "").not.toBe("");
   });
 
   test("the exemption matches a subdirectory of a folio path too", () => {
-    expect(verdictOf(wfCwd("tools/hecke-engine/src"))).toBe(Verdict.NeedsFolio);
+    expect(workDirsFrom("w.yml", wfCwd("tools/hecke-engine/src"), FOLIO)[0]?.verdict).toBe(Verdict.NeedsFolio);
   });
 });
 
