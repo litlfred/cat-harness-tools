@@ -612,6 +612,14 @@ export interface QaCriterionEntry {
    * the sidecar carries the heuristic snapshot, not just pass/fail.
    */
   metrics?: Record<string, number | string>;
+  /**
+   * Set by `qa-sweep` on an agent-kind `fail` or `warn` whose `field_hash`
+   * no longer matches the block: the verdict was given on an earlier
+   * version and now waits for an agent to look again. The verdict itself is
+   * kept for the audit trail; readers should treat it as needs-agent, not as
+   * a live finding. A fresh agent entry supersedes it (bean qou-vstf).
+   */
+  needs_agent?: true;
 
   // ── da-axis extension fields ──
   /** Refutation scope (AGENTS.md "Before declaring refuted"). */

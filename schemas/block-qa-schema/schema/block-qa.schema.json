@@ -173,6 +173,10 @@
           "description": "Repo HEAD at audit time (full git SHA). Superseded by reviewed_tree and no longer written; kept readable for existing sidecars. Legacy agent entries (pre-2026-06) may omit it."
         },
         "notes": { "type": "string", "description": "Free-form notes." },
+        "needs_agent": {
+          "const": true,
+          "description": "Set by qa-sweep on an agent-kind fail or warn whose field_hash no longer matches the block. The verdict is kept for the audit trail but waits for an agent to review again; read it as needs-agent, not as a live finding."
+        },
         "scope": { "$ref": "#/$defs/daScope" },
         "ruling": { "$ref": "#/$defs/daRuling" },
         "referee_argument": {

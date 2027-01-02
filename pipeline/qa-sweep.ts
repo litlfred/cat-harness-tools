@@ -71,7 +71,7 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const INSTANCE_ROOT = resolve(dirname(__filename), "..");
 
-import { GIT_SHA_UNKNOWN, applicabilityGap, scriptSidecarTarget, computeCriterionScriptHashes, entryIsFresh, freshnessKeys, gitHeadSha, gitHeadTree, hashBlockFiles, loadPriorBlockReport, loadQaScriptSidecar, priorRefusalLine, missingCompanionNote, preserveNonScriptEntries, sameScriptVerdict, saveQaReport, saveQaScriptSidecar, sweepActor, type CriterionScriptHashes, walkBlocks } from "./qa-utils.ts";
+import { GIT_SHA_UNKNOWN, applicabilityGap, scriptSidecarTarget, computeCriterionScriptHashes, entryIsFresh, freshnessKeys, gitHeadSha, gitHeadTree, hashBlockFiles, loadPriorBlockReport, loadQaScriptSidecar, markStaleAgentVerdict, priorRefusalLine, missingCompanionNote, preserveNonScriptEntries, sameScriptVerdict, saveQaReport, saveQaScriptSidecar, sweepActor, type CriterionScriptHashes, walkBlocks } from "./qa-utils.ts";
 import {
   qaCriteriaFor,
   qaCriteriaByIdFor,
@@ -701,6 +701,17 @@ async function run(): Promise<void> {
       if (!def.automated || !checker) {
         sweepResult.criteria_needs_agent++;
         totalNeedsAgent++;
+        // An agent fail/warn given on an earlier version of the block is
+        // not a live finding any more: mark it so readers see it waits for
+        // review, instead of letting the stale verdict assert itself.
+        if (
+          markStaleAgentVerdict(existing, (e) =>
+            entryIsFresh(e, fieldHash, freshnessKeys(def), scriptHashes, def.lean_granularity),
+          )
+        ) {
+          report.criteria[criterionId] = existing;
+          verdictChanged = true;
+        }
         sweepResult.details.push({
           criterion: criterionId,
           outcome: "needs-agent",

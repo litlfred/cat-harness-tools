@@ -124,6 +124,8 @@ export const QaCriterionEntry = z
     // entries (pre-2026-06) omit it, so it is optional here.
     reviewed_sha: z.string().optional(),
     notes: z.string().optional(),
+    // Agent fail/warn whose field_hash drifted: waits for re-review (qou-vstf).
+    needs_agent: z.literal(true).optional(),
   })
   .passthrough()
   .refine(val => !(val.ruling === "surviving" && val.result !== "fail"), { message: "result must agree with ruling on finding entries.", path: ["result"] })
