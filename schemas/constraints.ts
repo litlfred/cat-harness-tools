@@ -529,6 +529,8 @@ export const ProseSchema = BlockBaseSchema.extend({
   // Deliberately NOT `labelForKind("prose")` — prose blocks carry free-form
   // labels (`intro-...`, `rem:...`), so the prefix rule does not apply.
   label: z.string().optional(),
+  /** Optional Lean link (types.ts `ProseBlock.lean`); was silently stripped. */
+  lean: LeanRefSchema.optional(),
 });
 
 export const EquationSchema = BlockBaseSchema.extend({
