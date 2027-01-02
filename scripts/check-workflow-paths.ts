@@ -474,21 +474,11 @@ export interface FolioWorkDir {
 // `folio-assistant/computations` and `folio-assistant/snappea-wasm` left it
 // under folio-assistant#3066 (2026-11-10), with `witness-refresh.yml` and
 // `snappea_wasm.yml`, the only workflows that declared them.
-export const FOLIO_WORKDIRS: FolioWorkDir[] = [
-  {
-    // declared-path-literal: a value this repo MATCHES against workflow text, not a path it reads. No declaration answers it — the workflows own the spelling.
-    match: "tools/hecke-engine",
-    reason:
-      "the Rust engine's own source. `tools/` exists here and holds " +
-      "`index.ts` alone, so this is absent content rather than a stale " +
-      "prefix. Matches `tools/hecke-engine-wasm` too",
-  },
-  {
-    // declared-path-literal: a value this repo MATCHES against workflow text, not a path it reads. No declaration answers it — the workflows own the spelling.
-    match: "tools/pyhecke",
-    reason: "the Python binding's own source; absent here for the same reason",
-  },
-];
+// `tools/hecke-engine` and `tools/pyhecke` left it under folio-assistant#3244
+// (2026-12-23), when the pyhecke workflows, the last to declare them, moved to
+// the folio that holds those sources. The table is empty, not removed: a
+// directory absent here on purpose goes back in with its reason.
+export const FOLIO_WORKDIRS: FolioWorkDir[] = [];
 
 /**
  * One `working-directory` declaration, and what became of it.
@@ -534,6 +524,7 @@ const COMPUTED = /[$*?`]/;
 function classifyWorkDir(
   wd: { file: string; job: string; step: string; dir: string },
   layout: CheckoutLayout,
+  folioWorkdirs: readonly FolioWorkDir[] = FOLIO_WORKDIRS,
 ): WorkDir {
   const base = { file: wd.file, job: wd.job, step: wd.step, dir: wd.dir };
   if (COMPUTED.test(wd.dir)) {
@@ -592,7 +583,7 @@ function classifyWorkDir(
 
   if (existsSync(resolve(ROOT, inTree))) return { ...base, verdict: Verdict.Resolves };
 
-  const folio = FOLIO_WORKDIRS.find((f) => dir.startsWith(f.match));
+  const folio = folioWorkdirs.find((f) => dir.startsWith(f.match));
   if (folio) return { ...base, verdict: Verdict.NeedsFolio, note: folio.reason };
 
   return { ...base, verdict: Verdict.Missing };
@@ -643,8 +634,12 @@ export function workDirBaseline(): Set<string> {
 /** How a {@link WorkDir} is keyed in the baseline. */
 export const workDirKey = (w: WorkDir): string => `${w.file}: ${w.dir}`;
 
-/** Every `working-directory` in one workflow, at all three levels. */
-export function workDirsFrom(file: string, text: string): WorkDir[] {
+/**
+ * Every `working-directory` in one workflow, at all three levels.
+ * `folioWorkdirs` is the exemption table, {@link FOLIO_WORKDIRS} unless a test
+ * passes its own.
+ */
+export function workDirsFrom(file: string, text: string, folioWorkdirs: readonly FolioWorkDir[] = FOLIO_WORKDIRS): WorkDir[] {
   const doc = parse(text) as WorkflowDoc;
   const out: WorkDir[] = [];
   const fileCwd = doc.defaults?.run?.["working-directory"];
@@ -661,19 +656,19 @@ export function workDirsFrom(file: string, text: string): WorkDir[] {
       // each job has its own checkout layout and the same value can resolve
       // in one and not another; a second verdict is therefore a real second
       // finding, and only an identical repeat is folded away.
-      const wd = classifyWorkDir({ file, job, step: "(workflow defaults)", dir: fileCwd }, layout);
+      const wd = classifyWorkDir({ file, job, step: "(workflow defaults)", dir: fileCwd }, layout, folioWorkdirs);
       const seen = fileLevel.get(wd.verdict + (wd.note ?? ""));
       if (seen) seen.job += `, ${job}`;
       else fileLevel.set(wd.verdict + (wd.note ?? ""), wd);
     }
     if (jobCwd !== undefined) {
-      out.push(classifyWorkDir({ file, job, step: "(job defaults)", dir: jobCwd }, layout));
+      out.push(classifyWorkDir({ file, job, step: "(job defaults)", dir: jobCwd }, layout, folioWorkdirs));
     }
     for (const step of def.steps ?? []) {
       const own = step["working-directory"];
       if (own === undefined) continue;
       out.push(
-        classifyWorkDir({ file, job, step: step.name ?? "(unnamed step)", dir: own }, layout),
+        classifyWorkDir({ file, job, step: step.name ?? "(unnamed step)", dir: own }, layout, folioWorkdirs),
       );
     }
   }
